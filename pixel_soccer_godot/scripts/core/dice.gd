@@ -1,13 +1,13 @@
 extends Node
 
-signal rolled(eye: int)  # UI 주사위 모션용 — 모든 굴림마다 발생
+signal rolled(eye: int, is_sum: bool)  # UI 주사위 모션용 — 모든 굴림마다 발생
 ## 주사위 유틸리티 (d10 기반) — 규칙집 v1.2
 ## 모든 판정은 d10 한 번으로 해결한다.
 
 ## 기본 d10: 1~10
 func roll_d10() -> int:
 	var eye: int = randi_range(1, 10)
-	rolled.emit(eye)
+	rolled.emit(eye, false)
 	return eye
 
 ## 성공 범위가 [low, high] 구간인 판정.

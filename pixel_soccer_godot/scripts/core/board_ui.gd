@@ -31,9 +31,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.6.0 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.6.2 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.6.1 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.6.2 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -401,18 +401,23 @@ func _input(event: InputEvent) -> void:
 					_show_result("태클", res2.get("result", res2))
 					_move_piece_visual(selected_player)
 				elif tm.ball.owner == selected_player:
-					var res3: Dictionary = tm.move_into_opponent(selected_player, occupant)
+					var att: Player = selected_player
+					var res3: Dictionary = tm.move_into_opponent(att, occupant)
 					var r3: Dictionary = res3.get("result", res3)
-					_show_result("드리블", r3)
-					if r3.get("success") == true:
+					if res3.get("ok") != true:
+						# 자격 없음 — 시도 불가, 이동 소모 없음 (§6)
+						var why: String = "GK 존 안의 GK는 드리블할 수 없습니다" if r3.get("reason") == "gk_zone" else "드리블 불가 — 내 ATK이 상대 DEF보다 높아야 합니다"
+						_show_result("드리블 불가", { "message": why })
+					elif r3.get("success") == true:
+						_show_result("드리블", r3)
 						# 위치 교환 모션 (v0.4.7) — 즉시 동기화 대신 슬라이드
-						_animate_swap(selected_player, occupant)
+						_animate_swap(att, occupant)
 					else:
-						# 실패: 전진했다가 튕겨나오기 + 수비 말 진동 (v0.4.8)
-						_animate_dribble_fail(selected_player, occupant)
-						# 실패 확정: 공이 수비수 소유 → 모션 후 상대 턴 전환 (v0.5.3)
-						if tm.ball.owner == occupant:
-							_dribble_fail_turn_switch(occupant)
+						# 굴림 실패: 공이 수비수 소유 → 모션 후 상대 턴 전환 (§6)
+						_show_result("드리블 실패", { "message": "주사위 판정 실패 — 공을 뺏겼습니다" })
+						_clear_selection()
+						_animate_dribble_fail(att, occupant)
+						_dribble_fail_turn_switch(occupant)
 			_update_info()
 		get_viewport().set_input_as_handled()
 		return
@@ -589,33 +594,39 @@ func _execute_pass(pt: Player) -> void:
 	_update_info()
 
 ## ── 주사위 굴리기 모션: 판정 시 데굴데굴 → 결과 눈 확정 (v0.6.0) ──
-func _on_dice_rolled(eye: int, is_sum: bool = false) -> void:
-	if dice_animating or dice_overlay == null:
+func _on_dice_rolled(eye: int, is_sum: bool) -> void:
+	if dice_overlay == null:
 		return
 	dice_animating = true
 	dice_overlay.visible = true
+	dice_overlay.modulate.a = 1.0
 	dice_overlay.rotation = 0.0
-	dice_overlay.scale = Vector2(0.5, 0.5)
-	var shown: int = randi_range(1, 10)
-	dice_num.text = str(shown) if not is_sum else "%d+" % shown
-	# 구르는 느낌: 회전 + 크기 튀어오름 + 눈 바뀜
+	dice_overlay.scale = Vector2(0.4, 0.4)
+	dice_num.text = "?"
+	# 안전 리셋 — 어떤 오류가 있어도 3초 뒤엔 반드시 초기화
+	get_tree().create_timer(3.0).timeout.connect(func() -> void:
+		dice_animating = false
+		dice_overlay.visible = false
+		dice_overlay.modulate.a = 1.0)
 	var tw := create_tween()
-	tw.tween_property(dice_overlay, "scale", Vector2(1.0, 1.0), 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(dice_overlay, "scale", Vector2(1.0, 1.0), 0.2) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(dice_overlay, "rotation", TAU, 0.5) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	for i in 5:
-		tw.parallel().tween_property(dice_overlay, "rotation", TAU * (i + 1) * 0.6, 0.12)
 		tw.tween_callback(func() -> void:
-			var e: int = randi_range(1, 10)
-			dice_num.text = str(e) if not is_sum else "%d+" % e)
-	# 최종 눈 확정 후 잠깐 표시하고 페이드아웃
+			dice_num.text = str(randi_range(1, 10)) if not is_sum else "+%d" % randi_range(2, 12))
+		tw.tween_interval(0.09)
 	tw.tween_callback(func() -> void:
 		dice_overlay.rotation = 0.0
 		dice_num.text = str(eye) if not is_sum else "합 %d" % eye)
-	tw.tween_interval(0.7)
-	tw.tween_property(dice_overlay, "modulate:a", 0.0, 0.25)
+	tw.tween_interval(0.8)
+	tw.tween_property(dice_overlay, "modulate:a", 0.0, 0.3)
 	tw.tween_callback(func() -> void:
 		dice_overlay.visible = false
 		dice_overlay.modulate.a = 1.0
 		dice_animating = false)
+
 
 ## ── 말 그리기 순서: 아래쪽(큰 y) 말이 위 — 겹침 시 자연스러운 앞뒤 관계 ──
 func _row_z(node: Node2D) -> void:
@@ -741,12 +752,13 @@ func _animate_dribble_fail(dribbler: Player, defender: Player, dur := 0.22) -> v
 ## 드리블 실패 후: 공이 수비수에게 넘어간 것을 표시하고 상대 턴으로 전환 (§6)
 func _dribble_fail_turn_switch(defender: Player) -> void:
 	_clear_selection()
+	_update_info()
 	var my_team: int = tm.current_team
-	get_tree().create_timer(0.7).timeout.connect(func() -> void:
+	get_tree().create_timer(0.8).timeout.connect(func() -> void:
 		# 한 번만 전환 (이미 넘어갔으면 스킵)
 		if tm.ball.owner == defender and tm.current_team == my_team:
-			tm.end_turn_manually()
-			_show_result("드리블 실패", { "message": "공을 뺏겼습니다 — 상대 턴으로 전환" })
+			tm._end_turn_if_done()
+			_show_result("턴 전환", { "message": "공을 뺏겼습니다 — 상대 턴" })
 			_update_info())
 
 ## 두 말의 위치를 교환하며 슬라이드 모션 (드리블 성공 §6)
