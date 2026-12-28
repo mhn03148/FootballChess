@@ -16,6 +16,9 @@ var hint_nodes: Dictionary = {}
 var pass_mode := false
 var swapping := false
 var ball_flying := false
+var dice_overlay: Node2D
+var dice_num: Label
+var dice_animating := false
 var kickoff_mode := false
 var pass_cells: Dictionary = {}
 var selected_player: Player = null
@@ -28,9 +31,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.5.3 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.6.0 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.5.3 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.6.0 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -44,6 +47,7 @@ func _ready() -> void:
 	_build_ui()
 	tm.action_resolved.connect(_on_action_resolved)
 	tm.pickup_resolved.connect(_on_ball_pickup)
+	Dice.rolled.connect(_on_dice_rolled)
 	tm.turn_started.connect(_on_turn_started)
 	tm.start_turn()
 	_begin_kickoff()
@@ -269,6 +273,26 @@ func _build_ui() -> void:
 	_no_mouse(click_debug)
 	add_child(click_debug)
 	click_debug.text = "클릭 카운터: 0 — 이 숫자가 안 바뀌면 에디터를 클릭 중"
+
+	# 주사위 오버레이 — 판정 시 중앙에 굴러가는 주사위 표시
+	dice_overlay = Node2D.new()
+	dice_overlay.z_index = 30
+	dice_overlay.visible = false
+	dice_overlay.position = _cell_to_px(Vector2i(4, 7))
+	dice_overlay.draw.connect(func() -> void:
+		var sz := 44.0
+		var r := Rectangle2(Vector2(-sz / 2, -sz / 2), Vector2(sz, sz))
+		dice_overlay.draw_rect(Rect2(Vector2(-sz / 2, -sz / 2), Vector2(sz, sz)), Color(1, 1, 1, 0.97))
+		dice_overlay.draw_rect(Rect2(Vector2(-sz / 2, -sz / 2), Vector2(sz, sz)), Color(0.1, 0.1, 0.1), false, 3)
+	)
+	add_child(dice_overlay)
+	dice_num = Label.new()
+	dice_num.position = Vector2(-22, -16)
+	dice_num.size = Vector2(44, 32)
+	dice_num.add_theme_font_size_override("font_size", 24)
+	dice_num.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	dice_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dice_overlay.add_child(dice_num)
 
 ## ── 클릭 처리 ──
 func _on_piece_clicked(id: int) -> void:
@@ -564,6 +588,35 @@ func _execute_pass(pt: Player) -> void:
 		_show_result("패스", res)
 	_clear_selection()
 	_update_info()
+
+## ── 주사위 굴리기 모션: 판정 시 데굴데굴 → 결과 눈 확정 (v0.6.0) ──
+func _on_dice_rolled(eye: int, is_sum: bool = false) -> void:
+	if dice_animating or dice_overlay == null:
+		return
+	dice_animating = true
+	dice_overlay.visible = true
+	dice_overlay.rotation = 0.0
+	dice_overlay.scale = Vector2(0.5, 0.5)
+	var shown: int = randi_range(1, 10)
+	dice_num.text = str(shown) if not is_sum else "%d+" % shown
+	# 구르는 느낌: 회전 + 크기 튀어오름 + 눈 바뀜
+	var tw := create_tween()
+	tw.tween_property(dice_overlay, "scale", Vector2(1.0, 1.0), 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	for i in 5:
+		tw.parallel().tween_property(dice_overlay, "rotation", TAU * (i + 1) * 0.6, 0.12)
+		tw.tween_callback(func() -> void:
+			var e: int = randi_range(1, 10)
+			dice_num.text = str(e) if not is_sum else "%d+" % e)
+	# 최종 눈 확정 후 잠깐 표시하고 페이드아웃
+	tw.tween_callback(func() -> void:
+		dice_overlay.rotation = 0.0
+		dice_num.text = str(eye) if not is_sum else "합 %d" % eye)
+	tw.tween_interval(0.7)
+	tw.tween_property(dice_overlay, "modulate:a", 0.0, 0.25)
+	tw.tween_callback(func() -> void:
+		dice_overlay.visible = false
+		dice_overlay.modulate.a = 1.0
+		dice_animating = false)
 
 ## ── 말 그리기 순서: 아래쪽(큰 y) 말이 위 — 겹침 시 자연스러운 앞뒤 관계 ──
 func _row_z(node: Node2D) -> void:
