@@ -22,7 +22,7 @@ func _ready() -> void:
 	var _win := get_window()
 	_win.title = "▶▶ v0.3.2 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.3.2 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.3.3 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -353,13 +353,17 @@ func _do_shot() -> void:
 	_reset_positions_after_goal(res)
 	_update_info()
 
-## ── 시각 동기화 ──
+## ── 시각 동기화 (v0.3.3: tween 부드러운 이동 — 클릭 위치로 슬라이드) ──
 func _move_piece_visual(p: Player) -> void:
 	var node: Node2D = piece_nodes.get(p.id)
 	if node != null:
-		node.position = _cell_to_px(p.pos)
+		var tw := create_tween()
+		tw.tween_property(node, "position", _cell_to_px(p.pos), 0.15) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	if tm.ball.owner != null:
-		ball_node.position = _cell_to_px(tm.ball.pos)
+		var bt := create_tween()
+		bt.tween_property(ball_node, "position", _cell_to_px(tm.ball.pos), 0.15) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	elif tm.ball.is_free():
 		ball_node.position = _cell_to_px(tm.ball.pos)
 
