@@ -10,6 +10,10 @@ var board: Board
 var piece_nodes := {}       # Player.id -> Node2D (말)
 var ball_node: Node2D
 var selection_ring: Node2D
+var hint_root: Node2D
+var hint_nodes: Dictionary = {}
+var pass_mode := false
+var pass_cells: Dictionary = {}
 var selected_player: Player = null
 var info_label: Label
 var dice_label: Label
@@ -20,9 +24,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.3.2 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.3.4 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.3.3 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.3.4 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -30,6 +34,7 @@ func _ready() -> void:
 	tm.setup_match(_make_teams(), Vector2i(4, 7))
 	board = tm.board
 	_build_board_visual()
+	_ensure_hints()
 	_build_pieces()
 	_build_ball()
 	_build_ui()
@@ -185,7 +190,7 @@ func _build_ui() -> void:
 	ring.position = Vector2(-19, -19)
 	ring.size = Vector2(38, 38)
 	ring.color = Color(1, 1, 0.3, 0.85)
-	selection_ring.z_index = -1
+	selection_ring.z_index = 0
 	selection_ring.add_child(ring)
 	selection_ring.visible = false
 	add_child(selection_ring)
@@ -282,11 +287,20 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var cell: Vector2i = _px_to_cell(get_global_mouse_position())
 		print("[클릭] cell=", cell, " selected=", selected_player.id if selected_player != null else -1, " moves_left=", tm.moves_left)
+		# ── 패스 모드: 초록 타깃 클릭 → 패스 실행, 그 외 클릭 → 모드 해제 ──
+		if pass_mode:
+			var pt = pass_cells.get(cell)
+			if pt != null:
+				_execute_pass(pt)
+			_clear_hints()
+			get_viewport().set_input_as_handled()
+			return
 		# ── 말 선택: 클릭 칸에 말이 있으면 직접 선택 (Area2D 우회 — v0.3.2 수정) ──
 		if board.in_play(cell):
 			var hit: Player = _occupant_at(cell)
 			if hit != null and (selected_player == null or hit.team == tm.current_team):
 				_on_piece_clicked(hit.id)
+				_show_move_hints()
 				if click_debug != null:
 					click_debug.text = "말 선택! id=%d (%s) @ %s" % [hit.id, hit.label(), cell]
 				get_viewport().set_input_as_handled()
@@ -306,11 +320,11 @@ func _input(event: InputEvent) -> void:
 				if tm.ball.owner == occupant:
 					var res2: Dictionary = tm.move_into_opponent(selected_player, occupant)
 					_show_result("태클", res2.get("result", res2))
-					selection_ring.position = _cell_to_px(selected_player.pos)
+					_move_piece_visual(selected_player)
 				elif tm.ball.owner == selected_player:
 					var res3: Dictionary = tm.move_into_opponent(selected_player, occupant)
 					_show_result("드리블", res3.get("result", res3))
-					selection_ring.position = _cell_to_px(selected_player.pos)
+					_move_piece_visual(selected_player)
 			_update_info()
 		get_viewport().set_input_as_handled()
 		return
@@ -318,11 +332,12 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_P:
-				_do_pass_menu()
+				_toggle_pass_hints()
 			KEY_S:
 				_do_shot()
 			KEY_E:
 				tm.end_turn_manually()
+				_clear_selection()
 				_update_info()
 			KEY_C:
 				var res: Dictionary = tm.use_card(CardDeck.CardType.STAMINA)
@@ -353,8 +368,88 @@ func _do_shot() -> void:
 	_reset_positions_after_goal(res)
 	_update_info()
 
+## ── 체스 스타일 힌트: 파랑=이동 가능 칸, 빨강=태클/드리블 상대, 초록=패스 타깃 ──
+func _ensure_hints() -> void:
+	if hint_root != null:
+		return
+	hint_root = Node2D.new()
+	hint_root.name = "Hints"
+	add_child(hint_root)
+
+func _clear_hints() -> void:
+	pass_mode = false
+	pass_cells.clear()
+	for k in hint_nodes:
+		hint_nodes[k].queue_free()
+	hint_nodes.clear()
+
+func _set_hint(cell: Vector2i, color: Color) -> void:
+	if hint_root == null or hint_nodes.has(cell):
+		return
+	var r := ColorRect.new()
+	r.position = _cell_to_px(cell) - Vector2(CELL / 2.0, CELL / 2.0)
+	r.size = Vector2(CELL, CELL)
+	r.color = color
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint_root.add_child(r)
+	hint_nodes[cell] = r
+
+func _show_move_hints() -> void:
+	_clear_hints()
+	if selected_player == null or game_over:
+		return
+	for dx in range(-1, 2):
+		for dy in range(-1, 2):
+			if dx == 0 and dy == 0:
+				continue
+			var c: Vector2i = selected_player.pos + Vector2i(dx, dy)
+			if not board.in_play(c):
+				continue
+			var occ: Player = _occupant_at(c)
+			if occ == null:
+				_set_hint(c, Color(0.25, 0.55, 1.0, 0.4))
+			elif occ.team != selected_player.team:
+				_set_hint(c, Color(1.0, 0.35, 0.3, 0.45))
+
+func _toggle_pass_hints() -> void:
+	if pass_mode:
+		_clear_hints()
+		return
+	if tm.ball.owner == null or tm.ball.owner.team != tm.current_team:
+		_show_result("패스", { "success": false, "reason": "공 소지 선수만 패스 가능" })
+		return
+	var targets: Array = Rules.pass_targets(board, tm.ball, tm.ball.owner, tm.players)
+	if targets.is_empty():
+		_show_result("패스", { "success": false, "reason": "no_target" })
+		return
+	_clear_hints()
+	for t: Player in targets:
+		pass_cells[t.pos] = t
+		_set_hint(t.pos, Color(0.2, 0.9, 0.45, 0.5))
+	pass_mode = true
+
+func _execute_pass(pt: Player) -> void:
+	var res: Dictionary = tm.do_pass(pt)
+	if res.get("ok") == true:
+		_show_result("패스", res.get("result", res))
+	else:
+		_show_result("패스", res)
+	_clear_selection()
+	_update_info()
+
+func _clear_selection() -> void:
+	selected_player = null
+	selection_ring.visible = false
+	selected_player = null
+	_clear_hints()
+	_clear_hints()
+
 ## ── 시각 동기화 (v0.3.3: tween 부드러운 이동 — 클릭 위치로 슬라이드) ──
 func _move_piece_visual(p: Player) -> void:
+	if p == selected_player and selection_ring != null:
+		selection_ring.position = _cell_to_px(p.pos)
+		selection_ring.visible = true
+		_show_move_hints()
 	var node: Node2D = piece_nodes.get(p.id)
 	if node != null:
 		var tw := create_tween()
@@ -397,6 +492,8 @@ func _on_action_resolved(res: Dictionary) -> void:
 func _on_turn_started(team: int, half: int, turn_in_half: int) -> void:
 	selected_player = null
 	selection_ring.visible = false
+	selected_player = null
+	_clear_hints()
 	_update_info()
 
 ## ── UI 텍스트 ──
