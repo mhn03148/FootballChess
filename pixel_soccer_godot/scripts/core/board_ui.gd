@@ -2,8 +2,8 @@ extends Node2D
 ## 그리드 UI 씬 — 보드 렌더링 + 클릭 이동 + 판정 연출 (v0.2)
 ## 코어 로직(TurnMachine/Rules)을 화면에 붙이는 레이어. 로직 자체는 건드리지 않는다.
 
-const CELL := 56            # 칸 픽셀 크기 (픽셀 도트 스타일)
-const ORIGIN := Vector2(80, 60)
+const CELL := 72            # 칸 픽셀 크기 (픽셀 도트 스타일) — v0.3.5 확대
+const ORIGIN := Vector2(100, 70)
 
 var tm: TurnMachine
 var board: Board
@@ -24,9 +24,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.3.4 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.3.5 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.3.4 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.3.5 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -131,26 +131,26 @@ func _make_piece(p: Player) -> Node2D:
 	var root := Node2D.new()
 	var body := ColorRect.new()
 	_no_mouse(body)
-	body.position = Vector2(-16, -16)
-	body.size = Vector2(32, 32)
+	body.position = Vector2(-20, -20)
+	body.size = Vector2(40, 40)
 	body.color = Color(0.84, 0.23, 0.23) if p.team == Board.Team.A else Color(0.23, 0.44, 0.84)
 	root.add_child(body)
 	var role_lbl := Label.new()
 	_no_mouse(role_lbl)
 	role_lbl.text = "GK" if p.is_goalkeeper() else ["DF", "MF", "FW"][p.role - 1]
-	role_lbl.add_theme_font_size_override("font_size", 12)
+	role_lbl.add_theme_font_size_override("font_size", 15)
 	role_lbl.add_theme_color_override("font_color", Color.WHITE)
-	role_lbl.position = Vector2(-14, -10)
-	role_lbl.size = Vector2(28, 14)
+	role_lbl.position = Vector2(-20, -13)
+	role_lbl.size = Vector2(40, 17)
 	role_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(role_lbl)
 	var stat_lbl := Label.new()
 	_no_mouse(stat_lbl)
 	stat_lbl.text = "%d/%d" % [p.atk, p.def_]
-	stat_lbl.add_theme_font_size_override("font_size", 9)
+	stat_lbl.add_theme_font_size_override("font_size", 11)
 	stat_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
-	stat_lbl.position = Vector2(-14, 4)
-	stat_lbl.size = Vector2(28, 10)
+	stat_lbl.position = Vector2(-20, 6)
+	stat_lbl.size = Vector2(40, 13)
 	stat_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(stat_lbl)
 	# 클릭 영역
@@ -175,8 +175,8 @@ func _build_ball() -> void:
 	ball_node = Node2D.new()
 	var body := ColorRect.new()
 	_no_mouse(body)
-	body.position = Vector2(-6, -6)
-	body.size = Vector2(12, 12)
+	body.position = Vector2(-9, -9)
+	body.size = Vector2(18, 18)
 	body.color = Color.WHITE
 	ball_node.add_child(body)
 	add_child(ball_node)
@@ -187,8 +187,8 @@ func _build_ui() -> void:
 	selection_ring = Node2D.new()
 	var ring := ColorRect.new()
 	_no_mouse(ring)
-	ring.position = Vector2(-19, -19)
-	ring.size = Vector2(38, 38)
+	ring.position = Vector2(-26, -26)
+	ring.size = Vector2(52, 52)
 	ring.color = Color(1, 1, 0.3, 0.85)
 	selection_ring.z_index = 0
 	selection_ring.add_child(ring)
@@ -416,11 +416,11 @@ func _toggle_pass_hints() -> void:
 		_clear_hints()
 		return
 	if tm.ball.owner == null or tm.ball.owner.team != tm.current_team:
-		_show_result("패스", { "success": false, "reason": "공 소지 선수만 패스 가능" })
+		_show_result("안내", { "message": "공을 가진 선수를 먼저 클릭한 뒤 P를 누르세요" })
 		return
 	var targets: Array = Rules.pass_targets(board, tm.ball, tm.ball.owner, tm.players)
 	if targets.is_empty():
-		_show_result("패스", { "success": false, "reason": "no_target" })
+		_show_result("안내", { "message": "패스 가능한 아군이 사거리 안에 없습니다" })
 		return
 	_clear_hints()
 	for t: Player in targets:
