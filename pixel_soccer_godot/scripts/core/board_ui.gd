@@ -14,6 +14,7 @@ var selection_ring: Node2D
 var hint_root: Node2D
 var hint_nodes: Dictionary = {}
 var pass_mode := false
+var kickoff_mode := false
 var pass_cells: Dictionary = {}
 var selected_player: Player = null
 var info_label: Label
@@ -25,9 +26,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.4.2 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.4.3 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.4.2 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.4.3 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -43,6 +44,7 @@ func _ready() -> void:
 	tm.pickup_resolved.connect(_on_ball_pickup)
 	tm.turn_started.connect(_on_turn_started)
 	tm.start_turn()
+	_begin_kickoff()
 	_update_info()
 	get_window().size_changed.connect(_apply_fit)
 	_apply_fit()
@@ -315,6 +317,10 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var cell: Vector2i = _px_to_cell(get_global_mouse_position())
 		print("[클릭] cell=", cell, " selected=", selected_player.id if selected_player != null else -1, " moves_left=", tm.moves_left)
+		# ── 킥오프 모드: 중앙 3x3 선수 선택 전까지 다른 조작 불가 ──
+		if _handle_kickoff_click(cell):
+			get_viewport().set_input_as_handled()
+			return
 		# ── 패스 모드: 초록 타깃 클릭 → 패스 실행, 그 외 클릭 → 모드 해제 ──
 		if pass_mode:
 			var pt = pass_cells.get(cell)
@@ -362,8 +368,8 @@ func _input(event: InputEvent) -> void:
 			_update_info()
 		get_viewport().set_input_as_handled()
 		return
-	# ── 키보드 단축키: P=패스 S=슛 C=카드 E=턴종료 ──
-	if event is InputEventKey and event.pressed and not event.echo:
+	# ── 키보드 단축키: P=패스 S=슛 C=카드 E=턴종료 (킥오프 중엔 차단) ──
+	if event is InputEventKey and event.pressed and not event.echo and not kickoff_mode:
 		match event.keycode:
 			KEY_P:
 				_toggle_pass_hints()
@@ -487,6 +493,44 @@ func _on_ball_pickup(p: Player) -> void:
 	_show_result("공 획득", { "message": "%s이(가) 자유 공을 획득했습니다" % p.label() })
 	_update_info()
 
+## ── 킥오프: 중앙 점 기준 3x3 안의 자기 팀 선수 선택 → 공 이동·점유 후 시작 ──
+const CENTER := Vector2i(4, 7)
+
+func _begin_kickoff() -> void:
+	kickoff_mode = true
+	_clear_selection()
+	_clear_hints()
+	for dx in range(-1, 2):
+		for dy in range(-1, 2):
+			var c: Vector2i = CENTER + Vector2i(dx, dy)
+			if not board.in_play(c):
+				continue
+			var occ: Player = _occupant_at(c)
+			if occ != null and occ.team == tm.current_team:
+				_set_hint(c, Color(0.2, 0.9, 0.45, 0.55))
+			else:
+				_set_hint(c, Color(0.25, 0.55, 1.0, 0.35))
+	_show_result("킥오프", { "message": "중앙 3x3 안의 우리 팀 선수를 클릭해 킥오프하세요 (초록 칸)" })
+
+func _handle_kickoff_click(cell: Vector2i) -> bool:
+	if not kickoff_mode:
+		return false
+	var hit: Player = _occupant_at(cell)
+	if hit != null and hit.team == tm.current_team \
+			and absi(cell.x - CENTER.x) <= 1 and absi(cell.y - CENTER.y) <= 1:
+		tm.ball.with_owner(hit)
+		kickoff_mode = false
+		_clear_hints()
+		ball_node.position = _cell_to_px(tm.ball.pos)
+		_update_ball_marker()
+		_on_piece_clicked(hit.id)
+		_show_move_hints()
+		_show_result("킥오프", { "message": "%s이(가) 공을 점유하고 경기 시작" % hit.label() })
+		_update_info()
+	else:
+		_show_result("킥오프", { "message": "초록 칸(중앙 3x3 내 우리 팀 선수)을 클릭하세요" })
+	return true
+
 func _update_ball_marker() -> void:
 	if ball_marker == null:
 		return
@@ -525,12 +569,12 @@ func _move_piece_visual(p: Player) -> void:
 	_update_ball_marker()
 
 func _reset_positions_after_goal(res: Dictionary) -> void:
-	# 골 후 중앙 킥오프(§10) — 전원 원래 포메이션 자리 복귀(간이 처리)
+	# 골 후 중앙 킥오프(§10) — 공을 중앙에 두고 킥오프 선택 다시 시작
 	if res.get("goal") == true:
-		for p: Player in tm.players:
-			if p.is_on_field():
-				p.pos = p.pos  # 실제 리셋 로직은 TurnMachine에서 포메이션 저장 후 복귀 예정
+		tm.ball.set_free(Vector2i(4, 7))
 		ball_node.position = _cell_to_px(tm.ball.pos)
+		_clear_selection()
+		_begin_kickoff()
 
 func _on_action_resolved(res: Dictionary) -> void:
 	_move_piece_visual(_player_by_id(0) if false else tm.ball.owner)
