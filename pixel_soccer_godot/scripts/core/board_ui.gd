@@ -29,6 +29,7 @@ func _ready() -> void:
 	tm.action_resolved.connect(_on_action_resolved)
 	tm.turn_started.connect(_on_turn_started)
 	tm.start_turn()
+	_update_info()
 
 ## ── 팀 생성 (세팅 §4 데모: d10 굴림, 재굴림은 추후 UI) ──
 func _make_teams() -> Array:
@@ -66,6 +67,7 @@ func _build_board_visual() -> void:
 	for y in Board.HEIGHT:
 		for x in Board.WIDTH:
 			var rect := ColorRect.new()
+			_no_mouse(rect)
 			rect.position = ORIGIN + Vector2(x * CELL, y * CELL)
 			rect.size = Vector2(CELL, CELL)
 			# 축구장 줄무늬 잔디 (짝수/홀수 줄)
@@ -76,6 +78,7 @@ func _build_board_visual() -> void:
 			board_root.add_child(rect)
 	# 하프웨이 라인
 	var mid := ColorRect.new()
+	_no_mouse(mid)
 	mid.position = ORIGIN + Vector2(0, (Board.HEIGHT / 2.0) * CELL)
 	mid.size = Vector2(Board.WIDTH * CELL, 3)
 	mid.color = Color(1, 1, 1, 0.85)
@@ -84,10 +87,17 @@ func _build_board_visual() -> void:
 	for gy: int in [-1, Board.HEIGHT]:
 		for x in range(Board.GOAL_WIDTH_MIN, Board.GOAL_WIDTH_MAX + 1):
 			var goal_rect := ColorRect.new()
+			_no_mouse(goal_rect)
 			goal_rect.position = ORIGIN + Vector2(x * CELL, gy * CELL)
 			goal_rect.size = Vector2(CELL, CELL)
 			goal_rect.color = Color(0.95, 0.72, 0.24)
 			board_root.add_child(goal_rect)
+
+
+func _no_mouse(c: Control) -> Control:
+	## Control( ColorRect/Label )이 마우스 이벤트를 소비하지 않게 해제 — 클릭이 _unhandled_input에 도달하도록
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return c
 
 func _cell_to_px(cell: Vector2i) -> Vector2:
 	return ORIGIN + Vector2(cell.x * CELL + CELL / 2.0, cell.y * CELL + CELL / 2.0)
@@ -108,11 +118,13 @@ func _build_pieces() -> void:
 func _make_piece(p: Player) -> Node2D:
 	var root := Node2D.new()
 	var body := ColorRect.new()
+	_no_mouse(body)
 	body.position = Vector2(-16, -16)
 	body.size = Vector2(32, 32)
 	body.color = Color(0.84, 0.23, 0.23) if p.team == Board.Team.A else Color(0.23, 0.44, 0.84)
 	root.add_child(body)
 	var role_lbl := Label.new()
+	_no_mouse(role_lbl)
 	role_lbl.text = "GK" if p.is_goalkeeper() else ["DF", "MF", "FW"][p.role - 1]
 	role_lbl.add_theme_font_size_override("font_size", 12)
 	role_lbl.add_theme_color_override("font_color", Color.WHITE)
@@ -121,6 +133,7 @@ func _make_piece(p: Player) -> Node2D:
 	role_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(role_lbl)
 	var stat_lbl := Label.new()
+	_no_mouse(stat_lbl)
 	stat_lbl.text = "%d/%d" % [p.atk, p.def_]
 	stat_lbl.add_theme_font_size_override("font_size", 9)
 	stat_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
@@ -147,6 +160,7 @@ func _make_piece(p: Player) -> Node2D:
 func _build_ball() -> void:
 	ball_node = Node2D.new()
 	var body := ColorRect.new()
+	_no_mouse(body)
 	body.position = Vector2(-6, -6)
 	body.size = Vector2(12, 12)
 	body.color = Color.WHITE
@@ -158,6 +172,7 @@ func _build_ball() -> void:
 func _build_ui() -> void:
 	selection_ring = Node2D.new()
 	var ring := ColorRect.new()
+	_no_mouse(ring)
 	ring.position = Vector2(-19, -19)
 	ring.size = Vector2(38, 38)
 	ring.color = Color(1, 1, 0.3, 0.85)
@@ -167,6 +182,7 @@ func _build_ui() -> void:
 	add_child(selection_ring)
 
 	var panel := ColorRect.new()
+	_no_mouse(panel)
 	panel.position = Vector2(ORIGIN.x + Board.WIDTH * CELL + 20, 60)
 	panel.size = Vector2(260, 420)
 	panel.color = Color(0.08, 0.09, 0.12, 0.95)
@@ -362,11 +378,13 @@ func _show_result(action: String, res: Dictionary) -> void:
 
 func _show_goal_banner() -> void:
 	var banner := ColorRect.new()
+	_no_mouse(banner)
 	banner.color = Color(0, 0, 0, 0.7)
 	banner.position = ORIGIN + Vector2(0, (Board.HEIGHT / 2.0) * CELL - 60)
 	banner.size = Vector2(Board.WIDTH * CELL, 120)
 	add_child(banner)
 	var lbl := Label.new()
+	_no_mouse(lbl)
 	lbl.text = "G O A L !"
 	lbl.add_theme_font_size_override("font_size", 48)
 	lbl.add_theme_color_override("font_color", Color(1, 0.9, 0.2))
