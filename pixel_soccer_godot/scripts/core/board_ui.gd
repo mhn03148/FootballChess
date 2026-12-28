@@ -27,9 +27,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.4.8 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.4.9 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.4.8 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.4.9 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -216,13 +216,19 @@ func _build_ball() -> void:
 ## ── 선택 표시(링) ──
 func _build_ui() -> void:
 	selection_ring = Node2D.new()
-	var ring := ColorRect.new()
-	_no_mouse(ring)
-	ring.position = Vector2(-26, -26)
-	ring.size = Vector2(52, 52)
-	ring.color = Color(1, 1, 0.3, 0.85)
-	selection_ring.z_index = 11
-	selection_ring.add_child(ring)
+	var t := 4  # 테두리 두께
+	for fr: Array in [
+		[Vector2(-24, -24), Vector2(48, t)],
+		[Vector2(-24, 20), Vector2(48, t)],
+		[Vector2(-24, -24), Vector2(t, 48)],
+		[Vector2(20, -24), Vector2(t, 48)],
+	]:
+		var bar := ColorRect.new()
+		_no_mouse(bar)
+		bar.position = fr[0]
+		bar.size = fr[1]
+		bar.color = Color(1, 1, 0.3, 0.95)
+		selection_ring.add_child(bar)
 	selection_ring.visible = false
 	add_child(selection_ring)
 
@@ -431,17 +437,37 @@ func _clear_hints() -> void:
 		hint_nodes[k].queue_free()
 	hint_nodes.clear()
 
-func _set_hint(cell: Vector2i, color: Color) -> void:
+func _set_hint(cell: Vector2i, color: Color, bordered: bool = false) -> void:
 	if hint_root == null or hint_nodes.has(cell):
 		return
-	var r := ColorRect.new()
+	var box := Node2D.new()
+	box.position = _cell_to_px(cell)
 	var inset := CELL * 0.2
-	r.position = _cell_to_px(cell) - Vector2(CELL / 2.0 - inset, CELL / 2.0 - inset)
-	r.size = Vector2(CELL - inset * 2, CELL - inset * 2)
-	r.color = color
-	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hint_root.add_child(r)
-	hint_nodes[cell] = r
+	var w := CELL - inset * 2
+	if bordered:
+		var bt := 4
+		for fr: Array in [
+			[Vector2(-w / 2.0, -w / 2.0), Vector2(w, bt)],
+			[Vector2(-w / 2.0, w / 2.0 - bt), Vector2(w, bt)],
+			[Vector2(-w / 2.0, -w / 2.0), Vector2(bt, w)],
+			[Vector2(w / 2.0 - bt, -w / 2.0), Vector2(bt, w)],
+		]:
+			var bar := ColorRect.new()
+			_no_mouse(bar)
+			bar.position = fr[0]
+			bar.size = fr[1]
+			bar.color = color
+			box.add_child(bar)
+	else:
+		var r := ColorRect.new()
+		_no_mouse(r)
+		r.position = Vector2(-w / 2.0, -w / 2.0)
+		r.size = Vector2(w, w)
+		r.color = color
+		box.add_child(r)
+	box.z_index = 10
+	hint_root.add_child(box)
+	hint_nodes[cell] = box
 
 func _show_move_hints() -> void:
 	_clear_hints()
@@ -458,7 +484,7 @@ func _show_move_hints() -> void:
 			if occ == null:
 				_set_hint(c, Color(0.25, 0.55, 1.0, 0.4))
 			elif occ.team != selected_player.team:
-				_set_hint(c, Color(1.0, 0.62, 0.15, 0.55))
+				_set_hint(c, Color(0.08, 0.08, 0.08, 0.9), true)
 
 func _toggle_pass_hints() -> void:
 	if pass_mode:
@@ -492,7 +518,7 @@ func _execute_pass(pt: Player) -> void:
 			ball_marker.visible = false
 			ball_node.position = from_px
 			var fly := create_tween()
-			fly.tween_property(ball_node, "position", _cell_to_px(pt.pos), 0.9) \
+			fly.tween_property(ball_node, "position", _cell_to_px(pt.pos), maxf(0.15, from_px.distance_to(_cell_to_px(pt.pos)) * 0.0025)) \
 				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 			fly.tween_callback(func() -> void:
 				ball_node.visible = false
@@ -507,7 +533,7 @@ func _execute_pass(pt: Player) -> void:
 				ball_marker.visible = false
 				ball_node.position = from_px
 				var fly2 := create_tween()
-				fly2.tween_property(ball_node, "position", _cell_to_px(inter.pos), 0.9) \
+				fly2.tween_property(ball_node, "position", _cell_to_px(inter.pos), maxf(0.15, from_px.distance_to(_cell_to_px(inter.pos)) * 0.0025)) \
 					.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 				fly2.tween_callback(func() -> void:
 					ball_node.visible = false
@@ -590,7 +616,7 @@ func _update_ball_marker() -> void:
 	ball_marker.queue_redraw()
 
 ## 말 흔들기(진동) — 수비 성공 표현
-func _animate_shake(p: Player, times := 4, amp := 4.0) -> void:
+func _animate_shake(p: Player, times := 6, amp := 10.0) -> void:
 	var node: Node2D = piece_nodes.get(p.id)
 	if node == null:
 		return
