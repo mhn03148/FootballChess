@@ -32,9 +32,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.6.4 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.6.5 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.6.4 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.6.5 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -553,57 +553,43 @@ func _execute_pass(pt: Player) -> void:
 	if passer == null:
 		return
 	var from_px := _cell_to_px(passer.pos)
+	_clear_selection()
+	_update_info()
+	# 경로상 상대 수비수가 있는지 미리 계산 (§7: 있을 때만 차단 주사위)
+	var has_blocker := false
+	var path: Array[Vector2i] = board.line_path(passer.pos, pt.pos)
+	for cell: Vector2i in path:
+		for p: Player in tm.players:
+			if p.is_on_field() and p.team != passer.team and p.pos == cell:
+				has_blocker = true
+				break
+		if has_blocker:
+			break
 	resolving = true
 	var res: Dictionary = tm.do_pass(pt)
 	var r: Dictionary = res.get("result", res)
-	_clear_selection()
-	_update_info()
-	# ① 주사위(차단 판정) 확정 → ② 공 비행 모션 (v0.6.4)
-	_dice_then(Dice.last_eye, Dice.last_is_sum, func() -> void:
+	var to_p: Player = pt if r.get("success") == true else r.get("interceptor")
+	if to_p == null:
+		# 직선 경로 자체가 무효한 예외 — 모션 없이 결과만
 		resolving = false
 		_show_result("패스", r)
-		var to_p: Player = pt if r.get("success") == true else r.get("interceptor")
-		if to_p != null:
-			_fly_ball(from_px, _cell_to_px(to_p.pos), func() -> void:
-				_on_action_resolved(r)
-				_update_ball_marker()
-				_update_info())
-		else:
+		_on_action_resolved(r)
+		_update_ball_marker()
+		_update_info()
+		return
+	var finish := func() -> void:
+		resolving = false
+		_show_result("패스", r)
+		_fly_ball(from_px, _cell_to_px(to_p.pos), func() -> void:
 			_on_action_resolved(r)
 			_update_ball_marker()
 			_update_info())
-func _on_dice_rolled(eye: int, is_sum: bool) -> void:
-	if dice_overlay == null:
-		return
-	dice_animating = true
-	dice_overlay.visible = true
-	dice_overlay.modulate.a = 1.0
-	dice_overlay.rotation = 0.0
-	dice_overlay.scale = Vector2(0.4, 0.4)
-	dice_num.text = "?"
-	# 안전 리셋 — 어떤 오류가 있어도 3초 뒤엔 반드시 초기화
-	get_tree().create_timer(3.0).timeout.connect(func() -> void:
-		dice_animating = false
-		dice_overlay.visible = false
-		dice_overlay.modulate.a = 1.0)
-	var tw := create_tween()
-	tw.tween_property(dice_overlay, "scale", Vector2(1.0, 1.0), 0.2) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(dice_overlay, "rotation", TAU, 0.5) \
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	for i in 5:
-		tw.tween_callback(func() -> void:
-			dice_num.text = str(randi_range(1, 10)) if not is_sum else "+%d" % randi_range(2, 12))
-		tw.tween_interval(0.09)
-	tw.tween_callback(func() -> void:
-		dice_overlay.rotation = 0.0
-		dice_num.text = str(eye) if not is_sum else "합 %d" % eye)
-	tw.tween_interval(0.8)
-	tw.tween_property(dice_overlay, "modulate:a", 0.0, 0.3)
-	tw.tween_callback(func() -> void:
-		dice_overlay.visible = false
-		dice_overlay.modulate.a = 1.0
-		dice_animating = false)
+	if has_blocker:
+		# ① 차단 주사위 확정 → ② 공 비행 (단일 모션 체인)
+		_dice_then(Dice.last_eye, Dice.last_is_sum, finish)
+	else:
+		# 차단 수비수 없음 — 주사위 없이 바로 공 비행 (§7 규정)
+		finish.call()
 
 
 ## ── 말 그리기 순서: 아래쪽(큰 y) 말이 위 — 겹침 시 자연스러운 앞뒤 관계 ──
