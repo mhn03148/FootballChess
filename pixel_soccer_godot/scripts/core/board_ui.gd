@@ -28,9 +28,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.5.2 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.5.3 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.5.2 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.5.3 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -203,12 +203,12 @@ func _make_piece(p: Player) -> Node2D:
 ## ── 공 ──
 func _build_ball() -> void:
 	ball_node = Node2D.new()
-	var body := ColorRect.new()
-	_no_mouse(body)
-	body.position = Vector2(-9, -9)
-	body.size = Vector2(18, 18)
-	body.color = Color.WHITE
-	ball_node.add_child(body)
+	ball_node.z_index = 13
+	ball_node.draw.connect(func() -> void:
+		ball_node.draw_circle(Vector2.ZERO, 9, Color(0.1, 0.1, 0.1, 0.95))
+		ball_node.draw_circle(Vector2.ZERO, 7, Color(1, 1, 1, 1))
+		ball_node.draw_circle(Vector2(-2, -2), 1.8, Color(0.15, 0.15, 0.15, 0.9))
+	)
 	add_child(ball_node)
 	# 공 소유 표시 마커 (소유 선수 칸 모서리에 흰 공)
 	ball_marker = Node2D.new()
@@ -387,6 +387,9 @@ func _input(event: InputEvent) -> void:
 					else:
 						# 실패: 전진했다가 튕겨나오기 + 수비 말 진동 (v0.4.8)
 						_animate_dribble_fail(selected_player, occupant)
+						# 실패 확정: 공이 수비수 소유 → 모션 후 상대 턴 전환 (v0.5.3)
+						if tm.ball.owner == occupant:
+							_dribble_fail_turn_switch(occupant)
 			_update_info()
 		get_viewport().set_input_as_handled()
 		return
@@ -653,6 +656,7 @@ func _update_ball_marker() -> void:
 	else:
 		ball_marker.visible = false
 	ball_marker.queue_redraw()
+	ball_node.queue_redraw()
 
 ## 말 흔들기(진동) — 수비 성공 표현
 func _animate_shake(p: Player, times := 6, amp := 10.0) -> void:
@@ -681,6 +685,17 @@ func _animate_dribble_fail(dribbler: Player, defender: Player, dur := 0.22) -> v
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	fw.tween_callback(func() -> void: _row_z(node))
 	_animate_shake(defender)
+
+## 드리블 실패 후: 공이 수비수에게 넘어간 것을 표시하고 상대 턴으로 전환 (§6)
+func _dribble_fail_turn_switch(defender: Player) -> void:
+	_clear_selection()
+	var my_team: int = tm.current_team
+	get_tree().create_timer(0.7).timeout.connect(func() -> void:
+		# 한 번만 전환 (이미 넘어갔으면 스킵)
+		if tm.ball.owner == defender and tm.current_team == my_team:
+			tm.end_turn_manually()
+			_show_result("드리블 실패", { "message": "공을 뺏겼습니다 — 상대 턴으로 전환" })
+			_update_info())
 
 ## 두 말의 위치를 교환하며 슬라이드 모션 (드리블 성공 §6)
 func _animate_swap(a: Player, b: Player, dur := 0.3) -> void:
@@ -756,13 +771,6 @@ func _reset_positions_after_goal(res: Dictionary) -> void:
 func _on_action_resolved(res: Dictionary) -> void:
 	if swapping:
 		return  # 드리블 교환 모션 중 — 즉시 동기화로 모션 덮어쓰기 방지
-	if tm.ball.owner != null and tm.ball.owner.team != tm.current_team:
-		# 드리블 실패로 공을 뺏김 → 즉시 턴 종료 (§6 확정 흐름)
-		_clear_selection()
-		_show_result("드리블 실패", { "message": "공을 뺏겼습니다 — 상대 턴으로 전환됩니다" })
-		tm._end_turn_if_done()
-		_update_info()
-		return
 	_move_piece_visual(_player_by_id(0) if false else tm.ball.owner)
 	for p: Player in tm.players:
 		var node: Node2D = piece_nodes.get(p.id)
