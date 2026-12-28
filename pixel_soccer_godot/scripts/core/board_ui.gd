@@ -18,7 +18,7 @@ var click_count := 0
 var game_over := false
 
 func _ready() -> void:
-	print("[부팅] board_ui v0.2.7 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.2.8 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -155,7 +155,9 @@ func _make_piece(p: Player) -> Node2D:
 	area.set_meta("player_id", p.id)
 	area.input_event.connect(func(_vp: Node, event: InputEvent, _idx: int) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			_on_piece_clicked(p.id)
+				_on_piece_clicked(p.id)
+		if click_debug != null:
+			click_debug.text = "말 클릭 감지! id=%d (%s)" % [p.id, p.label()]
 	)
 	return root
 
