@@ -25,9 +25,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.4.0 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.4.1 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.4.0 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.4.1 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -326,10 +326,16 @@ func _input(event: InputEvent) -> void:
 		if board.in_play(cell):
 			var hit: Player = _occupant_at(cell)
 			if hit != null and (selected_player == null or hit.team == tm.current_team):
-				_on_piece_clicked(hit.id)
-				_show_move_hints()
-				if click_debug != null:
-					click_debug.text = "말 선택! id=%d (%s) @ %s" % [hit.id, hit.label(), cell]
+				if hit == selected_player:
+					# 같은 말을 다시 클릭 = 선택 취소 (원래 화면으로 복귀)
+					_clear_selection()
+					if click_debug != null:
+						click_debug.text = "선택 취소됨"
+				else:
+					_on_piece_clicked(hit.id)
+					_show_move_hints()
+					if click_debug != null:
+						click_debug.text = "말 선택! id=%d (%s) @ %s" % [hit.id, hit.label(), cell]
 				get_viewport().set_input_as_handled()
 				return
 		if board.in_play(cell) and selected_player != null and cell != selected_player.pos:
@@ -482,6 +488,7 @@ func _update_ball_marker() -> void:
 	if tm != null and tm.ball.owner != null:
 		ball_marker.visible = true
 		ball_marker.position = _cell_to_px(tm.ball.pos) + Vector2(CELL * 0.28, CELL * 0.28)
+		print("[공마커] 표시 owner=", tm.ball.owner.label(), " pos=", tm.ball.pos, " 화면=", ball_marker.position, " z=", ball_marker.z_index)
 	else:
 		ball_marker.visible = false
 	ball_marker.queue_redraw()
