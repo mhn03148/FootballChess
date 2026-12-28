@@ -33,7 +33,7 @@ func _ready() -> void:
 	var _win := get_window()
 	_win.title = "▶▶ v0.6.0 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.6.0 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.6.1 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -281,7 +281,6 @@ func _build_ui() -> void:
 	dice_overlay.position = _cell_to_px(Vector2i(4, 7))
 	dice_overlay.draw.connect(func() -> void:
 		var sz := 44.0
-		var r := Rectangle2(Vector2(-sz / 2, -sz / 2), Vector2(sz, sz))
 		dice_overlay.draw_rect(Rect2(Vector2(-sz / 2, -sz / 2), Vector2(sz, sz)), Color(1, 1, 1, 0.97))
 		dice_overlay.draw_rect(Rect2(Vector2(-sz / 2, -sz / 2), Vector2(sz, sz)), Color(0.1, 0.1, 0.1), false, 3)
 	)
