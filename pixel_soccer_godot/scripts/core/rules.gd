@@ -238,6 +238,7 @@ func _check_yellow(p: Player) -> void:
 ## 드리블: 공 소유 선수가 수비수 칸으로 이동 = 드리블 판정 (이동 4명 카운트 소모 — 확정)
 ## 반환: { "success": bool, "ball_owner": Player }
 func try_dribble(board: Board, ball: Ball, dribbler: Player, defender: Player, players: Array) -> Dictionary:
+	var res_eye: int = 0
 	# 자격 조건: ATK > 수비수 DEF (동점·열위 시도 불가) (§6)
 	if dribbler.atk <= defender.def_:
 		return { "success": false, "ball_owner": ball.owner, "reason": "not_eligible" }
@@ -247,18 +248,20 @@ func try_dribble(board: Board, ball: Ball, dribbler: Player, defender: Player, p
 
 	# 성공 눈 = 수비수 DEF ~ 드리블러 ATK 포함 — 확정 (§6)
 	# 예: ATK 9 vs DEF 7 → 7·8·9 성공. 확률 = (ATK-DEF+1) × 10%
-	var success: bool = Dice.roll_in_range(defender.def_, dribbler.atk)
+	var eye: int = Dice.roll_d10()
+	var success: bool = eye >= defender.def_ and eye <= dribbler.atk
+	res_eye = eye
 	if success:
 		# 위치 교환 + 공은 드리블러(공격자) 소유 유지 — 확정
 		var tmp: Vector2i = dribbler.pos
 		dribbler.pos = defender.pos
 		defender.pos = tmp
 		ball.with_owner(dribbler)
-		return { "success": true, "ball_owner": dribbler }
+		return { "success": true, "ball_owner": dribbler, "eye": res_eye }
 
 	# 실패 — 공은 그 수비수의 소유 (§6)
 	ball.with_owner(defender)
-	return { "success": false, "ball_owner": defender }
+	return { "success": false, "ball_owner": defender, "eye": res_eye }
 
 ## ──────────────────────────── 5. 프리킥 (§10) ────────────────────────────
 

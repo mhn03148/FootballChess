@@ -31,9 +31,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.6.2 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.6.3 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.6.2 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.6.3 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -402,22 +402,17 @@ func _input(event: InputEvent) -> void:
 					_move_piece_visual(selected_player)
 				elif tm.ball.owner == selected_player:
 					var att: Player = selected_player
-					var res3: Dictionary = tm.move_into_opponent(att, occupant)
-					var r3: Dictionary = res3.get("result", res3)
-					if res3.get("ok") != true:
-						# 자격 없음 — 시도 불가, 이동 소모 없음 (§6)
-						var why: String = "GK 존 안의 GK는 드리블할 수 없습니다" if r3.get("reason") == "gk_zone" else "드리블 불가 — 내 ATK이 상대 DEF보다 높아야 합니다"
-						_show_result("드리블 불가", { "message": why })
-					elif r3.get("success") == true:
-						_show_result("드리블", r3)
-						# 위치 교환 모션 (v0.4.7) — 즉시 동기화 대신 슬라이드
-						_animate_swap(att, occupant)
+					var dfn: Player = occupant
+					# 자격 확인 — 불가하면 이동 소모 없이 안내만
+					if att.atk <= dfn.def_:
+						_show_result("드리블 불가", { "message": "드리블 불가 — 내 ATK(%d)이 상대 DEF(%d)보다 높아야 합니다" % [att.atk, dfn.def_] })
+					elif dfn.is_goalkeeper() and board.in_gk_zone(dfn.pos, dfn.team):
+						_show_result("드리블 불가", { "message": "GK 존 안의 GK는 드리블할 수 없습니다" })
 					else:
-						# 굴림 실패: 공이 수비수 소유 → 모션 후 상대 턴 전환 (§6)
-						_show_result("드리블 실패", { "message": "주사위 판정 실패 — 공을 뺏겼습니다" })
-						_clear_selection()
-						_animate_dribble_fail(att, occupant)
-						_dribble_fail_turn_switch(occupant)
+						# ① 주사위 굴림 → 모션으로 눈 확정 → ② 성공/실패 동작 실행 (v0.6.3)
+						var eye: int = Dice.roll_d10()
+						var success: bool = eye >= dfn.def_ and eye <= att.atk
+						_apply_dribble_result(att, dfn, eye, success)
 			_update_info()
 		get_viewport().set_input_as_handled()
 		return
@@ -748,6 +743,34 @@ func _animate_dribble_fail(dribbler: Player, defender: Player, dur := 0.22) -> v
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	fw.tween_callback(func() -> void: _row_z(node))
 	_animate_shake(defender)
+
+## 드리블 판정 적용 — 주사위 모션이 끝난 뒤 성공/실패 동작 실행 (v0.6.3)
+func _apply_dribble_result(att: Player, dfn: Player, eye: int, success: bool) -> void:
+	# ① 주사위 모션 (눈 확정까지 대기)
+	dice_animating = true
+	_on_dice_rolled(eye, false)
+	var wait := get_tree().create_timer(1.8).timeout
+	wait.connect(func() -> void:
+		dice_animating = false
+		if success:
+			# 성공: 데이터 위치 교환 후 슬라이드 모션 (§6 확정)
+			var tmp: Vector2i = att.pos
+			att.pos = dfn.pos
+			dfn.pos = tmp
+			tm.ball.with_owner(att)
+			tm.moves_left -= 1
+			tm._check_phase_transition()
+			_show_result("드리블 성공", { "eye": eye, "message": "눈 %d — 위치 교환 성공" % eye })
+			_animate_swap(att, dfn)
+		else:
+			# 실패: 공이 수비수 소유 → 튕겨나오기·진동 → 상대 턴 전환 (§6 확정)
+			tm.ball.with_owner(dfn)
+			tm.moves_left -= 1
+			tm._check_phase_transition()
+			_clear_selection()
+			_animate_dribble_fail(att, dfn)
+			_dribble_fail_turn_switch(dfn)
+		_update_info())
 
 ## 드리블 실패 후: 공이 수비수에게 넘어간 것을 표시하고 상대 턴으로 전환 (§6)
 func _dribble_fail_turn_switch(defender: Player) -> void:
