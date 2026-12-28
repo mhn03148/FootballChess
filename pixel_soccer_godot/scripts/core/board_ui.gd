@@ -26,9 +26,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.4.4 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.4.5 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.4.4 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.4.5 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -202,7 +202,7 @@ func _build_ball() -> void:
 	add_child(ball_node)
 	# 공 소유 표시 마커 (소유 선수 칸 모서리에 흰 공)
 	ball_marker = Node2D.new()
-	ball_marker.z_index = 5
+	ball_marker.z_index = 12
 	ball_marker.draw.connect(func() -> void:
 		ball_marker.draw_circle(Vector2.ZERO, 10, Color(0.1, 0.1, 0.1, 0.9))
 		ball_marker.draw_circle(Vector2.ZERO, 8, Color(1, 1, 1, 1))
@@ -220,7 +220,7 @@ func _build_ui() -> void:
 	ring.position = Vector2(-26, -26)
 	ring.size = Vector2(52, 52)
 	ring.color = Color(1, 1, 0.3, 0.85)
-	selection_ring.z_index = 0
+	selection_ring.z_index = 11
 	selection_ring.add_child(ring)
 	selection_ring.visible = false
 	add_child(selection_ring)
@@ -414,6 +414,7 @@ func _ensure_hints() -> void:
 		return
 	hint_root = Node2D.new()
 	hint_root.name = "Hints"
+	hint_root.z_index = 10
 	add_child(hint_root)
 
 func _clear_hints() -> void:
@@ -541,6 +542,8 @@ func _update_ball_marker() -> void:
 		return
 	if tm != null:
 		ball_node.visible = tm.ball.is_free()
+		if tm.ball.is_free():
+			ball_node.position = _cell_to_px(tm.ball.pos)
 	if tm != null and tm.ball.owner != null:
 		ball_marker.visible = true
 		ball_marker.position = _cell_to_px(tm.ball.pos) + Vector2(CELL * 0.28, CELL * 0.28)
@@ -558,6 +561,9 @@ func _clear_selection() -> void:
 
 ## ── 시각 동기화 (v0.3.3: tween 부드러운 이동 — 클릭 위치로 슬라이드) ──
 func _move_piece_visual(p: Player) -> void:
+	if p == null:
+		_update_ball_marker()
+		return
 	if p == selected_player and selection_ring != null:
 		selection_ring.position = _cell_to_px(p.pos)
 		selection_ring.visible = true
