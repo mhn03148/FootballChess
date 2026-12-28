@@ -16,6 +16,7 @@ var dice_label: Label
 var game_over := false
 
 func _ready() -> void:
+	print("[부팅] board_ui v0.2.5 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -353,7 +354,7 @@ func _on_turn_started(team: int, half: int, turn_in_half: int) -> void:
 ## ── UI 텍스트 ──
 func _update_info() -> void:
 	var team_name := "A팀(빨강)" if tm.current_team == Board.Team.A else "B팀(파랑)"
-	info_label.text = "%d-%d  %s 턴\n남은 이동: %d\n패스: %s | 카드: %s\n공: %s" % [
+	info_label.text = "[%s] %d턴  %s\n남은 이동: %d\n패스: %s | 카드: %s\n공: %s" % [
 		half_text(tm.half), tm.turn_in_half, team_name,
 		tm.moves_left,
 		"사용" if tm.pass_used else "가능",
