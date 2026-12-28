@@ -27,9 +27,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.4.7 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.4.8 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.4.7 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.4.8 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -370,7 +370,8 @@ func _input(event: InputEvent) -> void:
 						# 위치 교환 모션 (v0.4.7) — 즉시 동기화 대신 슬라이드
 						_animate_swap(selected_player, occupant)
 					else:
-						_move_piece_visual(selected_player)
+						# 실패: 전진했다가 튕겨나오기 + 수비 말 진동 (v0.4.8)
+						_animate_dribble_fail(selected_player, occupant)
 			_update_info()
 		get_viewport().set_input_as_handled()
 		return
@@ -457,7 +458,7 @@ func _show_move_hints() -> void:
 			if occ == null:
 				_set_hint(c, Color(0.25, 0.55, 1.0, 0.4))
 			elif occ.team != selected_player.team:
-				_set_hint(c, Color(1.0, 0.35, 0.3, 0.45))
+				_set_hint(c, Color(1.0, 0.62, 0.15, 0.55))
 
 func _toggle_pass_hints() -> void:
 	if pass_mode:
@@ -491,7 +492,7 @@ func _execute_pass(pt: Player) -> void:
 			ball_marker.visible = false
 			ball_node.position = from_px
 			var fly := create_tween()
-			fly.tween_property(ball_node, "position", _cell_to_px(pt.pos), 0.55) \
+			fly.tween_property(ball_node, "position", _cell_to_px(pt.pos), 0.9) \
 				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 			fly.tween_callback(func() -> void:
 				ball_node.visible = false
@@ -506,7 +507,7 @@ func _execute_pass(pt: Player) -> void:
 				ball_marker.visible = false
 				ball_node.position = from_px
 				var fly2 := create_tween()
-				fly2.tween_property(ball_node, "position", _cell_to_px(inter.pos), 0.55) \
+				fly2.tween_property(ball_node, "position", _cell_to_px(inter.pos), 0.9) \
 					.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 				fly2.tween_callback(func() -> void:
 					ball_node.visible = false
@@ -587,6 +588,32 @@ func _update_ball_marker() -> void:
 	else:
 		ball_marker.visible = false
 	ball_marker.queue_redraw()
+
+## 말 흔들기(진동) — 수비 성공 표현
+func _animate_shake(p: Player, times := 4, amp := 4.0) -> void:
+	var node: Node2D = piece_nodes.get(p.id)
+	if node == null:
+		return
+	var base := node.position
+	var sh := create_tween()
+	for i in times:
+		var off := amp if i % 2 == 0 else -amp
+		sh.tween_property(node, "position:x", base.x + off, 0.05)
+	sh.tween_property(node, "position:x", base.x, 0.05)
+
+## 드리블 실패: 시도한 말이 상대 칸까지 갔다가 튕겨나오듯 원위치 (§6)
+func _animate_dribble_fail(dribbler: Player, defender: Player, dur := 0.22) -> void:
+	var node: Node2D = piece_nodes.get(dribbler.id)
+	if node == null:
+		return
+	var home := _cell_to_px(dribbler.pos)   # 원래 위치 (판정 후 데이터는 원위치 상태)
+	var target := _cell_to_px(defender.pos)
+	var fw := create_tween()
+	fw.tween_property(node, "position", target + (target - home).normalized() * (CELL * 0.25), dur) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	fw.tween_property(node, "position", home, dur * 1.4) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_animate_shake(defender)
 
 ## 두 말의 위치를 교환하며 슬라이드 모션 (드리블 성공 §6)
 func _animate_swap(a: Player, b: Player, dur := 0.3) -> void:
