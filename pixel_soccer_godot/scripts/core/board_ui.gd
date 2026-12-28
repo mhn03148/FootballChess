@@ -25,9 +25,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.3.9 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.4.0 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.3.9 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.4.0 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -466,15 +466,15 @@ func _execute_pass(pt: Player) -> void:
 	_update_info()
 
 ## ── 창 크기 자동 맞춤: 콘텐츠(1240x600 설계)를 창에 맞게 등비 축소/확대 + 중앙 정렬 ──
-const CONTENT_W := 1240.0
-const CONTENT_H := 600.0
+const CONTENT_MIN := Vector2(60, -10)
+const CONTENT_SIZE := Vector2(820.0, 1020.0)
 
 func _apply_fit() -> void:
 	var ws := Vector2(get_window().size)
-	var s: float = minf((ws.x - 24.0) / CONTENT_W, (ws.y - 24.0) / CONTENT_H)
-	s = clampf(s, 0.4, 2.5)
+	var s: float = minf((ws.x - 24.0) / CONTENT_SIZE.x, (ws.y - 24.0) / CONTENT_SIZE.y)
+	s = clampf(s, 0.3, 3.0)
 	scale = Vector2(s, s)
-	position = ((ws - Vector2(CONTENT_W, CONTENT_H) * s) / 2.0).floor()
+	position = ((ws - CONTENT_SIZE * s) / 2.0 - CONTENT_MIN * s).floor()
 
 func _update_ball_marker() -> void:
 	if ball_marker == null:
