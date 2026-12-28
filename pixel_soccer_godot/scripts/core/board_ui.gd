@@ -25,9 +25,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.3.8 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.3.9 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.3.8 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.3.9 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -43,6 +43,8 @@ func _ready() -> void:
 	tm.turn_started.connect(_on_turn_started)
 	tm.start_turn()
 	_update_info()
+	get_window().size_changed.connect(_apply_fit)
+	_apply_fit()
 
 ## ── 팀 생성 (세팅 §4 데모: d10 굴림, 재굴림은 추후 UI) ──
 func _make_teams() -> Array:
@@ -271,7 +273,7 @@ func _on_piece_clicked(id: int) -> void:
 	_update_info()
 
 func _px_to_cell(px: Vector2) -> Vector2i:
-	var rel := (px - ORIGIN) / CELL
+	var rel := (to_local(px) - ORIGIN) / CELL
 	return Vector2i(floori(rel.x), floori(rel.y))
 
 func _occupant_at(cell: Vector2i) -> Player:
@@ -462,6 +464,17 @@ func _execute_pass(pt: Player) -> void:
 		_show_result("패스", res)
 	_clear_selection()
 	_update_info()
+
+## ── 창 크기 자동 맞춤: 콘텐츠(1240x600 설계)를 창에 맞게 등비 축소/확대 + 중앙 정렬 ──
+const CONTENT_W := 1240.0
+const CONTENT_H := 600.0
+
+func _apply_fit() -> void:
+	var ws := Vector2(get_window().size)
+	var s: float = minf((ws.x - 24.0) / CONTENT_W, (ws.y - 24.0) / CONTENT_H)
+	s = clampf(s, 0.4, 2.5)
+	scale = Vector2(s, s)
+	position = ((ws - Vector2(CONTENT_W, CONTENT_H) * s) / 2.0).floor()
 
 func _update_ball_marker() -> void:
 	if ball_marker == null:
