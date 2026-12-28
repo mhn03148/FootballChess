@@ -38,9 +38,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.7.1 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.7.2 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.7.1 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.7.2 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -611,7 +611,7 @@ func _toggle_pass_hints() -> void:
 	var targets: Array = Rules.pass_targets(board, tm.ball, tm.ball.owner, tm.players)
 	_clear_hints()
 	if targets.is_empty():
-		_show_result("안내", { "message": "사거리 %d 안에 직선상(가로·세로·대각) 아군이 없습니다" % rng })
+		_show_result("안내", { "message": "사거리 %d 안에 직선상 아군이 없습니다 — 패스 불가. 행동이 남지 않으면 E(턴종료)를 누르세요" % rng })
 		return
 	print("[패스] passer=", tm.ball.owner.label(), " 사거리=", rng, " 타깃=", targets.map(func(p): return p.label()))
 	for t: Player in targets:

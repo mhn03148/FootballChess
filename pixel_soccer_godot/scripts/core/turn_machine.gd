@@ -216,10 +216,25 @@ func _check_phase_transition() -> void:
 		state = State.ACTION_PHASE
 	_auto_end_if_no_actions()
 
-## 이동·패스·카드를 모두 소진했으면 자동 턴 종료 (v1.4)
+## 더 이상 할 수 있는 행동이 없으면 자동 턴 종료 (v1.4)
+##  - 이동: moves_left 없음
+##  - 패스: 사용했거나, 사거리 내 패스 가능 아군이 없음
+##  - 카드: 사용했거나, 손에 판별 가능한 카드가 없으면 판정 보류(수동 E 허용)
 func _auto_end_if_no_actions() -> void:
-	if moves_left <= 0 and pass_used and card_used and state != State.MATCH_END:
-		_end_turn_if_done()
+	if state == State.MATCH_END or state == State.SHOOTOUT:
+		return
+	if moves_left > 0:
+		return
+	# 패스 가능 여부: 미사용이고 실제 타깃이 존재하면 아직 할 수 있음
+	if not pass_used:
+		var targets: Array = Rules.pass_targets(board, ball, ball.owner, players) if ball.owner != null else []
+		if not targets.is_empty():
+			return
+	# 카드: 사용했으면 소진, 미사용이면 손에 있으면 아직 가능(사용 시도 여지)
+	if not card_used and not deck.hands[current_team].is_empty():
+		return
+	# 행동 불가 → 자동 종료
+	_end_turn_if_done()
 
 func _end_turn_if_done() -> void:
 	expire_buffs()
