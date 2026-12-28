@@ -211,19 +211,37 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	# 빈 칸 클릭 → 선택된 말 이동 (8방향 1칸, §6)
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var cell := _px_to_cell(get_global_mouse_position())
-		if board.in_play(cell) and selected_player != null:
-			if board.manhattan_like_distance(selected_player.pos, cell) == 1:
+		var cell: Vector2i = _px_to_cell(get_global_mouse_position())
+		if not board.in_play(cell) or selected_player == null:
+			return
+		# 이미 선택된 말 자신을 다시 클릭한 경우 무시 (말의 Area2D가 처리)
+		if cell == selected_player.pos:
+			return
+		var occupant: Player = _occupant_at(cell)
+		if occupant == null:
+			# 빈 칸 이동
+			var dist: int = board.manhattan_like_distance(selected_player.pos, cell)
+			if dist == 1:
 				var res: Dictionary = tm.move_player(selected_player, cell)
 				if res.get("ok") == true:
 					_move_piece_visual(selected_player)
-			# 공 소지자와 인접한 상대 칸 클릭 → 태클 (§9)
-			var occupant := _occupant_at(cell)
-			if occupant != null and occupant.team != selected_player.team and tm.ball.owner == occupant \
-					and board.manhattan_like_distance(selected_player.pos, cell) == 1:
+				else:
+					_show_result("이동", res)
+			else:
+				# 1칸보다 먼 빈 칸 클릭 — 안내 메시지
+				_show_result("이동", { "ok": false, "reason": "1칸씩만 이동 가능 (인접 칸을 클릭하세요)" })
+		elif occupant.team != selected_player.team:
+			# 인접 상대 + 공 소지자 → 태클 (§9) / 내가 공 소지 + 인접 상대 → 드리블 (§6)
+			var dist2: int = board.manhattan_like_distance(selected_player.pos, cell)
+			if dist2 == 1 and tm.ball.owner == occupant:
 				var res: Dictionary = tm.move_into_opponent(selected_player, occupant)
 				_show_result("태클", res.get("result", res))
-			_update_info()
+				selection_ring.position = _cell_to_px(selected_player.pos)
+			elif dist2 == 1 and tm.ball.owner == selected_player:
+				var res: Dictionary = tm.move_into_opponent(selected_player, occupant)
+				_show_result("드리블", res.get("result", res))
+				selection_ring.position = _cell_to_px(selected_player.pos)
+		_update_info()
 
 func _px_to_cell(px: Vector2) -> Vector2i:
 	var rel := (px - ORIGIN) / CELL
