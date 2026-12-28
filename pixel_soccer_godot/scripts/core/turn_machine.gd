@@ -212,6 +212,12 @@ func _check_phase_transition() -> void:
 	# 이동 소진 → ACTION_PHASE로 전환 (패스/슛/카드)
 	if moves_left == 0 and state == State.MOVE_PHASE:
 		state = State.ACTION_PHASE
+	_auto_end_if_no_actions()
+
+## 이동·패스·카드를 모두 소진했으면 자동 턴 종료 (v1.4)
+func _auto_end_if_no_actions() -> void:
+	if moves_left <= 0 and pass_used and card_used and state != State.MATCH_END:
+		_end_turn_if_done()
 
 func _end_turn_if_done() -> void:
 	expire_buffs()

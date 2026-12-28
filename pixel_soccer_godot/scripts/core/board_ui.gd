@@ -17,6 +17,12 @@ var pass_mode := false
 var swapping := false
 var resolving := false
 var ball_flying := false
+var scoreboard_root: Node2D
+var score_a_lbl: Label
+var score_b_lbl: Label
+var turn_ind_a: ColorRect
+var turn_ind_b: ColorRect
+var clock_lbl: Label
 var dice_overlay: Node2D
 var dice_num: Label
 var dice_animating := false
@@ -32,9 +38,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.6.6 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.7.0 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.6.6 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.7.0 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -274,6 +280,72 @@ func _build_ui() -> void:
 	_no_mouse(click_debug)
 	add_child(click_debug)
 	click_debug.text = "클릭 카운터: 0 — 이 숫자가 안 바뀌면 에디터를 클릭 중"
+
+	# ── 점수판 (실제 중계화면 레퍼런스): [A 로지] 0 : 0 [로지 B] + 턴 인디케이터 ──
+	scoreboard_root = Node2D.new()
+	scoreboard_root.z_index = 20
+	scoreboard_root.position = Vector2(20, 14)
+	add_child(scoreboard_root)
+	var sc_bg := ColorRect.new()
+	_no_mouse(sc_bg)
+	sc_bg.position = Vector2.ZERO
+	sc_bg.size = Vector2(300, 46)
+	sc_bg.color = Color(0.07, 0.09, 0.12, 0.92)
+	scoreboard_root.add_child(sc_bg)
+	var a_side := ColorRect.new()
+	_no_mouse(a_side)
+	a_side.position = Vector2(6, 6)
+	a_side.size = Vector2(108, 34)
+	a_side.color = Color(0.84, 0.23, 0.23, 0.95)
+	scoreboard_root.add_child(a_side)
+	var b_side := ColorRect.new()
+	_no_mouse(b_side)
+	b_side.position = Vector2(186, 6)
+	b_side.size = Vector2(108, 34)
+	b_side.color = Color(0.23, 0.44, 0.84, 0.95)
+	scoreboard_root.add_child(b_side)
+	var a_name := Label.new()
+	_no_mouse(a_name)
+	a_name.position = Vector2(6, 12)
+	a_name.size = Vector2(108, 22)
+	a_name.text = "A RED"
+	a_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	a_name.add_theme_font_size_override("font_size", 14)
+	a_name.add_theme_color_override("font_color", Color.WHITE)
+	scoreboard_root.add_child(a_name)
+	var b_name := Label.new()
+	_no_mouse(b_name)
+	b_name.position = Vector2(186, 12)
+	b_name.size = Vector2(108, 22)
+	b_name.text = "B BLUE"
+	b_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b_name.add_theme_font_size_override("font_size", 14)
+	b_name.add_theme_color_override("font_color", Color.WHITE)
+	scoreboard_root.add_child(b_name)
+	var score_lbl := Label.new()
+	_no_mouse(score_lbl)
+	score_lbl.name = "ScoreNum"
+	score_lbl.position = Vector2(114, 6)
+	score_lbl.size = Vector2(72, 34)
+	score_lbl.text = "0 : 0"
+	score_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	score_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	score_lbl.add_theme_font_size_override("font_size", 20)
+	score_lbl.add_theme_color_override("font_color", Color(1, 1, 0.85))
+	scoreboard_root.add_child(score_lbl)
+	# 턴 인디케이터 — 현재 턴 팀 아래 흰 삼각 마커
+	turn_ind_a = ColorRect.new()
+	_no_mouse(turn_ind_a)
+	turn_ind_a.position = Vector2(50, 42)
+	turn_ind_a.size = Vector2(20, 4)
+	turn_ind_a.color = Color(1, 1, 1, 0.95)
+	scoreboard_root.add_child(turn_ind_a)
+	turn_ind_b = ColorRect.new()
+	_no_mouse(turn_ind_b)
+	turn_ind_b.position = Vector2(230, 42)
+	turn_ind_b.size = Vector2(20, 4)
+	turn_ind_b.color = Color(1, 1, 1, 0.0)
+	scoreboard_root.add_child(turn_ind_b)
 
 	# 주사위 오버레이 — 판정 시 중앙에 굴러가는 주사위 표시
 	dice_overlay = Node2D.new()
@@ -667,6 +739,15 @@ func _handle_kickoff_click(cell: Vector2i) -> bool:
 		_show_result("킥오프", { "message": "초록 칸(중앙 3x3 내 우리 팀 선수)을 클릭하세요" })
 	return true
 
+## 점수판 갱신 — 점수와 현재 턴 표시 (v0.7.0)
+func _update_scoreboard() -> void:
+	if scoreboard_root == null or tm == null:
+		return
+	var num: Label = scoreboard_root.get_node("ScoreNum")
+	num.text = "%d : %d" % [tm.score[Board.Team.A], tm.score[Board.Team.B]]
+	turn_ind_a.color.a = 0.95 if tm.current_team == Board.Team.A else 0.0
+	turn_ind_b.color.a = 0.95 if tm.current_team == Board.Team.B else 0.0
+
 func _update_ball_marker() -> void:
 	if ball_marker == null:
 		return
@@ -906,9 +987,12 @@ func _on_turn_started(team: int, half: int, turn_in_half: int) -> void:
 ## ── UI 텍스트 ──
 func _update_info() -> void:
 	_update_ball_marker()
+	_update_scoreboard()
+
 	var team_name := "A팀(빨강)" if tm.current_team == Board.Team.A else "B팀(파랑)"
-	info_label.text = "[%s] %d턴  %s\n남은 이동: %d\n패스: %s | 카드: %s\n공: %s" % [
-		half_text(tm.half), tm.turn_in_half, team_name,
+	var exhausted: bool = tm.moves_left <= 0 and tm.pass_used and tm.card_used
+	info_label.text = "[%s] %d턴  %s%s\n남은 이동: %d\n패스: %s | 카드: %s\n공: %s" % [
+		half_text(tm.half), tm.turn_in_half, team_name, "\n(행동 소진 — 턴 종료 중…)" if exhausted else "",
 		tm.moves_left,
 		"사용" if tm.pass_used else "가능",
 		"사용" if tm.card_used else "가능",

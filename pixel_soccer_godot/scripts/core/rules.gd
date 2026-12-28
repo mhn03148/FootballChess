@@ -7,7 +7,8 @@ extends Node
 
 ## 패스 사거리 = min(5, 올림((ATK+DEF)/4))
 func pass_range(passer: Player) -> int:
-	return mini(5, ceili((passer.atk + passer.def_) / 4.0))
+	## 사거리 = ATK − DEF + 1 (같으면 1칸) — v1.4 변경
+	return maxi(1, passer.atk - passer.def_ + 1)
 
 ## 패스 가능한 아군 목록: 같은 라인(가로/세로/대각) 직선상, 사거리 이내
 func pass_targets(board: Board, ball: Ball, passer: Player, players: Array) -> Array:
