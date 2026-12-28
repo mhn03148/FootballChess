@@ -38,9 +38,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.7.0 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.7.1 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.7.0 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.7.1 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -284,7 +284,7 @@ func _build_ui() -> void:
 	# ── 점수판 (실제 중계화면 레퍼런스): [A 로지] 0 : 0 [로지 B] + 턴 인디케이터 ──
 	scoreboard_root = Node2D.new()
 	scoreboard_root.z_index = 20
-	scoreboard_root.position = Vector2(20, 14)
+	scoreboard_root.position = Vector2(ORIGIN.x + Board.WIDTH * CELL + 24, 10)
 	add_child(scoreboard_root)
 	var sc_bg := ColorRect.new()
 	_no_mouse(sc_bg)
@@ -991,6 +991,8 @@ func _update_info() -> void:
 
 	var team_name := "A팀(빨강)" if tm.current_team == Board.Team.A else "B팀(파랑)"
 	var exhausted: bool = tm.moves_left <= 0 and tm.pass_used and tm.card_used
+	if exhausted and not tm.ball.is_free() == false:
+		pass  # (자동 종료는 TurnMachine._check_phase_transition에서 처리)
 	info_label.text = "[%s] %d턴  %s%s\n남은 이동: %d\n패스: %s | 카드: %s\n공: %s" % [
 		half_text(tm.half), tm.turn_in_half, team_name, "\n(행동 소진 — 턴 종료 중…)" if exhausted else "",
 		tm.moves_left,
