@@ -27,7 +27,7 @@ func pass_targets(board: Board, ball: Ball, passer: Player, players: Array) -> A
 ## 패스 실행 — 경로상 수비수 차단 판정 포함
 ## 반환: { "success": bool, "receiver": Player, "interceptor": Player|null }
 func try_pass(board: Board, ball: Ball, passer: Player, receiver: Player, players: Array) -> Dictionary:
-	var path := board.line_path(passer.pos, receiver.pos)
+	var path: Array[Vector2i] = board.line_path(passer.pos, receiver.pos)
 	if path.is_empty() and board.manhattan_like_distance(passer.pos, receiver.pos) > 1:
 		return { "success": false, "reason": "not_a_straight_line", "receiver": null, "interceptor": null }
 
@@ -106,9 +106,9 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 		var dir: Vector2i = board.straight_direction(shooter.pos, nearest_goal)
 		if dir == Vector2i(999, 999):
 			dir = Vector2i(0, sign(attacking_y - shooter.pos.y))
-		var land := shooter.pos
+		var land: Vector2i = shooter.pos
 		for i in max_dist:
-			var nxt := land + dir
+			var nxt: Vector2i = land + dir
 			if not board.in_play(nxt):
 				break
 			land = nxt
@@ -144,8 +144,8 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 ## 슛 수비 돌파 판정 — 성공 눈 (수비 DEF+1) ~ 공격 ATK (§3)
 ## ATK <= DEF이면 성공 범위가 0 → 잠정 예외: 눈이 정확히 ATK와 같으면 성공 (1/10) (§8)
 func _attack_vs_def_roll(attacker_atk: int, defender_def: int) -> Dictionary:
-	var low := defender_def + 1
-	var high := attacker_atk
+	var low: int = defender_def + 1
+	var high: int = attacker_atk
 	if low > high:
 		# 완전 봉쇄 방지 예외 (잠정)
 		var eye: int = Dice.roll_d10()
@@ -188,7 +188,7 @@ func try_tackle(board: Board, ball: Ball, tackler: Player, carrier: Player, play
 	if success:
 		# 공은 태클러 소유 + 패인 선수 1칸 뒤로 후퇴 (직선/대각만, 측면 불가) (§9)
 		ball.with_owner(tackler)
-		var retreated := _retreat_one(board, carrier, tackler, players)
+		var retreated: bool = _retreat_one(board, carrier, tackler, players)
 		return { "outcome": "success", "ball_owner": tackler, "retreat_ok": retreated }
 
 	# 실패 처리 — 수비력 열위면 프리킥, 동등 이상이면 옐로 (§9)
@@ -207,9 +207,9 @@ func _retreat_one(board: Board, carrier: Player, tackler: Player, players: Array
 	# 소지자 진행 방향을 알 수 없으므로, 태클러 위치에서 소지자 원래 위치를 벗어나는 직선/대각 방향 선택
 	var candidates: Array[Vector2i] = []
 	for d: Vector2i in Board.DIRS_8:
-		var cell := tackler.pos  # 태클 후 태클러가 소지자 자리에 섬 → 후퇴는 그 반대편
+		var cell: Vector2i = tackler.pos  # 태클 후 태클러가 소지자 자리에 섬 → 후퇴는 그 반대편
 		# 후퇴 후보 = 소지자 원래 칸에서 태클러가 아닌 방향
-		var back := carrier.pos + d
+		var back: Vector2i = carrier.pos + d
 		if back == tackler.pos:
 			continue
 		if not board.in_play(back):
@@ -217,8 +217,8 @@ func _retreat_one(board: Board, carrier: Player, tackler: Player, players: Array
 		if occupied.get(back, false):
 			continue
 		if (back - carrier.pos).x != 0 and (back - carrier.pos).y != 0:
-			var dx := absi((back - carrier.pos).x)
-			var dy := absi((back - carrier.pos).y)
+			var dx: int = absi((back - carrier.pos).x)
+			var dy: int = absi((back - carrier.pos).y)
 			if dx != dy:
 				continue  # 옆 이동(직교 불가 조합) 제외 — 직선 또는 대각선만
 		candidates.append(back)
@@ -250,7 +250,7 @@ func try_dribble(board: Board, ball: Ball, dribbler: Player, defender: Player, p
 	var success: bool = Dice.roll_in_range(defender.def_, dribbler.atk)
 	if success:
 		# 위치 교환 + 공은 드리블러(공격자) 소유 유지 — 확정
-		var tmp := dribbler.pos
+		var tmp: Vector2i = dribbler.pos
 		dribbler.pos = defender.pos
 		defender.pos = tmp
 		ball.with_owner(dribbler)
@@ -280,7 +280,7 @@ func try_free_kick(board: Board, ball: Ball, kicker: Player, players: Array, wal
 		var straight_dist: int = board.manhattan_like_distance(kicker.pos, t.pos)
 		if straight_dist > dist:
 			continue
-		var path := board.line_path(kicker.pos, t.pos)
+		var path: Array[Vector2i] = board.line_path(kicker.pos, t.pos)
 		var crosses_wall := false
 		for cell: Vector2i in path:
 			if wall_cells.has(cell):
@@ -298,9 +298,9 @@ func try_free_kick(board: Board, ball: Ball, kicker: Player, players: Array, wal
 
 	# 아군이 사거리에 없으면: 공이 주사위 값만큼 이동한 지점에 정지 (슛 거리 부족과 동일 처리)
 	var dir2: Vector2i = Vector2i(0, -1 if kicker.team == Board.Team.A else 1)
-	var land := kicker.pos
+	var land: Vector2i = kicker.pos
 	for i in dist:
-		var nxt := land + dir2
+		var nxt: Vector2i = land + dir2
 		if not board.in_play(nxt):
 			break
 		land = nxt

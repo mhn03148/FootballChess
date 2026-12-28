@@ -39,5 +39,5 @@ func ability_sum() -> int:
 
 ## 포메이션 배치용 표기 (디버그/UI)
 func label() -> String:
-	var role_names := { Role.GK: "GK", Role.DF: "DF", Role.MF: "MF", Role.FW: "FW" }
+	var role_names: Dictionary = { Role.GK: "GK", Role.DF: "DF", Role.MF: "MF", Role.FW: "FW" }
 	return "%s(ATK%d/DEF%d)" % [role_names[role], atk, def_]

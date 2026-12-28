@@ -53,17 +53,17 @@ func _bootstrap_demo_match() -> void:
 			break
 	if fw != null:
 		# 1) 드리블 판정 예시 — 인접 수비수 대상 (§6)
-		var opponent := _nearest_opponent(fw)
+		var opponent: Player = _nearest_opponent(fw)
 		if opponent != null:
 			print("[드리블] ", Rules.try_dribble(tm.board, tm.ball, fw, opponent, tm.players))
 		# 2) 패스 판정 예시 (§7)
-		var mate := _nearest_teammate(tm.players, fw)
+		var mate: Player = _nearest_teammate(tm.players, fw)
 		if mate != null:
 			print("[패스] ", Rules.try_pass(tm.board, tm.ball, fw, mate, tm.players))
 
 func _nearest_opponent(p: Player) -> Player:
 	var best: Player = null
-	var best_d := 99
+	var best_d: int = 99
 	for q: Player in tm.players:
 		if q.team != p.team and q.is_on_field():
 			var d: int = tm.board.manhattan_like_distance(p.pos, q.pos)
@@ -74,7 +74,7 @@ func _nearest_opponent(p: Player) -> Player:
 
 func _nearest_teammate(players: Array, p: Player) -> Player:
 	var best: Player = null
-	var best_d := 99
+	var best_d: int = 99
 	for q: Player in players:
 		if q != p and q.team == p.team and q.is_on_field():
 			var d: int = tm.board.manhattan_like_distance(p.pos, q.pos)

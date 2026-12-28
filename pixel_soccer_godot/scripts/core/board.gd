@@ -65,12 +65,12 @@ func manhattan_like_distance(a: Vector2i, b: Vector2i) -> int:
 
 func straight_direction(from: Vector2i, to: Vector2i) -> Vector2i:
 	## from → to가 가로/세로/대각선 직선상에 있으면 단위 방향 반환, 아니면 Vector2i(999,999)
-	var dx := to.x - from.x
-	var dy := to.y - from.y
+	var dx: int = to.x - from.x
+	var dy: int = to.y - from.y
 	if dx == 0 and dy == 0:
 		return Vector2i(999, 999)
-	var sx := sign(dx)
-	var sy := sign(dy)
+	var sx: int = signi(dx)
+	var sy: int = signi(dy)
 	if dx == 0 or dy == 0 or absi(dx) == absi(dy):
 		return Vector2i(sx, sy)
 	return Vector2i(999, 999)
@@ -81,7 +81,7 @@ func line_path(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
 	var dir: Vector2i = straight_direction(from, to)
 	if dir == Vector2i(999, 999):
 		return path
-	var cur := from
+	var cur: Vector2i = from
 	while true:
 		cur += dir
 		if cur == to:
@@ -99,11 +99,11 @@ func shot_paths(from: Vector2i, attacking_y: int) -> Array:
 		# (1) 완전 직선 경로
 		var dir: Vector2i = straight_direction(from, goal)
 		if dir != Vector2i(999, 999):
-			var path := line_path(from, goal)
+			var path: Array[Vector2i] = line_path(from, goal)
 			results.append({ "cells": path, "goal": goal, "distance": path.size() + 1 })
 		# (2) 직선 → 대각선 1회 전환: 모든 전환 지점 시도
 		for t: Vector2i in DIRS_8:
-			var corner := from
+			var corner: Vector2i = from
 			var steps := 1
 			while true:
 				corner = from + t * steps
@@ -117,7 +117,7 @@ func shot_paths(from: Vector2i, attacking_y: int) -> Array:
 					var seg1_diag: bool = seg1_dir.x != 0 and seg1_dir.y != 0
 					if is_diagonal_seg and not seg1_diag:
 						var cells: Array[Vector2i] = []
-						var c := from
+						var c: Vector2i = from
 						var s := 1
 						while s <= steps:
 							c = from + t * s

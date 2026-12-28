@@ -36,7 +36,7 @@ var turn_in_half: int = 1
 var moves_left: int = MOVES_PER_TURN
 var pass_used: bool = false
 var card_used: bool = false
-var score := { Board.Team.A: 0, Board.Team.B: 0 }
+var score: Dictionary = { Board.Team.A: 0, Board.Team.B: 0 }
 var shot_occurred_this_turn: bool = false
 
 func setup_match(all_players: Array, ball_pos: Vector2i) -> void:
@@ -145,7 +145,7 @@ func do_shot() -> Dictionary:
 	if ball.owner == null or ball.owner.team != current_team:
 		return { "ok": false }
 	var shooter: Player = ball.owner
-	var gk := _find_goalkeeper_of(1 - current_team)
+	var gk: Player = _find_goalkeeper_of(1 - current_team)
 	var gk_in_goal := false
 	if gk != null:
 		gk_in_goal = board.is_goal_cell(gk.pos)
@@ -163,7 +163,7 @@ func use_card(card: CardDeck.CardType) -> Dictionary:
 	## 특별 카드 1장 사용 — 턴당 1장, 같은 종류는 경기당 1회 (§11)
 	if card_used or state != State.MOVE_PHASE and state != State.ACTION_PHASE:
 		return { "ok": false }
-	var res := deck.play(current_team, card)
+	var res: Dictionary = deck.play(current_team, card)
 	if res.get("ok") == true:
 		card_used = true
 		if card == CardDeck.CardType.TOTAL_FOOTBALL:
