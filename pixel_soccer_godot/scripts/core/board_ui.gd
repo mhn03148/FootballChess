@@ -16,7 +16,7 @@ var dice_label: Label
 var game_over := false
 
 func _ready() -> void:
-	print("[부팅] board_ui v0.2.5 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.2.6 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -241,6 +241,8 @@ func _player_by_id(id: int) -> Player:
 
 ## ── 키보드 단축키: P = 패스, S = 슛, E = 턴 종료, C = 카드 ──
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		print("[마우스] 버튼 클릭 감지 pos=", get_global_mouse_position())
 	if game_over:
 		return
 	# ── 마우스 클릭: 빈 칸 이동 / 태클 / 드리블 (§6, §9) ──
