@@ -137,6 +137,7 @@ func do_pass(receiver: Player) -> Dictionary:
 	var res: Dictionary = Rules.try_pass(board, ball, passer, receiver, players)
 	pass_used = true
 	action_resolved.emit(res)
+	_check_phase_transition()
 	# 수신자 1칸 이동은 UI 단계에서 MOVE 보류칸으로 처리 → complete_receiver_step()
 	return { "ok": true, "result": res }
 
@@ -174,6 +175,7 @@ func use_card(card: CardDeck.CardType) -> Dictionary:
 	var res: Dictionary = deck.play(current_team, card)
 	if res.get("ok") == true:
 		card_used = true
+		_check_phase_transition()
 		if card == CardDeck.CardType.TOTAL_FOOTBALL:
 			moves_left = players.size()  # 멀티 풋볼: 모든 선수 이동 가능
 		elif card == CardDeck.CardType.TIKI_TAKA:

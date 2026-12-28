@@ -991,8 +991,8 @@ func _update_info() -> void:
 
 	var team_name := "A팀(빨강)" if tm.current_team == Board.Team.A else "B팀(파랑)"
 	var exhausted: bool = tm.moves_left <= 0 and tm.pass_used and tm.card_used
-	if exhausted and not tm.ball.is_free() == false:
-		pass  # (자동 종료는 TurnMachine._check_phase_transition에서 처리)
+	if exhausted:
+		_clear_selection()  # 행동 소진 시 선택 자동 해제 (v1.4)
 	info_label.text = "[%s] %d턴  %s%s\n남은 이동: %d\n패스: %s | 카드: %s\n공: %s" % [
 		half_text(tm.half), tm.turn_in_half, team_name, "\n(행동 소진 — 턴 종료 중…)" if exhausted else "",
 		tm.moves_left,
