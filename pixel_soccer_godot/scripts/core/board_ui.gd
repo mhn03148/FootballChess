@@ -28,9 +28,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.5.1 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.5.2 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.5.1 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.5.2 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -100,6 +100,14 @@ func _build_board_visual() -> void:
 	mid.size = Vector2(Board.WIDTH * CELL, 3)
 	mid.color = Color(1, 1, 1, 0.85)
 	board_root.add_child(mid)
+	# 중앙 점(센터 마크) — 고정, 공과 별개
+	var center_mark := ColorRect.new()
+	_no_mouse(center_mark)
+	center_mark.position = _cell_to_px(Vector2i(4, 7)) - Vector2(6, 6)
+	center_mark.size = Vector2(12, 12)
+	center_mark.color = Color(1, 1, 1, 0.9)
+	center_mark.z_index = 0
+	board_root.add_child(center_mark)
 	# 골대 3칸 (위/아래) — 잔디 패턴으로 채우고 흰색 골대 프레임(선)만 표시
 	for gy: int in [-1, Board.HEIGHT]:
 		for x in range(Board.GOAL_WIDTH_MIN, Board.GOAL_WIDTH_MAX + 1):
@@ -603,11 +611,24 @@ func _handle_kickoff_click(cell: Vector2i) -> bool:
 	if hit != null and hit.team == tm.current_team \
 			and absi(cell.x - CENTER.x) <= 1 and absi(cell.y - CENTER.y) <= 1:
 		tm.ball.with_owner(hit)
-		ball_node.visible = false
 		kickoff_mode = false
 		_clear_hints()
-		ball_node.position = _cell_to_px(tm.ball.pos)
-		_update_ball_marker()
+		# 공 비행 모션: 중앙 → 선택 선수 칸 (v0.5.2)
+		ball_flying = true
+		ball_node.visible = true
+		ball_node.z_index = 26
+		ball_marker.visible = false
+		var from_px := _cell_to_px(CENTER)
+		ball_node.position = from_px
+		var fly := create_tween()
+		fly.tween_property(ball_node, "position", _cell_to_px(hit.pos), maxf(0.15, from_px.distance_to(_cell_to_px(hit.pos)) * 0.0025)) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		fly.tween_callback(func() -> void:
+			ball_flying = false
+			ball_node.z_index = 13
+			ball_node.visible = false
+			_update_ball_marker()
+			_update_info())
 		_on_piece_clicked(hit.id)
 		_show_move_hints()
 		_show_result("킥오프", { "message": "%s이(가) 공을 점유하고 경기 시작" % hit.label() })
