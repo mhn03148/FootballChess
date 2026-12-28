@@ -5,6 +5,7 @@ extends Node
 
 signal turn_started(team: int, half: int, turn_in_half: int)
 signal action_resolved(result: Dictionary)
+signal pickup_resolved(player)
 signal half_ended(half: int)
 signal match_ended(score_a: int, score_b: int)
 signal shootout_started()
@@ -81,6 +82,10 @@ func move_player(p: Player, to: Vector2i) -> Dictionary:
 	p.pos = to
 	if ball.owner == p:
 		ball.pos = to  # 드리블 중 공 동반
+	elif ball.is_free() and ball.pos == to:
+		# 자유 공 획득: 선수가 공이 놓인 칸으로 이동하면 소지 (§6)
+		ball.with_owner(p)
+		pickup_resolved.emit(p)
 	moves_left -= 1
 	_check_phase_transition()
 	return { "ok": true }

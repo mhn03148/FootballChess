@@ -25,9 +25,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.4.1 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.4.2 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.4.1 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.4.2 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -40,6 +40,7 @@ func _ready() -> void:
 	_build_ball()
 	_build_ui()
 	tm.action_resolved.connect(_on_action_resolved)
+	tm.pickup_resolved.connect(_on_ball_pickup)
 	tm.turn_started.connect(_on_turn_started)
 	tm.start_turn()
 	_update_info()
@@ -482,6 +483,10 @@ func _apply_fit() -> void:
 	scale = Vector2(s, s)
 	position = ((ws - CONTENT_SIZE * s) / 2.0 - CONTENT_MIN * s).floor()
 
+func _on_ball_pickup(p: Player) -> void:
+	_show_result("공 획득", { "message": "%s이(가) 자유 공을 획득했습니다" % p.label() })
+	_update_info()
+
 func _update_ball_marker() -> void:
 	if ball_marker == null:
 		return
@@ -517,6 +522,7 @@ func _move_piece_visual(p: Player) -> void:
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	elif tm.ball.is_free():
 		ball_node.position = _cell_to_px(tm.ball.pos)
+	_update_ball_marker()
 
 func _reset_positions_after_goal(res: Dictionary) -> void:
 	# 골 후 중앙 킥오프(§10) — 전원 원래 포메이션 자리 복귀(간이 처리)
