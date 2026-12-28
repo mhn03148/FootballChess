@@ -28,9 +28,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.5.0 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.5.1 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.5.0 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.5.1 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -444,7 +444,7 @@ func _set_hint(cell: Vector2i, color: Color, bordered: bool = false) -> void:
 	var box := Node2D.new()
 	box.position = _cell_to_px(cell)
 	var inset := CELL * 0.2
-	var w := CELL if bordered else CELL - inset * 2
+	var w: float = CELL if bordered else CELL - inset * 2
 	if bordered:
 		var bt := 4
 		for fr: Array in [
