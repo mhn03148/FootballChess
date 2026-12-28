@@ -12,6 +12,21 @@ enum CardType {
 	TOTAL_FOOTBALL, # 멀티 풋볼 — 이번 턴 모든 선수 이동 가능 (경기당 1회)
 }
 
+const CARD_NAMES := {
+	CardType.STAMINA: "체력",
+	CardType.LONG_SHOT: "중거리 슛",
+	CardType.TIKI_TAKA: "티키 타카",
+	CardType.WALL_OF_PAIN: "고통의 벽",
+	CardType.TOTAL_FOOTBALL: "멀티 풋볼",
+}
+
+func card_name(type: int) -> String:
+	return CARD_NAMES.get(type, "??")
+
+func first_card(team: int) -> int:
+	## 손에 있는 첫 번째 카드 타입 (없으면 -1)
+	return hands[team][0] if not hands[team].is_empty() else -1
+
 const DECK_COMPOSITION := {
 	CardType.STAMINA: 10,
 	CardType.LONG_SHOT: 4,

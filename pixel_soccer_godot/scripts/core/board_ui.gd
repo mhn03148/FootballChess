@@ -38,9 +38,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.7.2 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.7.3 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.7.2 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.7.3 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -507,8 +507,12 @@ func _input(event: InputEvent) -> void:
 				_clear_selection()
 				_update_info()
 			KEY_C:
-				var res: Dictionary = tm.use_card(CardDeck.CardType.STAMINA)
-				_show_result("카드(체력)", res)
+				var ctype: int = tm.deck.first_card(tm.current_team)
+				if ctype == -1:
+					_show_result("카드", { "ok": false, "message": "손에 카드가 없습니다" })
+				else:
+					var res: Dictionary = tm.use_card(ctype)
+					_show_result("카드(%s)" % tm.deck.card_name(ctype), res)
 
 
 func _do_pass_menu() -> void:
@@ -997,7 +1001,7 @@ func _update_info() -> void:
 		half_text(tm.half), tm.turn_in_half, team_name, "\n(행동 소진 — 턴 종료 중…)" if exhausted else "",
 		tm.moves_left,
 		"사용" if tm.pass_used else "가능",
-		"사용" if tm.card_used else "가능",
+		("사용" if tm.card_used else "보유") + (": " + ", ".join(tm.deck.hands[tm.current_team].map(func(c: int): return tm.deck.card_name(c))) if not tm.card_used and not tm.deck.hands[tm.current_team].is_empty() else ""),
 		"자유 공" if tm.ball.is_free() else str(tm.ball.owner.label()),
 	]
 	info_label.text += "\n\n[조작법]\n내 말 클릭=선택\n빈칸 클릭=이동\n상대 말 클릭=드리블\nP=패스 S=슛 C=카드 E=턴종료"

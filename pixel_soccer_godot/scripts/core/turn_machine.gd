@@ -172,6 +172,12 @@ func use_card(card: CardDeck.CardType) -> Dictionary:
 	## 특별 카드 1장 사용 — 턴당 1장, 같은 종류는 경기당 1회 (§11)
 	if card_used or state != State.MOVE_PHASE and state != State.ACTION_PHASE:
 		return { "ok": false }
+	# 요청 카드가 손에 없으면 손에 있는 첫 카드로 대체 — C키는 "카드 사용" 의미 (v1.4)
+	if not deck.hands[current_team].has(card):
+		var first: int = deck.first_card(current_team)
+		if first == -1:
+			return { "ok": false, "reason": "no_cards" }
+		card = first
 	var res: Dictionary = deck.play(current_team, card)
 	if res.get("ok") == true:
 		card_used = true
