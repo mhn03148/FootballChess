@@ -26,9 +26,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.4.5 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.4.6 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.4.5 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.4.6 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -474,9 +474,39 @@ func _toggle_pass_hints() -> void:
 	_show_result("패스", { "message": "사거리 %d — 초록 표시 선수가 패스 가능, 클릭해 패스" % rng })
 
 func _execute_pass(pt: Player) -> void:
+	var passer: Player = tm.ball.owner
+	var from_px := _cell_to_px(passer.pos)
 	var res: Dictionary = tm.do_pass(pt)
 	if res.get("ok") == true:
-		_show_result("패스", res.get("result", res))
+		var r: Dictionary = res.get("result", res)
+		if r.get("success") == true:
+			# 성공: 공이 패서 → 수신자 칸으로 날아가는 모션
+			ball_node.visible = true
+			ball_marker.visible = false
+			ball_node.position = from_px
+			var fly := create_tween()
+			fly.tween_property(ball_node, "position", _cell_to_px(pt.pos), 0.35) \
+				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			fly.tween_callback(func() -> void:
+				ball_node.visible = false
+				_update_ball_marker()
+				_update_info())
+			_show_result("패스", r)
+		else:
+			# 차단: 공이 중간 지점(수비수 칸)으로 날아감
+			var inter = r.get("interceptor")
+			if inter != null:
+				ball_node.visible = true
+				ball_marker.visible = false
+				ball_node.position = from_px
+				var fly2 := create_tween()
+				fly2.tween_property(ball_node, "position", _cell_to_px(inter.pos), 0.35) \
+					.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+				fly2.tween_callback(func() -> void:
+					ball_node.visible = false
+					_update_ball_marker()
+					_update_info())
+			_show_result("패스", r)
 	else:
 		_show_result("패스", res)
 	_clear_selection()
@@ -589,6 +619,13 @@ func _reset_positions_after_goal(res: Dictionary) -> void:
 		_begin_kickoff()
 
 func _on_action_resolved(res: Dictionary) -> void:
+	if tm.ball.owner != null and tm.ball.owner.team != tm.current_team:
+		# 드리블 실패로 공을 뺏김 → 즉시 턴 종료 (§6 확정 흐름)
+		_clear_selection()
+		_show_result("드리블 실패", { "message": "공을 뺏겼습니다 — 상대 턴으로 전환됩니다" })
+		tm._end_turn_if_done()
+		_update_info()
+		return
 	_move_piece_visual(_player_by_id(0) if false else tm.ball.owner)
 	for p: Player in tm.players:
 		var node: Node2D = piece_nodes.get(p.id)
