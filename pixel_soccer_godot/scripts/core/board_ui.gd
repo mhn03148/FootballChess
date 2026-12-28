@@ -2,8 +2,8 @@ extends Node2D
 ## 그리드 UI 씬 — 보드 렌더링 + 클릭 이동 + 판정 연출 (v0.2)
 ## 코어 로직(TurnMachine/Rules)을 화면에 붙이는 레이어. 로직 자체는 건드리지 않는다.
 
-const CELL := 72            # 칸 픽셀 크기 (픽셀 도트 스타일) — v0.3.5 확대
-const ORIGIN := Vector2(100, 70)
+const CELL := 64            # 칸 픽셀 크기 (픽셀 도트 스타일) — v0.3.6: 1360x800 창에 맞춤
+const ORIGIN := Vector2(80, 60)
 
 var tm: TurnMachine
 var board: Board
@@ -24,9 +24,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.3.5 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.3.6 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.3.5 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.3.6 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -84,10 +84,34 @@ func _build_board_visual() -> void:
 			rect.size = Vector2(CELL, CELL)
 			# 축구장 줄무늬 잔디 (짝수/홀수 줄)
 			rect.color = Color(0.16, 0.45, 0.20) if (x + y) % 2 == 0 else Color(0.14, 0.42, 0.18)
-			# 슛 존(페널티 박스) 표시
+			# 슛 존(페널티 박스) 표시 — 일반 잔디와 확실히 구분되는 카키색
 			if board.in_shoot_zone(Vector2i(x, y), -1) or board.in_shoot_zone(Vector2i(x, y), Board.HEIGHT):
-				rect.color = Color(0.20, 0.55, 0.26)
+				rect.color = Color(0.62, 0.58, 0.28) if (x + y) % 2 == 0 else Color(0.58, 0.54, 0.26)
 			board_root.add_child(rect)
+	# 격자 라인 (모든 칸 경계 표시)
+	var grid := ColorRect.new()
+	_no_mouse(grid)
+	grid.position = ORIGIN
+	grid.size = Vector2(Board.WIDTH * CELL, Board.HEIGHT * CELL)
+	grid.color = Color(1, 1, 1, 0.10)
+	grid.z_index = 1
+	board_root.add_child(grid)
+	for gx in range(Board.WIDTH + 1):
+		var vline := ColorRect.new()
+		_no_mouse(vline)
+		vline.position = ORIGIN + Vector2(gx * CELL - 1, 0)
+		vline.size = Vector2(2, Board.HEIGHT * CELL)
+		vline.color = Color(1, 1, 1, 0.18)
+		vline.z_index = 1
+		board_root.add_child(vline)
+	for gyy in range(Board.HEIGHT + 1):
+		var hline := ColorRect.new()
+		_no_mouse(hline)
+		hline.position = ORIGIN + Vector2(0, gyy * CELL - 1)
+		hline.size = Vector2(Board.WIDTH * CELL, 2)
+		hline.color = Color(1, 1, 1, 0.18)
+		hline.z_index = 1
+		board_root.add_child(hline)
 	# 하프웨이 라인
 	var mid := ColorRect.new()
 	_no_mouse(mid)
@@ -387,8 +411,9 @@ func _set_hint(cell: Vector2i, color: Color) -> void:
 	if hint_root == null or hint_nodes.has(cell):
 		return
 	var r := ColorRect.new()
-	r.position = _cell_to_px(cell) - Vector2(CELL / 2.0, CELL / 2.0)
-	r.size = Vector2(CELL, CELL)
+	var inset := CELL * 0.2
+	r.position = _cell_to_px(cell) - Vector2(CELL / 2.0 - inset, CELL / 2.0 - inset)
+	r.size = Vector2(CELL - inset * 2, CELL - inset * 2)
 	r.color = color
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hint_root.add_child(r)
