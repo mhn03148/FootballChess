@@ -1,0 +1,252 @@
+class_name TurnMachine
+extends Node
+## 턴 상태 머신 — 규칙집 v1.2 §5, §12
+## 전·후반 각 12턴(총 24턴), 이동 4명/턴, 패스 1회/턴, 카드 1장/턴
+
+signal turn_started(team: int, half: int, turn_in_half: int)
+signal action_resolved(result: Dictionary)
+signal half_ended(half: int)
+signal match_ended(score_a: int, score_b: int)
+signal shootout_started()
+
+enum State {
+	SETUP,          # 능력치 굴림 + 재굴림 3회 + 포메이션 배치 (§4)
+	KICKOFF,        # 중앙 킥오프 (선공/골 후)
+	MOVE_PHASE,     # 이동 4명 수행 중 (드리블·태클 판정 포함)
+	ACTION_PHASE,   # 패스 1회 / 슛 / 카드 사용 중 선택
+	RESOLUTION,     # 판정 결과 연출 중
+	FREE_KICK,      # 프리킥 진행 (§10)
+	GOAL_KICK,      # 골킥 진행 (§10)
+	HALF_END,       # 전·후반 종료 — 진영 교체
+	SHOOTOUT,       # 승부차기 (§13)
+	MATCH_END       # 경기 종료
+}
+
+const TURNS_PER_HALF := 12
+const MOVES_PER_TURN := 4      # 턴당 이동 4명 — 확정 (§5)
+
+var state: int = State.SETUP
+var board: Board
+var ball: Ball
+var players: Array = []        # Player 목록 전체 (양 팀)
+var deck: CardDeck
+var current_team: int = Board.Team.A
+var half: int = 1              # 1 전반 / 2 후반
+var turn_in_half: int = 1
+var moves_left: int = MOVES_PER_TURN
+var pass_used: bool = false
+var card_used: bool = false
+var score := { Board.Team.A: 0, Board.Team.B: 0 }
+var shot_occurred_this_turn: bool = false
+
+func setup_match(all_players: Array, ball_pos: Vector2i) -> void:
+	## 세팅 완료 후 호출: 보드·공·덱 초기화 후 킥오프
+	board = Board.new()
+	players = all_players
+	ball = Ball.new(ball_pos)
+	ball.set_free(ball_pos)
+	deck = CardDeck.new()
+	state = State.KICKOFF
+
+func start_turn() -> void:
+	## 턴 시작: 이동/패스/카드 카운트 리셋 + 덱 1장 드로우 (§11)
+	moves_left = MOVES_PER_TURN
+	pass_used = false
+	card_used = false
+	shot_occurred_this_turn = false
+	deck.draw_for(current_team)
+	turn_started.emit(current_team, half, turn_in_half)
+
+func can_move_player(p: Player) -> bool:
+	## 이동 가능 검사: 이동 카운트 잔량 + GK 이동은 자기 하프 이내 (§6)
+	if moves_left <= 0:
+		return false
+	if not p.is_on_field():
+		return false
+	return true
+
+func move_player(p: Player, to: Vector2i) -> Dictionary:
+	## 단순 이동 (접촉 없음) — 8방향 1칸 (§6)
+	if moves_left <= 0 or not board.in_play(to):
+		return { "ok": false }
+	var occupied := _occupied_cells(p)
+	if occupied.has(to):
+		return { "ok": false, "reason": "occupied" }
+	if p.is_goalkeeper():
+		# GK는 자기 하프(자기 진영) 이내에서만 이동 가능 (§6 잠정)
+		var def_y: int = board.defend_goal_y[p.team]
+		var target_half: bool = (to.y >= 7) if def_y == Board.HEIGHT else (to.y <= 7)
+		if not target_half:
+			return { "ok": false, "reason": "gk_out_of_half" }
+	p.pos = to
+	if ball.owner == p:
+		ball.pos = to  # 드리블 중 공 동반
+	moves_left -= 1
+	_check_phase_transition()
+	return { "ok": true }
+
+## ── 접촉 이동: 태클 / 드리블 ──
+
+func move_into_opponent(p: Player, target: Player, rear_tackle: bool = false) -> Dictionary:
+	## 이동 목적지에 상대가 있으면 태클 또는 드리블 판정 (§6, §9)
+	if moves_left <= 0:
+		return { "ok": false, "reason": "no_moves_left" }
+	if ball.owner == null:
+		return { "ok": false, "reason": "ball_free" }
+
+	if target.team != p.team and ball.owner == target:
+		# 상대 공 소지자에게 접촉 → 태클 (§9). 이동 카운트 소모 — 확정
+		var res: Dictionary = Rules.try_tackle(board, ball, p, target, players, rear_tackle)
+		moves_left -= 1
+		_after_contact(res)
+		return { "ok": true, "result": res }
+	elif target.team != p.team and ball.owner == p:
+		# 내가 공 소지 + 상대 수비수 칸으로 이동 → 드리블 판정 (§6). 이동 카운트 소모 — 확정
+		var res: Dictionary = Rules.try_dribble(board, ball, p, target, players)
+		moves_left -= 1
+		_after_contact(res)
+		return { "ok": true, "result": res }
+	return { "ok": false, "reason": "no_contact_rule" }
+
+func _after_contact(res: Dictionary) -> void:
+	action_resolved.emit(res)
+	if res.get("outcome") == "free_kick":
+		state = State.FREE_KICK
+	elif res.get("outcome") == "red":
+		_check_sudden_empty_goal()
+	_check_phase_transition()
+
+func _check_sudden_empty_goal() -> void:
+	pass  # GK 퇴장 시 대체 GK 배치는 UI 흐름에서 처리 (§9 잠정)
+
+## ── 패스 / 슛 / 카드 ──
+
+func do_pass(receiver: Player) -> Dictionary:
+	## 패스 1회 — 수령 후 1칸 이동까지가 한 턴 (§7)
+	if pass_used or ball.owner == null or ball.owner.team != current_team:
+		return { "ok": false }
+	var passer: Player = ball.owner
+	var res: Dictionary = Rules.try_pass(board, ball, passer, receiver, players)
+	pass_used = true
+	action_resolved.emit(res)
+	# 수신자 1칸 이동은 UI 단계에서 MOVE 보류칸으로 처리 → complete_receiver_step()
+	return { "ok": true, "result": res }
+
+func complete_receiver_step(receiver: Player, to: Vector2i) -> void:
+	## 패스받은 선수의 1칸 이동 — 이 이동까지가 한 턴 (§7)
+	if receiver != null and board.in_play(to) and not _occupied_cells(receiver).has(to):
+		receiver.pos = to
+		if ball.owner == receiver:
+			ball.pos = to
+	_end_turn_if_done()
+
+func do_shot() -> Dictionary:
+	## 슛 — 슛 존 안에서만 (§8). GK가 골대 칸 밖이면 선방 판정 없음 (§6)
+	if ball.owner == null or ball.owner.team != current_team:
+		return { "ok": false }
+	var shooter: Player = ball.owner
+	var gk := _find_goalkeeper_of(1 - current_team)
+	var gk_in_goal := false
+	if gk != null:
+		gk_in_goal = board.is_goal_cell(gk.pos)
+	var res: Dictionary = Rules.try_shot(board, ball, shooter, gk, gk_in_goal, players)
+	shot_occurred_this_turn = true
+	action_resolved.emit(res)
+	if res.get("goal") == true:
+		score[current_team] += 1
+		state = State.KICKOFF  # 중앙 킥오프로 재개 (§10)
+	elif res.get("goal_kick") == true:
+		state = State.GOAL_KICK
+	return res
+
+func use_card(card: CardDeck.CardType) -> Dictionary:
+	## 특별 카드 1장 사용 — 턴당 1장, 같은 종류는 경기당 1회 (§11)
+	if card_used or state != State.MOVE_PHASE and state != State.ACTION_PHASE:
+		return { "ok": false }
+	var res := deck.play(current_team, card)
+	if res.get("ok") == true:
+		card_used = true
+		if card == CardDeck.CardType.TOTAL_FOOTBALL:
+			moves_left = players.size()  # 멀티 풋볼: 모든 선수 이동 가능
+		elif card == CardDeck.CardType.TIKI_TAKA:
+			pass_used = false            # 티키 타카: 이번 턴 패스 2회까지
+		elif card == CardDeck.CardType.LONG_SHOT:
+			# 중거리 슛: 다음 슛의 거리 주사위 +2개 — do_shot에서 반영해야 함
+			_extra_shot_dice = 2
+		elif card == CardDeck.CardType.WALL_OF_PAIN:
+			_apply_wall_of_pain()
+	return res
+
+var _extra_shot_dice: int = 0
+
+func _apply_wall_of_pain() -> void:
+	## 고통의 벽: 2턴간 자기 팀 전 선수 수비력 +2 (§11) — 만료 처리는 턴 종료 시
+	for p: Player in players:
+		if p.team == current_team and p.is_on_field():
+			p.def_ = mini(10, p.def_ + 2)
+			_buffed_players.append(p)
+
+var _buffed_players: Array = []
+var _buff_turns_left: int = 0
+
+func expire_buffs() -> void:
+	## 고통의 벽 2턴 만료 — 턴 종료 시 호출
+	if _buff_turns_left > 0:
+		_buff_turns_left -= 1
+		if _buff_turns_left == 0:
+			for p: Player in _buffed_players:
+				p.def_ = maxi(1, p.def_ - 2)
+			_buffed_players.clear()
+
+## ── 턴 종료 흐름 ──
+
+func _check_phase_transition() -> void:
+	# 이동 소진 → ACTION_PHASE로 전환 (패스/슛/카드)
+	if moves_left == 0 and state == State.MOVE_PHASE:
+		state = State.ACTION_PHASE
+
+func _end_turn_if_done() -> void:
+	expire_buffs()
+	# 상대 팀으로 턴 교체
+	current_team = 1 - current_team
+	turn_in_half += 1
+	if turn_in_half > TURNS_PER_HALF:
+		_end_half()
+	else:
+		state = State.MOVE_PHASE
+		start_turn()
+
+func _end_half() -> void:
+	if half == 1:
+		half = 2
+		turn_in_half = 1
+		board.swap_sides()   # 후반 진영 교체 (§12)
+		state = State.KICKOFF
+		half_ended.emit(half)
+	else:
+		# 정규 종료 — 동점이면 승부차기 (§13)
+		if score[Board.Team.A] == score[Board.Team.B]:
+			state = State.SHOOTOUT
+			shootout_started.emit()
+		else:
+			state = State.MATCH_END
+			match_ended.emit(score[Board.Team.A], score[Board.Team.B])
+
+func end_turn_manually() -> void:
+	## 행동을 다 쓰지 않고 턴 종료 (이동 남은 채 종료 가능)
+	_end_turn_if_done()
+
+## ── 유틸 ──
+
+func _occupied_cells(exclude: Player) -> Dictionary:
+	var occ := {}
+	for p: Player in players:
+		if p.is_on_field() and p != exclude:
+			occ[p.pos] = true
+	return occ
+
+func _find_goalkeeper_of(team: int) -> Player:
+	for p: Player in players:
+		if p.team == team and p.is_goalkeeper() and p.is_on_field():
+			return p
+	return null

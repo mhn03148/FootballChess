@@ -1,0 +1,383 @@
+extends Node
+## 판정 함수 6종 — 규칙집 v1.2 확정 규칙의 코드화
+## 모든 판정은 Dice(d10)로 해결하며, 결과는 { "success": bool, ... } 사전으로 반환한다.
+## UI/씬 레이어는 이 결과를 받아 연출만 담당한다.
+
+## ──────────────────────────── 1. 패스 (§7) ────────────────────────────
+
+## 패스 사거리 = min(5, 올림((ATK+DEF)/4))
+func pass_range(passer: Player) -> int:
+	return mini(5, ceili((passer.atk + passer.def_) / 4.0))
+
+## 패스 가능한 아군 목록: 같은 라인(가로/세로/대각) 직선상, 사거리 이내
+func pass_targets(board: Board, ball: Ball, passer: Player, players: Array) -> Array:
+	var targets: Array = []
+	var rng: int = pass_range(passer)
+	for p: Player in players:
+		if p.team != passer.team or p == passer or not p.is_on_field():
+			continue
+		var dist: int = board.manhattan_like_distance(passer.pos, p.pos)
+		if dist < 1 or dist > rng:
+			continue
+		if board.straight_direction(passer.pos, p.pos) == Vector2i(999, 999):
+			continue
+		targets.append(p)
+	return targets
+
+## 패스 실행 — 경로상 수비수 차단 판정 포함
+## 반환: { "success": bool, "receiver": Player, "interceptor": Player|null }
+func try_pass(board: Board, ball: Ball, passer: Player, receiver: Player, players: Array) -> Dictionary:
+	var path := board.line_path(passer.pos, receiver.pos)
+	if path.is_empty() and board.manhattan_like_distance(passer.pos, receiver.pos) > 1:
+		return { "success": false, "reason": "not_a_straight_line", "receiver": null, "interceptor": null }
+
+	# 경로상 상대 수비수 수집 (도착 칸 제외)
+	var defenders: Array = []
+	for cell: Vector2i in path:
+		for p: Player in players:
+			if p.is_on_field() and p.team != passer.team and p.pos == cell:
+				defenders.append(p)
+
+	# 수비수가 여러 명이면 가장 높은 DEF 기준 판정 (§7 잠정)
+	var strongest_def: int = 0
+	for d: Player in defenders:
+		strongest_def = maxi(strongest_def, d.def_)
+
+	if strongest_def > 0:
+		# 성공 눈: d10 >= 수비수 DEF (§3)
+		var ok: bool = Dice.roll_at_least(strongest_def)
+		if not ok:
+			var blocker: Player = null
+			for d: Player in defenders:
+				if d.def_ == strongest_def:
+					blocker = d
+					break
+			# 실패 시 공은 그 수비수의 소유 (§7)
+			ball.with_owner(blocker)
+			return { "success": false, "receiver": null, "interceptor": blocker }
+
+	# 성공 — 공은 수신자 소유. 수신자의 1칸 이동까지가 한 턴 (턴 머신이 처리)
+	ball.with_owner(receiver)
+	return { "success": true, "receiver": receiver, "interceptor": null }
+
+## ──────────────────────────── 2. 슛 (§8) ────────────────────────────
+
+## 슛 실행 전체 흐름: 거리 주사위 → 경로 선택 → 수비 돌파 → GK 저지
+## shooter_shoots_from: 슛터 현재 위치. gk_in_goal: 슛 순간 GK가 골대 칸 안에 있는지 (§8)
+## 반환 예: { "goal": true } / { "goal": false, "reason": "intercepted", "ball_owner": Player }
+func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal: bool, players: Array) -> Dictionary:
+	var attacking_y: int = board.attack_goal_y[shooter.team]
+	if not board.in_shoot_zone(shooter.pos, attacking_y):
+		return { "goal": false, "reason": "outside_shoot_zone" }
+
+	# 1) 거리 주사위: 올림(ATK/2)개의 합 = 공의 최대 도달 거리 (§8)
+	var dice_count: int = ceili(shooter.atk / 2.0)
+	var max_dist: int = Dice.roll_sum(dice_count)
+
+	# 2) 도달 가능한 경로 후보 중, 경로상 수비가 가장 약한 경로 자동 선택 (구현 단순화)
+	var best_path: Dictionary = {}
+	var best_score: int = 999
+	for p_info: Dictionary in board.shot_paths(shooter.pos, attacking_y):
+		var dist: int = p_info["distance"]
+		if dist > max_dist:
+			continue
+		# 경로상 최초 수비수의 DEF가 판정 난이도 → 낮을수록 유리
+		var first_def: int = 0
+		for cell: Vector2i in p_info["cells"]:
+			for p: Player in players:
+				if p.is_on_field() and p.team != shooter.team and p.pos == cell:
+					if first_def == 0 or p.def_ < first_def:
+						first_def = p.def_
+					break  # 최초 수비수만
+			if first_def > 0:
+				break
+		if first_def < best_score:
+			best_score = first_def
+			best_path = p_info
+
+	if best_path.is_empty():
+		# 거리 부족: 공은 합만큼 이동한 지점에 멈춘다 (§8 잠정)
+		# 가장 짧은 경로 방향으로 max_dist만큼 이동한 칸 계산
+		var goal_list: Array[Vector2i] = board.goal_cells(attacking_y)
+		var nearest_goal: Vector2i = goal_list[0]
+		for g: Vector2i in goal_list:
+			if board.manhattan_like_distance(shooter.pos, g) < board.manhattan_like_distance(shooter.pos, nearest_goal):
+				nearest_goal = g
+		var dir := board.straight_direction(shooter.pos, nearest_goal)
+		if dir == Vector2i(999, 999):
+			dir = Vector2i(0, sign(attacking_y - shooter.pos.y))
+		var land := shooter.pos
+		for i in max_dist:
+			var nxt := land + dir
+			if not board.in_play(nxt):
+				break
+			land = nxt
+		ball.set_free(land)
+		return { "goal": false, "reason": "short_distance", "ball_cell": land }
+
+	# 3) 경로상 최초 수비수 판정: 성공 눈 = (수비 DEF+1) ~ 슛터 ATK (§3)
+	var first_defender: Player = null
+	for cell: Vector2i in best_path["cells"]:
+		for p: Player in players:
+			if p.is_on_field() and p.team != shooter.team and p.pos == cell:
+				first_defender = p
+				break
+		if first_defender != null:
+			break
+
+	if first_defender != null:
+		var blocked := _attack_vs_def_roll(shooter.atk, first_defender.def_)
+		if not blocked["success"]:
+			ball.with_owner(first_defender)
+			return { "goal": false, "reason": "intercepted", "ball_owner": first_defender }
+
+	# 4) GK 저지 판정 — 슛 순간 GK가 골대 칸 안에 있을 때만 성립 (§8)
+	if gk_in_goal and gk != null and gk.is_on_field():
+		var dist_to_goal: int = best_path["distance"]
+		var save_cap: int = _gk_save_cap(gk.def_, dist_to_goal)
+		if Dice.roll_at_most(save_cap):
+			return { "goal": false, "reason": "gk_save", "goal_kick": true }
+
+	# 골!
+	return { "goal": true }
+
+## 슛 수비 돌파 판정 — 성공 눈 (수비 DEF+1) ~ 공격 ATK (§3)
+## ATK <= DEF이면 성공 범위가 0 → 잠정 예외: 눈이 정확히 ATK와 같으면 성공 (1/10) (§8)
+func _attack_vs_def_roll(attacker_atk: int, defender_def: int) -> Dictionary:
+	var low := defender_def + 1
+	var high := attacker_atk
+	if low > high:
+		# 완전 봉쇄 방지 예외 (잠정)
+		var eye: int = Dice.roll_d10()
+		return { "success": eye == attacker_atk, "eye": eye }
+	var eye: int = Dice.roll_d10()
+	return { "success": eye >= low and eye <= high, "eye": eye }
+
+## GK 저지 표 (§8): 거리별 저지 성공 눈 상한
+func _gk_save_cap(gk_def: int, shot_distance: int) -> int:
+	if shot_distance <= 2:
+		return maxi(0, gk_def - 2)   # 1 ~ GK DEF - 2
+	elif shot_distance <= 5:
+		return gk_def                # 1 ~ GK DEF
+	elif shot_distance <= 8:
+		return gk_def + 2            # 1 ~ GK DEF + 2
+	else:
+		return gk_def + 4            # 1 ~ GK DEF + 4
+
+## ──────────────────────────── 3. 태클 (§9) ────────────────────────────
+
+## 태클: 이동으로 공 소지자 칸에 접촉 시 발동 (이동 4명 카운트 소모는 턴 머신이 처리)
+## rear_tackle: 공 소지자의 진행 방향 뒤쪽 칸에서의 접촉 — 판정 없이 즉시 레드 (§9)
+## 반환: { "outcome": "success"|"free_kick"|"yellow"|"red", "ball_owner": Player, "retreat_ok": bool }
+func try_tackle(board: Board, ball: Ball, tackler: Player, carrier: Player, players: Array, rear_tackle: bool) -> Dictionary:
+	# 뒤 태클: 선언 위반 → 즉시 퇴장, 공은 소지자 유지 (§9)
+	if rear_tackle:
+		tackler.sent_off = true
+		return { "outcome": "red", "ball_owner": carrier, "reason": "rear_tackle" }
+
+	var low: int = mini(tackler.def_, carrier.def_)
+	var high: int = maxi(tackler.def_, carrier.def_)
+
+	# 동점이면 소지자(수비) 승 — 성공 범위가 성립하지 않음 (§3)
+	if low == high:
+		_check_yellow(tackler)  # 실패 — 태클러 DEF == 소지자 DEF → 옐로 (§9)
+		return { "outcome": "yellow", "ball_owner": carrier }
+
+	# 성공 눈 = (낮은 DEF + 1) ~ 높은 DEF (§3)
+	var success: bool = Dice.roll_in_range(low + 1, high)
+	if success:
+		# 공은 태클러 소유 + 패인 선수 1칸 뒤로 후퇴 (직선/대각만, 측면 불가) (§9)
+		ball.with_owner(tackler)
+		var retreated := _retreat_one(board, carrier, tackler, players)
+		return { "outcome": "success", "ball_owner": tackler, "retreat_ok": retreated }
+
+	# 실패 처리 — 수비력 열위면 프리킥, 동등 이상이면 옐로 (§9)
+	if tackler.def_ < carrier.def_:
+		return { "outcome": "free_kick", "ball_owner": carrier }
+	_check_yellow(tackler)
+	return { "outcome": "yellow", "ball_owner": carrier }
+
+## 패인 선수 후퇴: 직선/대각선 방향으로 1칸 (옆 이동 불가, 보드 밖·점유 칸이면 제자리)
+func _retreat_one(board: Board, carrier: Player, tackler: Player, players: Array) -> bool:
+	# 후퇴 방향 = 태클러가 온 방향(접촉 방향)의 반대 — 구현 단순화: 진행 방향의 반대쪽 직선/대각 8방향 중 이동 가능한 칸 탐색
+	var occupied := {}
+	for p: Player in players:
+		if p.is_on_field() and p != carrier:
+			occupied[p.pos] = true
+	# 소지자 진행 방향을 알 수 없으므로, 태클러 위치에서 소지자 원래 위치를 벗어나는 직선/대각 방향 선택
+	var candidates: Array[Vector2i] = []
+	for d: Vector2i in Board.DIRS_8:
+		var cell := tackler.pos  # 태클 후 태클러가 소지자 자리에 섬 → 후퇴는 그 반대편
+		# 후퇴 후보 = 소지자 원래 칸에서 태클러가 아닌 방향
+		var back := carrier.pos + d
+		if back == tackler.pos:
+			continue
+		if not board.in_play(back):
+			continue
+		if occupied.get(back, false):
+			continue
+		if (back - carrier.pos).x != 0 and (back - carrier.pos).y != 0:
+			var dx := absi((back - carrier.pos).x)
+			var dy := absi((back - carrier.pos).y)
+			if dx != dy:
+				continue  # 옆 이동(직교 불가 조합) 제외 — 직선 또는 대각선만
+		candidates.append(back)
+	if candidates.is_empty():
+		return false  # 제자리 유지 (§9)
+	carrier.pos = candidates[0]
+	return true
+
+## 옐로카드 누적 — 2장 = 레드 (§9)
+func _check_yellow(p: Player) -> void:
+	p.yellow_cards += 1
+	if p.yellow_cards >= 2:
+		p.sent_off = true
+
+## ──────────────────────────── 4. 드리블 돌파 (§6) ────────────────────────────
+
+## 드리블: 공 소유 선수가 수비수 칸으로 이동 = 드리블 판정 (이동 4명 카운트 소모 — 확정)
+## 반환: { "success": bool, "ball_owner": Player }
+func try_dribble(board: Board, ball: Ball, dribbler: Player, defender: Player, players: Array) -> Dictionary:
+	# 자격 조건: ATK > 수비수 DEF (동점·열위 시도 불가) (§6)
+	if dribbler.atk <= defender.def_:
+		return { "success": false, "ball_owner": ball.owner, "reason": "not_eligible" }
+	# GK 존 안의 GK 상대로는 드리블 불가 (§6)
+	if defender.is_goalkeeper() and board.in_gk_zone(defender.pos, defender.team):
+		return { "success": false, "ball_owner": ball.owner, "reason": "gk_zone" }
+
+	# 성공 눈 = 수비수 DEF ~ 드리블러 ATK 포함 — 확정 (§6)
+	# 예: ATK 9 vs DEF 7 → 7·8·9 성공. 확률 = (ATK-DEF+1) × 10%
+	var success: bool = Dice.roll_in_range(defender.def_, dribbler.atk)
+	if success:
+		# 위치 교환 + 공은 드리블러(공격자) 소유 유지 — 확정
+		var tmp := dribbler.pos
+		dribbler.pos = defender.pos
+		defender.pos = tmp
+		ball.with_owner(dribbler)
+		return { "success": true, "ball_owner": dribbler }
+
+	# 실패 — 공은 그 수비수의 소유 (§6)
+	ball.with_owner(defender)
+	return { "success": false, "ball_owner": defender }
+
+## ──────────────────────────── 5. 프리킥 (§10) ────────────────────────────
+
+## 프리킥: 태클 실패(수비력 열위) 시 공 소지 팀에 부여. 턴 전체 소모.
+## wall_cells: 수비가 배치한 벽 선수들의 칸 목록 (가로 연속 최대 4 · 이중 벽 금지 · 골대 칸 배치 금지는 배치 단계에서 검증)
+## 반환: { "success": bool, "ball_owner": Player|null, "ball_cell": Vector2i }
+func try_free_kick(board: Board, ball: Ball, kicker: Player, players: Array, wall_cells: Array[Vector2i], teammates: Array) -> Dictionary:
+	# 거리 주사위: d10 <= ATK, 높은 눈 재굴림 (§10)
+	var dist: int = Dice.roll_free_kick_distance(kicker.atk)
+
+	# 목적지 후보: 직선→대각 1회 전환 경로로 도달 가능한 칸 (거리 이내, 벽 있으면 필요 거리 +1)
+	var candidates: Array = []
+	for t: Player in teammates:
+		if t.team != kicker.team or t == kicker or not t.is_on_field():
+			continue
+		var dir := board.straight_direction(kicker.pos, t.pos)
+		if dir == Vector2i(999, 999):
+			continue
+		var straight_dist: int = board.manhattan_like_distance(kicker.pos, t.pos)
+		if straight_dist > dist:
+			continue
+		var path := board.line_path(kicker.pos, t.pos)
+		var crosses_wall := false
+		for cell: Vector2i in path:
+			if wall_cells.has(cell):
+				crosses_wall = true
+				break
+		if crosses_wall and dist < straight_dist + 1:
+			continue  # 벽 너머는 필요 거리 +1 (§10 잠정 해석)
+		candidates.append(t)
+
+	# 주사위 값 이내 아군에게 무차단 패스 가능 (§10)
+	if not candidates.is_empty():
+		var receiver: Player = candidates[0]  # UI에서 선택 가능 — 기본은 첫 후보
+		ball.with_owner(receiver)
+		return { "success": true, "ball_owner": receiver, "ball_cell": receiver.pos, "distance": dist }
+
+	# 아군이 사거리에 없으면: 공이 주사위 값만큼 이동한 지점에 정지 (슛 거리 부족과 동일 처리)
+	var dir2 := Vector2i(0, -1 if kicker.team == Board.Team.A else 1)
+	var land := kicker.pos
+	for i in dist:
+		var nxt := land + dir2
+		if not board.in_play(nxt):
+			break
+		land = nxt
+	ball.set_free(land)
+	return { "success": true, "ball_owner": null, "ball_cell": land, "distance": dist }
+
+## 프리킥 벽 배치 검증 — 가로 연속 최대 4명 · 바로 뒤 이중 벽 금지 · 골대 칸 배치 금지 (§10 확정)
+func validate_wall(board: Board, wall_cells: Array[Vector2i]) -> bool:
+	for cell: Vector2i in wall_cells:
+		if not board.in_play(cell):
+			return false
+		if board.is_goal_cell(cell):
+			return false  # 골대 칸 안 배치 금지
+	# 가로 연속 검증: 같은 y에서 x가 연속인 개수 최대 4
+	var rows := {}
+	for cell: Vector2i in wall_cells:
+		if not rows.has(cell.y):
+			rows[cell.y] = []
+		rows[cell.y].append(cell.x)
+	for y: int in rows:
+		var xs: Array = rows[y]
+		xs.sort()
+		var run := 1
+		for i in range(1, xs.size()):
+			if xs[i] == xs[i - 1] + 1:
+				run += 1
+				if run > 4:
+					return false  # 가로 연속 4명 초과
+			else:
+				run = 1
+	# 이중 벽 검증: 어떤 벽 칸 바로 뒤(골대 방향)에 또 벽 칸이 있으면 금지
+	var cellset := {}
+	for cell: Vector2i in wall_cells:
+		cellset[cell] = true
+	for cell: Vector2i in wall_cells:
+		for dy: int in [-1, 1]:
+			if cellset.has(Vector2i(cell.x, cell.y + dy)):
+				return false  # 전후줄 이중 벽 금지 (잠정: 골대 방향 전후 기준)
+	return true
+
+## ──────────────────────────── 6. 승부차기 (§13) ────────────────────────────
+
+## 승부차기 한 차례: 키커와 GK가 좌·중·우를 동시에(숨겨서) 선택
+## kicker_atk, gk_def는 키커/GK 능력치. 방향은 0=좌 1=중앙 2=우
+## 반환: { "goal": bool, "same_direction": bool }
+func try_penalty_kick(kicker_atk: int, kicker_dir: int, gk_dir: int, gk_def: int, use_gk_def_save: bool = false) -> Dictionary:
+	if kicker_dir != gk_dir:
+		# 방향이 다르면 무조건 골 (§13)
+		return { "goal": true, "same_direction": false }
+	# 방향이 같으면: d10 <= 키커 ATK → 골 (§13 확정)
+	# 대안(§13 밸런스 참고): d10 <= GK DEF이면 세이브 — use_gk_def_save = true일 때 적용
+	if use_gk_def_save:
+		var eye: int = Dice.roll_d10()
+		if eye <= gk_def:
+			return { "goal": false, "same_direction": true, "saved": true }
+		if eye <= kicker_atk:
+			return { "goal": true, "same_direction": true }
+		return { "goal": false, "same_direction": true }
+	var goal: bool = Dice.roll_at_most(kicker_atk)
+	return { "goal": goal, "same_direction": true }
+
+## ──────────────────────────── 보조: 골킥 경합 (§10) ────────────────────────────
+
+## 골킥 경합: 수신자 주위 2칸 내 상대 최근접 1명과 경합
+## (ATK+DEF) 합이 높은 쪽이 굴리고, ATK/DEF 중 택1, d10 <= 선택값이면 굴린 쪽 소유 (§10)
+## 반환: { "winner": Player }
+func goal_kick_contest(receiver: Player, challenger: Player, board_unused: Board) -> Player:
+	var receiver_sum: int = receiver.ability_sum()
+	var challenger_sum: int = challenger.ability_sum()
+	var roller: Player = receiver if receiver_sum >= challenger_sum else challenger
+	var other: Player = challenger if roller == receiver else receiver
+	# 굴리는 쪽 게이머가 ATK/DEF 중 하나를 선택 (구현 단순화: 더 큰 값 선택 — UI에서 선택 가능하게 교체 가능)
+	var chosen: int = maxi(roller.atk, roller.def_)
+	if Dice.roll_at_most(chosen):
+		ball_owner_after_contest = roller
+		return roller
+	ball_owner_after_contest = other
+	return other
+
+var ball_owner_after_contest: Player = null

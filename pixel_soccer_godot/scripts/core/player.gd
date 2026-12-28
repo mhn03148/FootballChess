@@ -1,0 +1,43 @@
+class_name Player
+extends RefCounted
+## 선수(말) 데이터 — 규칙집 v1.2 §3, §4
+## 능력치: 공격력(ATK), 수비력(DEF), 각 1~10, 세팅 시 d10으로 굴림
+
+enum Role { GK, DF, MF, FW }
+
+var id: int
+var team: int                  # Board.Team
+var role: int                  # Player.Role
+var atk: int                   # 공격력 1~10
+var def_: int                  # 수비력 1~10 ("def"는 GDScript 예약어라 def_ 사용)
+var pos: Vector2i              # 그리드 좌표
+var yellow_cards: int = 0      # 옐로 2장 = 레드 (§9)
+var sent_off: bool = false     # 퇴장 시 보드에서 제거, 교체 없음
+
+func _init(p_id: int, p_team: int, p_role: int, p_atk: int, p_def: int, p_pos: Vector2i) -> void:
+	id = p_id
+	team = p_team
+	role = p_role
+	atk = p_atk
+	def_ = p_def
+	pos = p_pos
+
+func is_goalkeeper() -> bool:
+	return role == Role.GK
+
+func is_on_field() -> bool:
+	return not sent_off
+
+## 세팅 단계 재굴림 — 경기 전체를 통틀어 3회 (§4)
+func reroll_abilities() -> void:
+	atk = Dice.roll_d10()
+	def_ = Dice.roll_d10()
+
+## 통합 능력치 합 — 골킥 경합 굴림 권 결정 (§10)
+func ability_sum() -> int:
+	return atk + def_
+
+## 포메이션 배치용 표기 (디버그/UI)
+func label() -> String:
+	var role_names := { Role.GK: "GK", Role.DF: "DF", Role.MF: "MF", Role.FW: "FW" }
+	return "%s(ATK%d/DEF%d)" % [role_names[role], atk, def_]

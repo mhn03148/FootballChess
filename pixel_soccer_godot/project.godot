@@ -1,0 +1,25 @@
+; Engine configuration file — Godot 4.x
+config_version=5
+
+[application]
+
+config/name="Pixel Soccer Board Game"
+config/description="픽셀 축구 보드게임 — 규칙집 v1.2 기반 코어 로직"
+config/features=PackedStringArray("4.3")
+run/main_scene="res://scenes/main.tscn"
+
+[autoload]
+
+Dice="*res://scripts/core/dice.gd"
+Rules="*res://scripts/core/rules.gd"
+GameState="*res://scripts/core/turn_machine.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=960
+window/stretch/mode="canvas_items"
+
+[rendering]
+
+textures/canvas_textures/default_texture_filter=0
