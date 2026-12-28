@@ -69,7 +69,7 @@ func move_player(p: Player, to: Vector2i) -> Dictionary:
 	## 단순 이동 (접촉 없음) — 8방향 1칸 (§6)
 	if moves_left <= 0 or not board.in_play(to):
 		return { "ok": false }
-	var occupied := _occupied_cells(p)
+	var occupied: Dictionary = _occupied_cells(p)
 	if occupied.has(to):
 		return { "ok": false, "reason": "occupied" }
 	if p.is_goalkeeper():

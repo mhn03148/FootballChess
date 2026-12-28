@@ -18,8 +18,8 @@ const DIRS_8: Array[Vector2i] = [
 enum Team { A, B }
 
 ## 팀 A는 아래 골대를 지키고 위 골대를 공격, 팀 B는 반대 (후반에 진영 교체 시 attack_goal_y 스왑)
-var attack_goal_y := { Team.A: -1, Team.B: HEIGHT }   # 각 팀이 공격하는 골대의 y
-var defend_goal_y := { Team.A: HEIGHT, Team.B: -1 }   # 각 팀이 지키는 골대의 y
+var attack_goal_y: Dictionary = { Team.A: -1, Team.B: HEIGHT }   # 각 팀이 공격하는 골대의 y
+var defend_goal_y: Dictionary = { Team.A: HEIGHT, Team.B: -1 }   # 각 팀이 지키는 골대의 y
 
 func swap_sides() -> void:
 	## 후반 진영 교체 — 규칙집 §12
@@ -78,7 +78,7 @@ func straight_direction(from: Vector2i, to: Vector2i) -> Vector2i:
 func line_path(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
 	## 직선(가로/세로/대각) 경로의 중간 칸들 (도착 칸 제외). 직선이 아니면 빈 배열.
 	var path: Array[Vector2i] = []
-	var dir := straight_direction(from, to)
+	var dir: Vector2i = straight_direction(from, to)
 	if dir == Vector2i(999, 999):
 		return path
 	var cur := from
@@ -97,7 +97,7 @@ func shot_paths(from: Vector2i, attacking_y: int) -> Array:
 	var results: Array = []
 	for goal in goal_cells(attacking_y):
 		# (1) 완전 직선 경로
-		var dir := straight_direction(from, goal)
+		var dir: Vector2i = straight_direction(from, goal)
 		if dir != Vector2i(999, 999):
 			var path := line_path(from, goal)
 			results.append({ "cells": path, "goal": goal, "distance": path.size() + 1 })
@@ -109,11 +109,11 @@ func shot_paths(from: Vector2i, attacking_y: int) -> Array:
 				corner = from + t * steps
 				if not in_play(corner):
 					break
-				var d2 := straight_direction(corner, goal)
+				var d2: Vector2i = straight_direction(corner, goal)
 				if d2 != Vector2i(999, 999):
 					var is_diagonal_seg: bool = d2.x != 0 and d2.y != 0
 					# 직선 구간 → 대각선 구간으로의 전환만 허용 (전환 1회)
-					var seg1_dir := straight_direction(from, corner)
+					var seg1_dir: Vector2i = straight_direction(from, corner)
 					var seg1_diag: bool = seg1_dir.x != 0 and seg1_dir.y != 0
 					if is_diagonal_seg and not seg1_diag:
 						var cells: Array[Vector2i] = []
@@ -123,7 +123,7 @@ func shot_paths(from: Vector2i, attacking_y: int) -> Array:
 							c = from + t * s
 							cells.append(c)
 							s += 1
-						var tail := line_path(corner, goal)
+						var tail: Array[Vector2i] = line_path(corner, goal)
 						for tc in tail:
 							cells.append(tc)
 						results.append({ "cells": cells, "goal": goal, "distance": cells.size() + 1 })

@@ -15,7 +15,7 @@ func _bootstrap_demo_match() -> void:
 	var players: Array = []
 	var id := 0
 	# 팀 A (아래 진영, 위 골대 공격): GK 1 · DF 4 · MF 4 · FW 2
-	var formation_a := [
+	var formation_a: Array = [
 		[Player.Role.GK, Vector2i(4, 14)],
 		[Player.Role.DF, Vector2i(1, 12)], [Player.Role.DF, Vector2i(3, 12)],
 		[Player.Role.DF, Vector2i(5, 12)], [Player.Role.DF, Vector2i(7, 12)],
@@ -23,7 +23,7 @@ func _bootstrap_demo_match() -> void:
 		[Player.Role.MF, Vector2i(5, 10)], [Player.Role.MF, Vector2i(7, 10)],
 		[Player.Role.FW, Vector2i(3, 8)], [Player.Role.FW, Vector2i(5, 8)],
 	]
-	var formation_b := [
+	var formation_b: Array = [
 		[Player.Role.GK, Vector2i(4, 0)],
 		[Player.Role.DF, Vector2i(1, 2)], [Player.Role.DF, Vector2i(3, 2)],
 		[Player.Role.DF, Vector2i(5, 2)], [Player.Role.DF, Vector2i(7, 2)],

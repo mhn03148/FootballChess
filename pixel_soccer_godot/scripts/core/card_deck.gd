@@ -23,8 +23,8 @@ const DECK_COMPOSITION := {
 const HAND_LIMIT := 3
 
 var draw_pile: Array[int] = []
-var hands := { Board.Team.A: [], Board.Team.B: [] }
-var used_types := { Board.Team.A: {}, Board.Team.B: {} }   # 경기당 1회 기록
+var hands: Dictionary = { Board.Team.A: [], Board.Team.B: [] }
+var used_types: Dictionary = { Board.Team.A: {}, Board.Team.B: {} }   # 경기당 1회 기록
 
 func _init() -> void:
 	for type: int in DECK_COMPOSITION:

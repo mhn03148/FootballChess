@@ -103,7 +103,7 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 		for g: Vector2i in goal_list:
 			if board.manhattan_like_distance(shooter.pos, g) < board.manhattan_like_distance(shooter.pos, nearest_goal):
 				nearest_goal = g
-		var dir := board.straight_direction(shooter.pos, nearest_goal)
+		var dir: Vector2i = board.straight_direction(shooter.pos, nearest_goal)
 		if dir == Vector2i(999, 999):
 			dir = Vector2i(0, sign(attacking_y - shooter.pos.y))
 		var land := shooter.pos
@@ -126,7 +126,7 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 			break
 
 	if first_defender != null:
-		var blocked := _attack_vs_def_roll(shooter.atk, first_defender.def_)
+		var blocked: Dictionary = _attack_vs_def_roll(shooter.atk, first_defender.def_)
 		if not blocked["success"]:
 			ball.with_owner(first_defender)
 			return { "goal": false, "reason": "intercepted", "ball_owner": first_defender }
@@ -200,7 +200,7 @@ func try_tackle(board: Board, ball: Ball, tackler: Player, carrier: Player, play
 ## 패인 선수 후퇴: 직선/대각선 방향으로 1칸 (옆 이동 불가, 보드 밖·점유 칸이면 제자리)
 func _retreat_one(board: Board, carrier: Player, tackler: Player, players: Array) -> bool:
 	# 후퇴 방향 = 태클러가 온 방향(접촉 방향)의 반대 — 구현 단순화: 진행 방향의 반대쪽 직선/대각 8방향 중 이동 가능한 칸 탐색
-	var occupied := {}
+	var occupied: Dictionary = {}
 	for p: Player in players:
 		if p.is_on_field() and p != carrier:
 			occupied[p.pos] = true
@@ -274,7 +274,7 @@ func try_free_kick(board: Board, ball: Ball, kicker: Player, players: Array, wal
 	for t: Player in teammates:
 		if t.team != kicker.team or t == kicker or not t.is_on_field():
 			continue
-		var dir := board.straight_direction(kicker.pos, t.pos)
+		var dir: Vector2i = board.straight_direction(kicker.pos, t.pos)
 		if dir == Vector2i(999, 999):
 			continue
 		var straight_dist: int = board.manhattan_like_distance(kicker.pos, t.pos)
@@ -297,7 +297,7 @@ func try_free_kick(board: Board, ball: Ball, kicker: Player, players: Array, wal
 		return { "success": true, "ball_owner": receiver, "ball_cell": receiver.pos, "distance": dist }
 
 	# 아군이 사거리에 없으면: 공이 주사위 값만큼 이동한 지점에 정지 (슛 거리 부족과 동일 처리)
-	var dir2 := Vector2i(0, -1 if kicker.team == Board.Team.A else 1)
+	var dir2: Vector2i = Vector2i(0, -1 if kicker.team == Board.Team.A else 1)
 	var land := kicker.pos
 	for i in dist:
 		var nxt := land + dir2
@@ -315,7 +315,7 @@ func validate_wall(board: Board, wall_cells: Array[Vector2i]) -> bool:
 		if board.is_goal_cell(cell):
 			return false  # 골대 칸 안 배치 금지
 	# 가로 연속 검증: 같은 y에서 x가 연속인 개수 최대 4
-	var rows := {}
+	var rows: Dictionary = {}
 	for cell: Vector2i in wall_cells:
 		if not rows.has(cell.y):
 			rows[cell.y] = []
@@ -332,7 +332,7 @@ func validate_wall(board: Board, wall_cells: Array[Vector2i]) -> bool:
 			else:
 				run = 1
 	# 이중 벽 검증: 어떤 벽 칸 바로 뒤(골대 방향)에 또 벽 칸이 있으면 금지
-	var cellset := {}
+	var cellset: Dictionary = {}
 	for cell: Vector2i in wall_cells:
 		cellset[cell] = true
 	for cell: Vector2i in wall_cells:

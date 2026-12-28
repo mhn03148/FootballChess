@@ -9,7 +9,7 @@ func roll_d10() -> int:
 ## 성공 범위가 [low, high] 구간인 판정.
 ## 예: 슛 수비 돌파 (수비 DEF+1) ~ 공격 ATK
 func roll_in_range(low: int, high: int) -> bool:
-	var eye := roll_d10()
+	var eye: int = roll_d10()
 	return eye >= low and eye <= high
 
 ## "눈 >= threshold" 판정 — 패스 차단 돌파 (d10 >= 수비수 DEF)
@@ -29,7 +29,7 @@ func roll_sum(count: int) -> int:
 
 ## 프리킥 거리 주사위: d10 <= ATK 이 나올 때까지 재굴림 (ATK보다 높은 눈이면 다시 굴림)
 func roll_free_kick_distance(kicker_atk: int) -> int:
-	var eye := roll_d10()
+	var eye: int = roll_d10()
 	while eye > kicker_atk:
 		eye = roll_d10()
 	return eye
