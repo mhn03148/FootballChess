@@ -32,9 +32,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.6.5 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.6.6 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.6.5 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.6.6 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -712,6 +712,40 @@ func _animate_dribble_fail(dribbler: Player, defender: Player, dur := 0.22) -> v
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	fw.tween_callback(func() -> void: _row_z(node))
 	_animate_shake(defender)
+
+## 주사위 굴리기 모션: 중앙 등장→회전하며 눈 교체→실제 눈 확정→페이드아웃 (v0.6.0 재작성판)
+func _on_dice_rolled(eye: int, is_sum: bool) -> void:
+	if dice_overlay == null:
+		return
+	dice_animating = true
+	dice_overlay.visible = true
+	dice_overlay.modulate.a = 1.0
+	dice_overlay.rotation = 0.0
+	dice_overlay.scale = Vector2(0.4, 0.4)
+	dice_num.text = "?"
+	# 안전 리셋 — 어떤 상황에서도 3초 뒤엔 반드시 초기화
+	get_tree().create_timer(3.0).timeout.connect(func() -> void:
+		dice_animating = false
+		dice_overlay.visible = false
+		dice_overlay.modulate.a = 1.0)
+	var tw := create_tween()
+	tw.tween_property(dice_overlay, "scale", Vector2(1.0, 1.0), 0.2) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(dice_overlay, "rotation", TAU, 0.5) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	for i in 5:
+		tw.tween_callback(func() -> void:
+			dice_num.text = str(randi_range(1, 10)) if not is_sum else "+%d" % randi_range(2, 12))
+		tw.tween_interval(0.09)
+	tw.tween_callback(func() -> void:
+		dice_overlay.rotation = 0.0
+		dice_num.text = str(eye) if not is_sum else "합 %d" % eye)
+	tw.tween_interval(0.8)
+	tw.tween_property(dice_overlay, "modulate:a", 0.0, 0.3)
+	tw.tween_callback(func() -> void:
+		dice_overlay.visible = false
+		dice_overlay.modulate.a = 1.0
+		dice_animating = false)
 
 ## 주사위 모션 재생 → 완료 후 콜백 실행 (모든 판정의 공통 순서: ①눈 확정 ②동작)
 func _dice_then(eye: int, is_sum: bool, on_done: Callable, wait := 1.8) -> void:
