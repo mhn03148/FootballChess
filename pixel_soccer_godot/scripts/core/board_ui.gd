@@ -15,6 +15,7 @@ var hint_root: Node2D
 var hint_nodes: Dictionary = {}
 var pass_mode := false
 var swapping := false
+var ball_flying := false
 var kickoff_mode := false
 var pass_cells: Dictionary = {}
 var selected_player: Player = null
@@ -27,9 +28,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.4.9 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.5.0 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.4.9 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.5.0 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -218,10 +219,10 @@ func _build_ui() -> void:
 	selection_ring = Node2D.new()
 	var t := 4  # 테두리 두께
 	for fr: Array in [
-		[Vector2(-24, -24), Vector2(48, t)],
-		[Vector2(-24, 20), Vector2(48, t)],
-		[Vector2(-24, -24), Vector2(t, 48)],
-		[Vector2(20, -24), Vector2(t, 48)],
+		[Vector2(-30, -30), Vector2(60, t)],
+		[Vector2(-30, 26), Vector2(60, t)],
+		[Vector2(-30, -30), Vector2(t, 60)],
+		[Vector2(26, -30), Vector2(t, 60)],
 	]:
 		var bar := ColorRect.new()
 		_no_mouse(bar)
@@ -443,7 +444,7 @@ func _set_hint(cell: Vector2i, color: Color, bordered: bool = false) -> void:
 	var box := Node2D.new()
 	box.position = _cell_to_px(cell)
 	var inset := CELL * 0.2
-	var w := CELL - inset * 2
+	var w := CELL if bordered else CELL - inset * 2
 	if bordered:
 		var bt := 4
 		for fr: Array in [
@@ -514,13 +515,17 @@ func _execute_pass(pt: Player) -> void:
 		var r: Dictionary = res.get("result", res)
 		if r.get("success") == true:
 			# 성공: 공이 패서 → 수신자 칸으로 날아가는 모션
+			ball_flying = true
 			ball_node.visible = true
+			ball_node.z_index = 26
 			ball_marker.visible = false
 			ball_node.position = from_px
 			var fly := create_tween()
 			fly.tween_property(ball_node, "position", _cell_to_px(pt.pos), maxf(0.15, from_px.distance_to(_cell_to_px(pt.pos)) * 0.0025)) \
 				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 			fly.tween_callback(func() -> void:
+				ball_flying = false
+				ball_node.z_index = 13
 				ball_node.visible = false
 				_update_ball_marker()
 				_update_info())
@@ -529,13 +534,17 @@ func _execute_pass(pt: Player) -> void:
 			# 차단: 공이 중간 지점(수비수 칸)으로 날아감
 			var inter = r.get("interceptor")
 			if inter != null:
+				ball_flying = true
 				ball_node.visible = true
+				ball_node.z_index = 26
 				ball_marker.visible = false
 				ball_node.position = from_px
 				var fly2 := create_tween()
 				fly2.tween_property(ball_node, "position", _cell_to_px(inter.pos), maxf(0.15, from_px.distance_to(_cell_to_px(inter.pos)) * 0.0025)) \
 					.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 				fly2.tween_callback(func() -> void:
+					ball_flying = false
+					ball_node.z_index = 13
 					ball_node.visible = false
 					_update_ball_marker()
 					_update_info())
@@ -544,6 +553,13 @@ func _execute_pass(pt: Player) -> void:
 		_show_result("패스", res)
 	_clear_selection()
 	_update_info()
+
+## ── 말 그리기 순서: 아래쪽(큰 y) 말이 위 — 겹침 시 자연스러운 앞뒤 관계 ──
+func _row_z(node: Node2D) -> void:
+	node.z_index = clampi(int(node.position.y / 60.0), 0, 17)
+
+func _row_z_val(y: float) -> int:
+	return clampi(int(y / 60.0), 0, 17)
 
 ## ── 창 크기 자동 맞춤: 콘텐츠(1240x600 설계)를 창에 맞게 등비 축소/확대 + 중앙 정렬 ──
 const CONTENT_MIN := Vector2(60, -10)
@@ -603,6 +619,8 @@ func _handle_kickoff_click(cell: Vector2i) -> bool:
 func _update_ball_marker() -> void:
 	if ball_marker == null:
 		return
+	if ball_flying:
+		return  # 비행 모션 중 — 공 표시 덮어쓰기 금지
 	if tm != null:
 		ball_node.visible = tm.ball.is_free()
 		if tm.ball.is_free():
@@ -634,11 +652,13 @@ func _animate_dribble_fail(dribbler: Player, defender: Player, dur := 0.22) -> v
 		return
 	var home := _cell_to_px(dribbler.pos)   # 원래 위치 (판정 후 데이터는 원위치 상태)
 	var target := _cell_to_px(defender.pos)
+	node.z_index = 25
 	var fw := create_tween()
 	fw.tween_property(node, "position", target + (target - home).normalized() * (CELL * 0.25), dur) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	fw.tween_property(node, "position", home, dur * 1.4) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	fw.tween_callback(func() -> void: _row_z(node))
 	_animate_shake(defender)
 
 ## 두 말의 위치를 교환하며 슬라이드 모션 (드리블 성공 §6)
@@ -651,10 +671,14 @@ func _animate_swap(a: Player, b: Player, dur := 0.3) -> void:
 		return
 	var pa := na.position
 	var pb := nb.position
+	na.z_index = 25
+	nb.z_index = 24
 	var t1 := create_tween()
 	var t2 := create_tween()
 	t1.tween_property(na, "position", pb, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	t2.tween_property(nb, "position", pa, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	t1.tween_callback(func() -> void: _row_z(na))
+	t2.tween_callback(func() -> void: _row_z(nb))
 	if tm.ball.owner == a:
 		# 공은 드리블러와 함께 이동
 		ball_marker.visible = false
@@ -688,9 +712,11 @@ func _move_piece_visual(p: Player) -> void:
 		_show_move_hints()
 	var node: Node2D = piece_nodes.get(p.id)
 	if node != null:
+		node.z_index = 25
 		var tw := create_tween()
 		tw.tween_property(node, "position", _cell_to_px(p.pos), 0.15) \
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.tween_callback(func() -> void: _row_z(node))
 	if tm.ball.owner != null:
 		ball_node.visible = false  # 소유 시 필드 공 숨김 — 마커로만 표시
 	elif tm.ball.is_free():
