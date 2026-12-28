@@ -1,0 +1,363 @@
+extends Node2D
+## 그리드 UI 씬 — 보드 렌더링 + 클릭 이동 + 판정 연출 (v0.2)
+## 코어 로직(TurnMachine/Rules)을 화면에 붙이는 레이어. 로직 자체는 건드리지 않는다.
+
+const CELL := 56            # 칸 픽셀 크기 (픽셀 도트 스타일)
+const ORIGIN := Vector2(80, 60)
+
+var tm: TurnMachine
+var board: Board
+var piece_nodes := {}       # Player.id -> Node2D (말)
+var ball_node: Node2D
+var selection_ring: Node2D
+var selected_player: Player = null
+var info_label: Label
+var dice_label: Label
+var game_over := false
+
+func _ready() -> void:
+	randomize()
+	tm = TurnMachine.new()
+	tm.name = "TurnMachine"
+	add_child(tm)
+	tm.setup_match(_make_teams(), Vector2i(4, 7))
+	board = tm.board
+	_build_board_visual()
+	_build_pieces()
+	_build_ball()
+	_build_ui()
+	tm.action_resolved.connect(_on_action_resolved)
+	tm.turn_started.connect(_on_turn_started)
+	tm.start_turn()
+
+## ── 팀 생성 (세팅 §4 데모: d10 굴림, 재굴림은 추후 UI) ──
+func _make_teams() -> Array:
+	var players: Array = []
+	var id := 0
+	var formation_a := [
+		[Player.Role.GK, Vector2i(4, 14)],
+		[Player.Role.DF, Vector2i(1, 12)], [Player.Role.DF, Vector2i(3, 12)],
+		[Player.Role.DF, Vector2i(5, 12)], [Player.Role.DF, Vector2i(7, 12)],
+		[Player.Role.MF, Vector2i(1, 10)], [Player.Role.MF, Vector2i(3, 10)],
+		[Player.Role.MF, Vector2i(5, 10)], [Player.Role.MF, Vector2i(7, 10)],
+		[Player.Role.FW, Vector2i(3, 8)], [Player.Role.FW, Vector2i(5, 8)],
+	]
+	var formation_b := [
+		[Player.Role.GK, Vector2i(4, 0)],
+		[Player.Role.DF, Vector2i(1, 2)], [Player.Role.DF, Vector2i(3, 2)],
+		[Player.Role.DF, Vector2i(5, 2)], [Player.Role.DF, Vector2i(7, 2)],
+		[Player.Role.MF, Vector2i(1, 4)], [Player.Role.MF, Vector2i(3, 4)],
+		[Player.Role.MF, Vector2i(5, 4)], [Player.Role.MF, Vector2i(7, 4)],
+		[Player.Role.FW, Vector2i(3, 6)], [Player.Role.FW, Vector2i(5, 6)],
+	]
+	for e: Array in formation_a:
+		players.append(Player.new(id, Board.Team.A, e[0], Dice.roll_d10(), Dice.roll_d10(), e[1]))
+		id += 1
+	for e: Array in formation_b:
+		players.append(Player.new(id, Board.Team.B, e[0], Dice.roll_d10(), Dice.roll_d10(), e[1]))
+		id += 1
+	return players
+
+## ── 보드 그리기 ──
+func _build_board_visual() -> void:
+	var board_root := Node2D.new()
+	board_root.name = "Board"
+	add_child(board_root)
+	for y in Board.HEIGHT:
+		for x in Board.WIDTH:
+			var rect := ColorRect.new()
+			rect.position = ORIGIN + Vector2(x * CELL, y * CELL)
+			rect.size = Vector2(CELL, CELL)
+			# 축구장 줄무늬 잔디 (짝수/홀수 줄)
+			rect.color = Color(0.16, 0.45, 0.20) if (x + y) % 2 == 0 else Color(0.14, 0.42, 0.18)
+			# 슛 존(페널티 박스) 표시
+			if board.in_shoot_zone(Vector2i(x, y), -1) or board.in_shoot_zone(Vector2i(x, y), Board.HEIGHT):
+				rect.color = Color(0.20, 0.55, 0.26)
+			board_root.add_child(rect)
+	# 하프웨이 라인
+	var mid := ColorRect.new()
+	mid.position = ORIGIN + Vector2(0, (Board.HEIGHT / 2.0) * CELL)
+	mid.size = Vector2(Board.WIDTH * CELL, 3)
+	mid.color = Color(1, 1, 1, 0.85)
+	board_root.add_child(mid)
+	# 골대 3칸 (위/아래)
+	for gy: int in [-1, Board.HEIGHT]:
+		for x in range(Board.GOAL_WIDTH_MIN, Board.GOAL_WIDTH_MAX + 1):
+			var goal_rect := ColorRect.new()
+			goal_rect.position = ORIGIN + Vector2(x * CELL, gy * CELL)
+			goal_rect.size = Vector2(CELL, CELL)
+			goal_rect.color = Color(0.95, 0.72, 0.24)
+			board_root.add_child(goal_rect)
+
+func _cell_to_px(cell: Vector2i) -> Vector2:
+	return ORIGIN + Vector2(cell.x * CELL + CELL / 2.0, cell.y * CELL + CELL / 2.0)
+
+## ── 말(선수) 생성 — 픽셀 도트 느낌의 사각 말 + 능력치 표기 ──
+func _build_pieces() -> void:
+	var pieces_root := Node2D.new()
+	pieces_root.name = "Pieces"
+	add_child(pieces_root)
+	for p: Player in tm.players:
+		if not p.is_on_field():
+			continue
+		var node := _make_piece(p)
+		node.position = _cell_to_px(p.pos)
+		piece_nodes[p.id] = node
+		pieces_root.add_child(node)
+
+func _make_piece(p: Player) -> Node2D:
+	var root := Node2D.new()
+	var body := ColorRect.new()
+	body.position = Vector2(-16, -16)
+	body.size = Vector2(32, 32)
+	body.color = Color(0.84, 0.23, 0.23) if p.team == Board.Team.A else Color(0.23, 0.44, 0.84)
+	root.add_child(body)
+	var role_lbl := Label.new()
+	role_lbl.text = "GK" if p.is_goalkeeper() else ["DF", "MF", "FW"][p.role - 1]
+	role_lbl.add_theme_font_size_override("font_size", 12)
+	role_lbl.add_theme_color_override("font_color", Color.WHITE)
+	role_lbl.position = Vector2(-14, -10)
+	role_lbl.size = Vector2(28, 14)
+	role_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(role_lbl)
+	var stat_lbl := Label.new()
+	stat_lbl.text = "%d/%d" % [p.atk, p.def_]
+	stat_lbl.add_theme_font_size_override("font_size", 9)
+	stat_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
+	stat_lbl.position = Vector2(-14, 4)
+	stat_lbl.size = Vector2(28, 10)
+	stat_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(stat_lbl)
+	# 클릭 영역
+	var area := Area2D.new()
+	var shape := CollisionShape2D.new()
+	var circle := CircleShape2D.new()
+	circle.radius = 20
+	shape.shape = circle
+	area.add_child(shape)
+	root.add_child(area)
+	area.set_meta("player_id", p.id)
+	area.input_event.connect(func(_vp: Node, event: InputEvent, _idx: int) -> void:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			_on_piece_clicked(p.id)
+	)
+	return root
+
+## ── 공 ──
+func _build_ball() -> void:
+	ball_node = Node2D.new()
+	var body := ColorRect.new()
+	body.position = Vector2(-6, -6)
+	body.size = Vector2(12, 12)
+	body.color = Color.WHITE
+	ball_node.add_child(body)
+	add_child(ball_node)
+	ball_node.position = _cell_to_px(tm.ball.pos)
+
+## ── 선택 표시(링) ──
+func _build_ui() -> void:
+	selection_ring = Node2D.new()
+	var ring := ColorRect.new()
+	ring.position = Vector2(-19, -19)
+	ring.size = Vector2(38, 38)
+	ring.color = Color(1, 1, 0.3, 0.85)
+	selection_ring.z_index = -1
+	selection_ring.add_child(ring)
+	selection_ring.visible = false
+	add_child(selection_ring)
+
+	var panel := ColorRect.new()
+	panel.position = Vector2(ORIGIN.x + Board.WIDTH * CELL + 20, 60)
+	panel.size = Vector2(260, 420)
+	panel.color = Color(0.08, 0.09, 0.12, 0.95)
+	add_child(panel)
+
+	info_label = Label.new()
+	info_label.position = panel.position + Vector2(14, 14)
+	info_label.size = Vector2(232, 200)
+	info_label.add_theme_font_size_override("font_size", 14)
+	add_child(info_label)
+
+	dice_label = Label.new()
+	dice_label.position = panel.position + Vector2(14, 220)
+	dice_label.size = Vector2(232, 180)
+	dice_label.add_theme_font_size_override("font_size", 13)
+	dice_label.add_theme_color_override("font_color", Color(1, 0.9, 0.4))
+	add_child(dice_label)
+
+## ── 클릭 처리 ──
+func _on_piece_clicked(id: int) -> void:
+	if game_over:
+		return
+	var p := _player_by_id(id)
+	if p == null or not p.is_on_field():
+		return
+	# 내 팀(현재 턴 팀) 말 클릭 → 선택
+	if p.team == tm.current_team:
+		selected_player = p
+		selection_ring.position = _cell_to_px(p.pos)
+		selection_ring.visible = true
+		_update_info()
+	else:
+		# 상대 말 클릭 + 내 말이 공 소지 + 인접 → 드리블 판정 (§6)
+		if selected_player != null and tm.ball.owner == selected_player \
+				and board.manhattan_like_distance(selected_player.pos, p.pos) == 1:
+			var res: Dictionary = tm.move_into_opponent(selected_player, p)
+			_show_result("드리블", res.get("result", res))
+	_update_info()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if game_over:
+		return
+	# 빈 칸 클릭 → 선택된 말 이동 (8방향 1칸, §6)
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var cell := _px_to_cell(get_global_mouse_position())
+		if board.in_play(cell) and selected_player != null:
+			if board.manhattan_like_distance(selected_player.pos, cell) == 1:
+				var res: Dictionary = tm.move_player(selected_player, cell)
+				if res.get("ok") == true:
+					_move_piece_visual(selected_player)
+			# 공 소지자와 인접한 상대 칸 클릭 → 태클 (§9)
+			var occupant := _occupant_at(cell)
+			if occupant != null and occupant.team != selected_player.team and tm.ball.owner == occupant \
+					and board.manhattan_like_distance(selected_player.pos, cell) == 1:
+				var res: Dictionary = tm.move_into_opponent(selected_player, occupant)
+				_show_result("태클", res.get("result", res))
+			_update_info()
+
+func _px_to_cell(px: Vector2) -> Vector2i:
+	var rel := (px - ORIGIN) / CELL
+	return Vector2i(floori(rel.x), floori(rel.y))
+
+func _occupant_at(cell: Vector2i) -> Player:
+	for p: Player in tm.players:
+		if p.is_on_field() and p.pos == cell:
+			return p
+	return null
+
+func _player_by_id(id: int) -> Player:
+	for p: Player in tm.players:
+		if p.id == id:
+			return p
+	return null
+
+## ── 키보드 단축키: P = 패스, S = 슛, E = 턴 종료, C = 카드 ──
+func _input(event: InputEvent) -> void:
+	if game_over:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_P:
+				_do_pass_menu()
+			KEY_S:
+				_do_shot()
+			KEY_E:
+				tm.end_turn_manually()
+				_update_info()
+			KEY_C:
+				var res: Dictionary = tm.use_card(CardDeck.CardType.STAMINA)
+				_show_result("카드(체력)", res)
+
+func _do_pass_menu() -> void:
+	## 사거리 내 아군 중 첫 번째에게 패스 (실제 UI에서는 목록 선택)
+	if tm.ball.owner == null or tm.ball.owner.team != tm.current_team:
+		return
+	var targets: Array = Rules.pass_targets(board, tm.ball, tm.ball.owner, tm.players)
+	if targets.is_empty():
+		_show_result("패스", { "success": false, "reason": "no_target" })
+		return
+	var res: Dictionary = tm.do_pass(targets[0])
+	if res.get("ok") == true:
+		_show_result("패스", res.get("result", res))
+		# 수령 후 1칸 이동 자동 생략(추후 UI) — 바로 턴 유지
+	_update_info()
+
+func _do_shot() -> void:
+	if tm.ball.owner == null or tm.ball.owner.team != tm.current_team:
+		return
+	var res: Dictionary = tm.do_shot()
+	_show_result("슛", res)
+	if res.get("goal") == true:
+		_show_goal_banner()
+	_reset_positions_after_goal(res)
+	_update_info()
+
+## ── 시각 동기화 ──
+func _move_piece_visual(p: Player) -> void:
+	var node: Node2D = piece_nodes.get(p.id)
+	if node != null:
+		node.position = _cell_to_px(p.pos)
+	if tm.ball.owner != null:
+		ball_node.position = _cell_to_px(tm.ball.pos)
+	elif tm.ball.is_free():
+		ball_node.position = _cell_to_px(tm.ball.pos)
+
+func _reset_positions_after_goal(res: Dictionary) -> void:
+	# 골 후 중앙 킥오프(§10) — 전원 원래 포메이션 자리 복귀(간이 처리)
+	if res.get("goal") == true:
+		for p: Player in tm.players:
+			if p.is_on_field():
+				p.pos = p.pos  # 실제 리셋 로직은 TurnMachine에서 포메이션 저장 후 복귀 예정
+		ball_node.position = _cell_to_px(tm.ball.pos)
+
+func _on_action_resolved(res: Dictionary) -> void:
+	_move_piece_visual(_player_by_id(0) if false else tm.ball.owner)
+	for p: Player in tm.players:
+		var node: Node2D = piece_nodes.get(p.id)
+		if node != null:
+			node.position = _cell_to_px(p.pos)
+			# 능력치 라벨 갱신 (고통의 벽 버프 반영)
+			var stat_lbl: Label = node.get_child(2)
+			if stat_lbl != null:
+				stat_lbl.text = "%d/%d" % [p.atk, p.def_]
+	# 퇴장 말 숨기기
+	for p: Player in tm.players:
+		if not p.is_on_field():
+			var node: Node2D = piece_nodes.get(p.id)
+			if node != null:
+				node.visible = false
+	if tm.ball != null:
+		ball_node.position = _cell_to_px(tm.ball.pos)
+
+func _on_turn_started(team: int, half: int, turn_in_half: int) -> void:
+	selected_player = null
+	selection_ring.visible = false
+	_update_info()
+
+## ── UI 텍스트 ──
+func _update_info() -> void:
+	var team_name := "A팀(빨강)" if tm.current_team == Board.Team.A else "B팀(파랑)"
+	info_label.text = "%d-%d  %s 턴\n남은 이동: %d\n패스: %s | 카드: %s\n공: %s" % [
+		half_text(tm.half), tm.turn_in_half, team_name,
+		tm.moves_left,
+		"사용" if tm.pass_used else "가능",
+		"사용" if tm.card_used else "가능",
+		"자유 공" if tm.ball.is_free() else str(tm.ball.owner.label()),
+	]
+	info_label.text += "\n\n[조작법]\n내 말 클릭=선택\n빈칸 클릭=이동\n상대 말 클릭=드리블\nP=패스 S=슛 C=카드 E=턴종료"
+
+func half_text(h: int) -> String:
+	return "전반" if h == 1 else "후반"
+
+func _show_result(action: String, res: Dictionary) -> void:
+	dice_label.text = "[%s]\n%s" % [action, JSON.stringify(res, "  ")]
+
+func _show_goal_banner() -> void:
+	var banner := ColorRect.new()
+	banner.color = Color(0, 0, 0, 0.7)
+	banner.position = ORIGIN + Vector2(0, (Board.HEIGHT / 2.0) * CELL - 60)
+	banner.size = Vector2(Board.WIDTH * CELL, 120)
+	add_child(banner)
+	var lbl := Label.new()
+	lbl.text = "G O A L !"
+	lbl.add_theme_font_size_override("font_size", 48)
+	lbl.add_theme_color_override("font_color", Color(1, 0.9, 0.2))
+	lbl.position = banner.position + Vector2(0, 30)
+	lbl.size = Vector2(banner.size.x, 60)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(lbl)
+	var timer := get_tree().create_timer(2.0)
+	timer.timeout.connect(func() -> void:
+		banner.queue_free()
+		lbl.queue_free()
+	)
