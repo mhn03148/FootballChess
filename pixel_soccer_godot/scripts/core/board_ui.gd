@@ -15,6 +15,7 @@ var hint_root: Node2D
 var hint_nodes: Dictionary = {}
 var pass_mode := false
 var swapping := false
+var resolving := false
 var ball_flying := false
 var dice_overlay: Node2D
 var dice_num: Label
@@ -31,9 +32,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.6.3 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.6.4 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.6.3 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.6.4 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -397,9 +398,15 @@ func _input(event: InputEvent) -> void:
 					_show_result("이동", { "ok": false, "reason": "1칸씩만 이동 가능 (인접 칸을 클릭하세요)" })
 			elif occupant.team != selected_player.team and board.manhattan_like_distance(selected_player.pos, cell) == 1:
 				if tm.ball.owner == occupant:
+					resolving = true
 					var res2: Dictionary = tm.move_into_opponent(selected_player, occupant)
-					_show_result("태클", res2.get("result", res2))
-					_move_piece_visual(selected_player)
+					var r2: Dictionary = res2.get("result", res2)
+					# ① 주사위 확정 → ② 결과 표시·동기화 (v0.6.4)
+					_dice_then(Dice.last_eye, Dice.last_is_sum, func() -> void:
+						resolving = false
+						_show_result("태클", r2)
+						_on_action_resolved(r2)
+						_update_info())
 				elif tm.ball.owner == selected_player:
 					var att: Player = selected_player
 					var dfn: Player = occupant
@@ -543,52 +550,28 @@ func _toggle_pass_hints() -> void:
 
 func _execute_pass(pt: Player) -> void:
 	var passer: Player = tm.ball.owner
+	if passer == null:
+		return
 	var from_px := _cell_to_px(passer.pos)
+	resolving = true
 	var res: Dictionary = tm.do_pass(pt)
-	if res.get("ok") == true:
-		var r: Dictionary = res.get("result", res)
-		if r.get("success") == true:
-			# 성공: 공이 패서 → 수신자 칸으로 날아가는 모션
-			ball_flying = true
-			ball_node.visible = true
-			ball_node.z_index = 26
-			ball_marker.visible = false
-			ball_node.position = from_px
-			var fly := create_tween()
-			fly.tween_property(ball_node, "position", _cell_to_px(pt.pos), maxf(0.15, from_px.distance_to(_cell_to_px(pt.pos)) * 0.0025)) \
-				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-			fly.tween_callback(func() -> void:
-				ball_flying = false
-				ball_node.z_index = 13
-				ball_node.visible = false
-				_update_ball_marker()
-				_update_info())
-			_show_result("패스", r)
-		else:
-			# 차단: 공이 중간 지점(수비수 칸)으로 날아감
-			var inter = r.get("interceptor")
-			if inter != null:
-				ball_flying = true
-				ball_node.visible = true
-				ball_node.z_index = 26
-				ball_marker.visible = false
-				ball_node.position = from_px
-				var fly2 := create_tween()
-				fly2.tween_property(ball_node, "position", _cell_to_px(inter.pos), maxf(0.15, from_px.distance_to(_cell_to_px(inter.pos)) * 0.0025)) \
-					.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-				fly2.tween_callback(func() -> void:
-					ball_flying = false
-					ball_node.z_index = 13
-					ball_node.visible = false
-					_update_ball_marker()
-					_update_info())
-			_show_result("패스", r)
-	else:
-		_show_result("패스", res)
+	var r: Dictionary = res.get("result", res)
 	_clear_selection()
 	_update_info()
-
-## ── 주사위 굴리기 모션: 판정 시 데굴데굴 → 결과 눈 확정 (v0.6.0) ──
+	# ① 주사위(차단 판정) 확정 → ② 공 비행 모션 (v0.6.4)
+	_dice_then(Dice.last_eye, Dice.last_is_sum, func() -> void:
+		resolving = false
+		_show_result("패스", r)
+		var to_p: Player = pt if r.get("success") == true else r.get("interceptor")
+		if to_p != null:
+			_fly_ball(from_px, _cell_to_px(to_p.pos), func() -> void:
+				_on_action_resolved(r)
+				_update_ball_marker()
+				_update_info())
+		else:
+			_on_action_resolved(r)
+			_update_ball_marker()
+			_update_info())
 func _on_dice_rolled(eye: int, is_sum: bool) -> void:
 	if dice_overlay == null:
 		return
@@ -744,14 +727,31 @@ func _animate_dribble_fail(dribbler: Player, defender: Player, dur := 0.22) -> v
 	fw.tween_callback(func() -> void: _row_z(node))
 	_animate_shake(defender)
 
+## 주사위 모션 재생 → 완료 후 콜백 실행 (모든 판정의 공통 순서: ①눈 확정 ②동작)
+func _dice_then(eye: int, is_sum: bool, on_done: Callable, wait := 1.8) -> void:
+	_on_dice_rolled(eye, is_sum)
+	get_tree().create_timer(wait).timeout.connect(on_done)
+
+## 공 비행 모션 공용 — from→to 날아간 뒤 콜백
+func _fly_ball(from_px: Vector2, to_px: Vector2, on_done: Callable) -> void:
+	ball_flying = true
+	ball_node.visible = true
+	ball_node.z_index = 26
+	ball_marker.visible = false
+	ball_node.position = from_px
+	var fly := create_tween()
+	fly.tween_property(ball_node, "position", to_px, maxf(0.15, from_px.distance_to(to_px) * 0.0025)) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	fly.tween_callback(func() -> void:
+		ball_flying = false
+		ball_node.z_index = 13
+		ball_node.visible = false
+		on_done.call())
+
 ## 드리블 판정 적용 — 주사위 모션이 끝난 뒤 성공/실패 동작 실행 (v0.6.3)
 func _apply_dribble_result(att: Player, dfn: Player, eye: int, success: bool) -> void:
-	# ① 주사위 모션 (눈 확정까지 대기)
-	dice_animating = true
-	_on_dice_rolled(eye, false)
-	var wait := get_tree().create_timer(1.8).timeout
-	wait.connect(func() -> void:
-		dice_animating = false
+	# ① 주사위 모션 → ② 결과 동작 (v0.6.3)
+	_dice_then(eye, false, func() -> void:
 		if success:
 			# 성공: 데이터 위치 교환 후 슬라이드 모션 (§6 확정)
 			var tmp: Vector2i = att.pos
@@ -856,8 +856,8 @@ func _reset_positions_after_goal(res: Dictionary) -> void:
 		_begin_kickoff()
 
 func _on_action_resolved(res: Dictionary) -> void:
-	if swapping:
-		return  # 드리블 교환 모션 중 — 즉시 동기화로 모션 덮어쓰기 방지
+	if swapping or resolving:
+		return  # 모션 중 — 즉시 동기화가 모션을 덮어쓰지 않게 방지
 	_move_piece_visual(_player_by_id(0) if false else tm.ball.owner)
 	for p: Player in tm.players:
 		var node: Node2D = piece_nodes.get(p.id)

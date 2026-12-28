@@ -1,12 +1,17 @@
 extends Node
 
 signal rolled(eye: int, is_sum: bool)  # UI 주사위 모션용 — 모든 굴림마다 발생
+
+var last_eye: int = 0        # 마지막 굴린 눈 (UI 모션 연출용)
+var last_is_sum: bool = false  # 마지막 굴림이 합계(슛 거리 등)인지
 ## 주사위 유틸리티 (d10 기반) — 규칙집 v1.2
 ## 모든 판정은 d10 한 번으로 해결한다.
 
 ## 기본 d10: 1~10
 func roll_d10() -> int:
 	var eye: int = randi_range(1, 10)
+	last_eye = eye
+	last_is_sum = false
 	rolled.emit(eye, false)
 	return eye
 
@@ -29,6 +34,8 @@ func roll_sum(count: int) -> int:
 	var total := 0
 	for i in count:
 		total += roll_d10()
+	last_eye = total
+	last_is_sum = true
 	rolled.emit(total, true)  # 합계 — 슛 거리 등
 	return total
 
