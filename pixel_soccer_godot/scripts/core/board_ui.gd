@@ -26,9 +26,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.4.3 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.4.4 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.4.3 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.4.4 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -459,15 +459,18 @@ func _toggle_pass_hints() -> void:
 	if tm.ball.owner == null or tm.ball.owner.team != tm.current_team:
 		_show_result("안내", { "message": "공을 가진 선수를 먼저 클릭한 뒤 P를 누르세요" })
 		return
+	var rng: int = Rules.pass_range(tm.ball.owner)
 	var targets: Array = Rules.pass_targets(board, tm.ball, tm.ball.owner, tm.players)
-	if targets.is_empty():
-		_show_result("안내", { "message": "패스 가능한 아군이 사거리 안에 없습니다" })
-		return
 	_clear_hints()
+	if targets.is_empty():
+		_show_result("안내", { "message": "사거리 %d 안에 직선상(가로·세로·대각) 아군이 없습니다" % rng })
+		return
+	print("[패스] passer=", tm.ball.owner.label(), " 사거리=", rng, " 타깃=", targets.map(func(p): return p.label()))
 	for t: Player in targets:
 		pass_cells[t.pos] = t
 		_set_hint(t.pos, Color(0.2, 0.9, 0.45, 0.5))
 	pass_mode = true
+	_show_result("패스", { "message": "사거리 %d — 초록 표시 선수가 패스 가능, 클릭해 패스" % rng })
 
 func _execute_pass(pt: Player) -> void:
 	var res: Dictionary = tm.do_pass(pt)
@@ -498,6 +501,7 @@ const CENTER := Vector2i(4, 7)
 
 func _begin_kickoff() -> void:
 	kickoff_mode = true
+	ball_node.visible = true
 	_clear_selection()
 	_clear_hints()
 	for dx in range(-1, 2):
@@ -519,6 +523,7 @@ func _handle_kickoff_click(cell: Vector2i) -> bool:
 	if hit != null and hit.team == tm.current_team \
 			and absi(cell.x - CENTER.x) <= 1 and absi(cell.y - CENTER.y) <= 1:
 		tm.ball.with_owner(hit)
+		ball_node.visible = false
 		kickoff_mode = false
 		_clear_hints()
 		ball_node.position = _cell_to_px(tm.ball.pos)
@@ -534,6 +539,8 @@ func _handle_kickoff_click(cell: Vector2i) -> bool:
 func _update_ball_marker() -> void:
 	if ball_marker == null:
 		return
+	if tm != null:
+		ball_node.visible = tm.ball.is_free()
 	if tm != null and tm.ball.owner != null:
 		ball_marker.visible = true
 		ball_marker.position = _cell_to_px(tm.ball.pos) + Vector2(CELL * 0.28, CELL * 0.28)
@@ -561,10 +568,9 @@ func _move_piece_visual(p: Player) -> void:
 		tw.tween_property(node, "position", _cell_to_px(p.pos), 0.15) \
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	if tm.ball.owner != null:
-		var bt := create_tween()
-		bt.tween_property(ball_node, "position", _cell_to_px(tm.ball.pos), 0.15) \
-			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		ball_node.visible = false  # 소유 시 필드 공 숨김 — 마커로만 표시
 	elif tm.ball.is_free():
+		ball_node.visible = true
 		ball_node.position = _cell_to_px(tm.ball.pos)
 	_update_ball_marker()
 
