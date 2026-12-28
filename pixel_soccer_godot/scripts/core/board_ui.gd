@@ -242,45 +242,34 @@ func _player_by_id(id: int) -> Player:
 func _input(event: InputEvent) -> void:
 	if game_over:
 		return
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-	if game_over:
-		return
-	# 빈 칸 클릭 → 선택된 말 이동 (8방향 1칸, §6)
+	# ── 마우스 클릭: 빈 칸 이동 / 태클 / 드리블 (§6, §9) ──
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var cell: Vector2i = _px_to_cell(get_global_mouse_position())
 		print("[클릭] cell=", cell, " selected=", selected_player.id if selected_player != null else -1, " moves_left=", tm.moves_left)
-		if not board.in_play(cell) or selected_player == null:
-			return
-		# 이미 선택된 말 자신을 다시 클릭한 경우 무시 (말의 Area2D가 처리)
-		if cell == selected_player.pos:
-			return
-		var occupant: Player = _occupant_at(cell)
-		if occupant == null:
-			# 빈 칸 이동
-			var dist: int = board.manhattan_like_distance(selected_player.pos, cell)
-			if dist == 1:
-				var res: Dictionary = tm.move_player(selected_player, cell)
-				if res.get("ok") == true:
-					_move_piece_visual(selected_player)
+		if board.in_play(cell) and selected_player != null and cell != selected_player.pos:
+			var occupant: Player = _occupant_at(cell)
+			if occupant == null:
+				if board.manhattan_like_distance(selected_player.pos, cell) == 1:
+					var res: Dictionary = tm.move_player(selected_player, cell)
+					if res.get("ok") == true:
+						_move_piece_visual(selected_player)
+					else:
+						_show_result("이동", res)
 				else:
-					_show_result("이동", res)
-			else:
-				# 1칸보다 먼 빈 칸 클릭 — 안내 메시지
-				_show_result("이동", { "ok": false, "reason": "1칸씩만 이동 가능 (인접 칸을 클릭하세요)" })
-		elif occupant.team != selected_player.team:
-			# 인접 상대 + 공 소지자 → 태클 (§9) / 내가 공 소지 + 인접 상대 → 드리블 (§6)
-			var dist2: int = board.manhattan_like_distance(selected_player.pos, cell)
-			if dist2 == 1 and tm.ball.owner == occupant:
-				var res: Dictionary = tm.move_into_opponent(selected_player, occupant)
-				_show_result("태클", res.get("result", res))
-				selection_ring.position = _cell_to_px(selected_player.pos)
-			elif dist2 == 1 and tm.ball.owner == selected_player:
-				var res: Dictionary = tm.move_into_opponent(selected_player, occupant)
-				_show_result("드리블", res.get("result", res))
-				selection_ring.position = _cell_to_px(selected_player.pos)
-		_update_info()
+					_show_result("이동", { "ok": false, "reason": "1칸씩만 이동 가능 (인접 칸을 클릭하세요)" })
+			elif occupant.team != selected_player.team and board.manhattan_like_distance(selected_player.pos, cell) == 1:
+				if tm.ball.owner == occupant:
+					var res2: Dictionary = tm.move_into_opponent(selected_player, occupant)
+					_show_result("태클", res2.get("result", res2))
+					selection_ring.position = _cell_to_px(selected_player.pos)
+				elif tm.ball.owner == selected_player:
+					var res3: Dictionary = tm.move_into_opponent(selected_player, occupant)
+					_show_result("드리블", res3.get("result", res3))
+					selection_ring.position = _cell_to_px(selected_player.pos)
+			_update_info()
 		get_viewport().set_input_as_handled()
-
+		return
+	# ── 키보드 단축키: P=패스 S=슛 C=카드 E=턴종료 ──
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_P:
@@ -293,6 +282,7 @@ func _input(event: InputEvent) -> void:
 			KEY_C:
 				var res: Dictionary = tm.use_card(CardDeck.CardType.STAMINA)
 				_show_result("카드(체력)", res)
+
 
 func _do_pass_menu() -> void:
 	## 사거리 내 아군 중 첫 번째에게 패스 (실제 UI에서는 목록 선택)
