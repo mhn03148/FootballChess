@@ -23,7 +23,7 @@ func _ready() -> void:
 	_win.title = "▶▶ v0.2.9 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 	_win.always_on_top = true
 
-	print("[부팅] board_ui v0.2.9 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.3.0 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -258,7 +258,19 @@ func _player_by_id(id: int) -> Player:
 	return null
 
 ## ── 키보드 단축키: P = 패스, S = 슛, E = 턴 종료, C = 카드 ──
+var _hb_accum := 0.0
+
+func _process(delta: float) -> void:
+	_hb_accum += delta
+	if _hb_accum >= 1.0:
+		_hb_accum = 0.0
+		print("[루프] 살아있음 ", int(Time.get_ticks_msec() / 1000.0), "초 경과, 클릭수=", click_count)
+
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed:
+		if click_debug != null:
+			click_debug.text = "[키 입력 감지!] %s (코드 %d)" % [event.as_text(), event.keycode]
+		print("[키] ", event.as_text())
 	if event is InputEventMouseButton and event.pressed:
 		click_count += 1
 		if click_debug != null:
