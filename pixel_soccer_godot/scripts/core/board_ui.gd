@@ -222,12 +222,33 @@ func _on_piece_clicked(id: int) -> void:
 			_show_result("드리블", res.get("result", res))
 	_update_info()
 
-func _unhandled_input(event: InputEvent) -> void:
+func _px_to_cell(px: Vector2) -> Vector2i:
+	var rel := (px - ORIGIN) / CELL
+	return Vector2i(floori(rel.x), floori(rel.y))
+
+func _occupant_at(cell: Vector2i) -> Player:
+	for p: Player in tm.players:
+		if p.is_on_field() and p.pos == cell:
+			return p
+	return null
+
+func _player_by_id(id: int) -> Player:
+	for p: Player in tm.players:
+		if p.id == id:
+			return p
+	return null
+
+## ── 키보드 단축키: P = 패스, S = 슛, E = 턴 종료, C = 카드 ──
+func _input(event: InputEvent) -> void:
+	if game_over:
+		return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 	if game_over:
 		return
 	# 빈 칸 클릭 → 선택된 말 이동 (8방향 1칸, §6)
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var cell: Vector2i = _px_to_cell(get_global_mouse_position())
+		print("[클릭] cell=", cell, " selected=", selected_player.id if selected_player != null else -1, " moves_left=", tm.moves_left)
 		if not board.in_play(cell) or selected_player == null:
 			return
 		# 이미 선택된 말 자신을 다시 클릭한 경우 무시 (말의 Area2D가 처리)
@@ -258,27 +279,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_show_result("드리블", res.get("result", res))
 				selection_ring.position = _cell_to_px(selected_player.pos)
 		_update_info()
+		get_viewport().set_input_as_handled()
 
-func _px_to_cell(px: Vector2) -> Vector2i:
-	var rel := (px - ORIGIN) / CELL
-	return Vector2i(floori(rel.x), floori(rel.y))
-
-func _occupant_at(cell: Vector2i) -> Player:
-	for p: Player in tm.players:
-		if p.is_on_field() and p.pos == cell:
-			return p
-	return null
-
-func _player_by_id(id: int) -> Player:
-	for p: Player in tm.players:
-		if p.id == id:
-			return p
-	return null
-
-## ── 키보드 단축키: P = 패스, S = 슛, E = 턴 종료, C = 카드 ──
-func _input(event: InputEvent) -> void:
-	if game_over:
-		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_P:
