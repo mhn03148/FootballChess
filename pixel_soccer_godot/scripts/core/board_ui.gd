@@ -20,9 +20,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.3.1 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.3.2 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.3.1 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.3.2 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -159,9 +159,9 @@ func _make_piece(p: Player) -> Node2D:
 	area.set_meta("player_id", p.id)
 	area.input_event.connect(func(_vp: Node, event: InputEvent, _idx: int) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-				_on_piece_clicked(p.id)
-		if click_debug != null:
-			click_debug.text = "말 클릭 감지! id=%d (%s)" % [p.id, p.label()]
+			_on_piece_clicked(p.id)
+			if click_debug != null:
+				click_debug.text = "말 클릭 감지(Area2D)! id=%d (%s)" % [p.id, p.label()]
 	)
 	return root
 
@@ -282,6 +282,15 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var cell: Vector2i = _px_to_cell(get_global_mouse_position())
 		print("[클릭] cell=", cell, " selected=", selected_player.id if selected_player != null else -1, " moves_left=", tm.moves_left)
+		# ── 말 선택: 클릭 칸에 말이 있으면 직접 선택 (Area2D 우회 — v0.3.2 수정) ──
+		if board.in_play(cell):
+			var hit: Player = _occupant_at(cell)
+			if hit != null and (selected_player == null or hit.team == tm.current_team):
+				_on_piece_clicked(hit.id)
+				if click_debug != null:
+					click_debug.text = "말 선택! id=%d (%s) @ %s" % [hit.id, hit.label(), cell]
+				get_viewport().set_input_as_handled()
+				return
 		if board.in_play(cell) and selected_player != null and cell != selected_player.pos:
 			var occupant: Player = _occupant_at(cell)
 			if occupant == null:
