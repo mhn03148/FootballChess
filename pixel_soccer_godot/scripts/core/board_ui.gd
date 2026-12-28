@@ -25,9 +25,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.3.7 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.3.8 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.3.7 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.3.8 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -100,18 +100,19 @@ func _build_board_visual() -> void:
 			_no_mouse(goal_rect)
 			goal_rect.position = ORIGIN + Vector2(x * CELL, gy * CELL)
 			goal_rect.size = Vector2(CELL, CELL)
-			goal_rect.color = Color(0.16, 0.45, 0.20) if (x + gy) % 2 == 0 else Color(0.14, 0.42, 0.18)
+			goal_rect.color = Color(0.95, 0.72, 0.24)
 			board_root.add_child(goal_rect)
+		# 흰 골대 프레임: 경기장 쪽 면은 열려 있음(골문이 안쪽을 향함)
 		var fx := ORIGIN.x + Board.GOAL_WIDTH_MIN * CELL
 		var fy := ORIGIN.y + gy * CELL
 		var fw := (Board.GOAL_WIDTH_MAX - Board.GOAL_WIDTH_MIN + 1) * CELL
 		var t := 4
-		for fr: Array in [
-			[Vector2(fx, fy), Vector2(fw, t)],
-			[Vector2(fx, fy + CELL - t), Vector2(fw, t)],
-			[Vector2(fx, fy), Vector2(t, CELL)],
-			[Vector2(fx + fw - t, fy), Vector2(t, CELL)],
-		]:
+		var bars: Array = []
+		if gy == -1:
+			bars = [[Vector2(fx, fy), Vector2(fw, t)], [Vector2(fx, fy), Vector2(t, CELL)], [Vector2(fx + fw - t, fy), Vector2(t, CELL)]]
+		else:
+			bars = [[Vector2(fx, fy + CELL - t), Vector2(fw, t)], [Vector2(fx, fy), Vector2(t, CELL)], [Vector2(fx + fw - t, fy), Vector2(t, CELL)]]
+		for fr: Array in bars:
 			var bar := ColorRect.new()
 			_no_mouse(bar)
 			bar.position = fr[0]
@@ -470,6 +471,7 @@ func _update_ball_marker() -> void:
 		ball_marker.position = _cell_to_px(tm.ball.pos) + Vector2(CELL * 0.28, CELL * 0.28)
 	else:
 		ball_marker.visible = false
+	ball_marker.queue_redraw()
 
 func _clear_selection() -> void:
 	selected_player = null
