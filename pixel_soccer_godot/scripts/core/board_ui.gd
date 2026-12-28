@@ -2,12 +2,13 @@ extends Node2D
 ## 그리드 UI 씬 — 보드 렌더링 + 클릭 이동 + 판정 연출 (v0.2)
 ## 코어 로직(TurnMachine/Rules)을 화면에 붙이는 레이어. 로직 자체는 건드리지 않는다.
 
-const CELL := 64            # 칸 픽셀 크기 (픽셀 도트 스타일) — v0.3.6: 1360x800 창에 맞춤
-const ORIGIN := Vector2(80, 60)
+const CELL := 60            # 칸 픽셀 크기 (픽셀 도트 스타일) — v0.3.7: 1280x720 창에 여유 있게 맞춤
+const ORIGIN := Vector2(60, 50)
 
 var tm: TurnMachine
 var board: Board
 var piece_nodes := {}       # Player.id -> Node2D (말)
+var ball_marker: Node2D
 var ball_node: Node2D
 var selection_ring: Node2D
 var hint_root: Node2D
@@ -24,9 +25,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.3.6 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.3.7 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.3.6 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.3.7 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -84,34 +85,7 @@ func _build_board_visual() -> void:
 			rect.size = Vector2(CELL, CELL)
 			# 축구장 줄무늬 잔디 (짝수/홀수 줄)
 			rect.color = Color(0.16, 0.45, 0.20) if (x + y) % 2 == 0 else Color(0.14, 0.42, 0.18)
-			# 슛 존(페널티 박스) 표시 — 일반 잔디와 확실히 구분되는 카키색
-			if board.in_shoot_zone(Vector2i(x, y), -1) or board.in_shoot_zone(Vector2i(x, y), Board.HEIGHT):
-				rect.color = Color(0.62, 0.58, 0.28) if (x + y) % 2 == 0 else Color(0.58, 0.54, 0.26)
 			board_root.add_child(rect)
-	# 격자 라인 (모든 칸 경계 표시)
-	var grid := ColorRect.new()
-	_no_mouse(grid)
-	grid.position = ORIGIN
-	grid.size = Vector2(Board.WIDTH * CELL, Board.HEIGHT * CELL)
-	grid.color = Color(1, 1, 1, 0.10)
-	grid.z_index = 1
-	board_root.add_child(grid)
-	for gx in range(Board.WIDTH + 1):
-		var vline := ColorRect.new()
-		_no_mouse(vline)
-		vline.position = ORIGIN + Vector2(gx * CELL - 1, 0)
-		vline.size = Vector2(2, Board.HEIGHT * CELL)
-		vline.color = Color(1, 1, 1, 0.18)
-		vline.z_index = 1
-		board_root.add_child(vline)
-	for gyy in range(Board.HEIGHT + 1):
-		var hline := ColorRect.new()
-		_no_mouse(hline)
-		hline.position = ORIGIN + Vector2(0, gyy * CELL - 1)
-		hline.size = Vector2(Board.WIDTH * CELL, 2)
-		hline.color = Color(1, 1, 1, 0.18)
-		hline.z_index = 1
-		board_root.add_child(hline)
 	# 하프웨이 라인
 	var mid := ColorRect.new()
 	_no_mouse(mid)
@@ -119,15 +93,31 @@ func _build_board_visual() -> void:
 	mid.size = Vector2(Board.WIDTH * CELL, 3)
 	mid.color = Color(1, 1, 1, 0.85)
 	board_root.add_child(mid)
-	# 골대 3칸 (위/아래)
+	# 골대 3칸 (위/아래) — 잔디 패턴으로 채우고 흰색 골대 프레임(선)만 표시
 	for gy: int in [-1, Board.HEIGHT]:
 		for x in range(Board.GOAL_WIDTH_MIN, Board.GOAL_WIDTH_MAX + 1):
 			var goal_rect := ColorRect.new()
 			_no_mouse(goal_rect)
 			goal_rect.position = ORIGIN + Vector2(x * CELL, gy * CELL)
 			goal_rect.size = Vector2(CELL, CELL)
-			goal_rect.color = Color(0.95, 0.72, 0.24)
+			goal_rect.color = Color(0.16, 0.45, 0.20) if (x + gy) % 2 == 0 else Color(0.14, 0.42, 0.18)
 			board_root.add_child(goal_rect)
+		var fx := ORIGIN.x + Board.GOAL_WIDTH_MIN * CELL
+		var fy := ORIGIN.y + gy * CELL
+		var fw := (Board.GOAL_WIDTH_MAX - Board.GOAL_WIDTH_MIN + 1) * CELL
+		var t := 4
+		for fr: Array in [
+			[Vector2(fx, fy), Vector2(fw, t)],
+			[Vector2(fx, fy + CELL - t), Vector2(fw, t)],
+			[Vector2(fx, fy), Vector2(t, CELL)],
+			[Vector2(fx + fw - t, fy), Vector2(t, CELL)],
+		]:
+			var bar := ColorRect.new()
+			_no_mouse(bar)
+			bar.position = fr[0]
+			bar.size = fr[1]
+			bar.color = Color(1, 1, 1, 0.95)
+			board_root.add_child(bar)
 
 
 func _no_mouse(c: Control) -> Control:
@@ -204,6 +194,16 @@ func _build_ball() -> void:
 	body.color = Color.WHITE
 	ball_node.add_child(body)
 	add_child(ball_node)
+	# 공 소유 표시 마커 (소유 선수 칸 모서리에 흰 공)
+	ball_marker = Node2D.new()
+	ball_marker.z_index = 5
+	ball_marker.draw.connect(func() -> void:
+		ball_marker.draw_circle(Vector2.ZERO, 10, Color(0.1, 0.1, 0.1, 0.9))
+		ball_marker.draw_circle(Vector2.ZERO, 8, Color(1, 1, 1, 1))
+		ball_marker.draw_circle(Vector2(-2, -2), 2, Color(0.15, 0.15, 0.15, 0.9))
+	)
+	ball_marker.visible = false
+	add_child(ball_marker)
 	ball_node.position = _cell_to_px(tm.ball.pos)
 
 ## ── 선택 표시(링) ──
@@ -462,6 +462,15 @@ func _execute_pass(pt: Player) -> void:
 	_clear_selection()
 	_update_info()
 
+func _update_ball_marker() -> void:
+	if ball_marker == null:
+		return
+	if tm != null and tm.ball.owner != null:
+		ball_marker.visible = true
+		ball_marker.position = _cell_to_px(tm.ball.pos) + Vector2(CELL * 0.28, CELL * 0.28)
+	else:
+		ball_marker.visible = false
+
 func _clear_selection() -> void:
 	selected_player = null
 	selection_ring.visible = false
@@ -523,6 +532,7 @@ func _on_turn_started(team: int, half: int, turn_in_half: int) -> void:
 
 ## ── UI 텍스트 ──
 func _update_info() -> void:
+	_update_ball_marker()
 	var team_name := "A팀(빨강)" if tm.current_team == Board.Team.A else "B팀(파랑)"
 	info_label.text = "[%s] %d턴  %s\n남은 이동: %d\n패스: %s | 카드: %s\n공: %s" % [
 		half_text(tm.half), tm.turn_in_half, team_name,
