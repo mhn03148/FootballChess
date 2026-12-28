@@ -20,10 +20,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.2.9 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
-	_win.always_on_top = true
+	_win.title = "▶▶ v0.3.1 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.3.0 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.3.1 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -264,7 +263,8 @@ func _process(delta: float) -> void:
 	_hb_accum += delta
 	if _hb_accum >= 1.0:
 		_hb_accum = 0.0
-		print("[루프] 살아있음 ", int(Time.get_ticks_msec() / 1000.0), "초 경과, 클릭수=", click_count)
+		var _mpoll := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		print("[루프] 살아있음 ", int(Time.get_ticks_msec() / 1000.0), "초 경과, 클릭수=", click_count, ", 좌클릭눌림(폴링)=", _mpoll)
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed:
