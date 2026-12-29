@@ -70,9 +70,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.65 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.66 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.65 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.66 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -2149,12 +2149,13 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 	# 호버 확대 — 하단 피벗이라 아래 끝이 그대로라 잘림 없음, 위치 이동 없어 커서 진동도 없음 (v0.8.65)
 	card.mouse_entered.connect(func() -> void:
 		_raise_hand()
+		card.z_index = 5
 		var z := create_tween()
-		z.tween_property(card, "scale", Vector2(1.6, 1.6), 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		card.z_index = 5)
+		z.tween_property(card, "scale", Vector2(1.6, 1.6), 0.06).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)   # 전환 즉각화 (v0.8.66)
+	)
 	card.mouse_exited.connect(func() -> void:
 		_settle_hand_deferred()
-		var tmr := get_tree().create_timer(0.15)
+		var tmr := get_tree().create_timer(0.06)
 		tmr.timeout.connect(func() -> void:
 			if not is_instance_valid(card):
 				return
@@ -2162,7 +2163,7 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 			if card.get_global_rect().has_point(mp):
 				return   # 커서가 이 카드에 있음 — 확대 유지
 			var z2 := create_tween()
-			z2.tween_property(card, "scale", Vector2.ONE, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+			z2.tween_property(card, "scale", Vector2.ONE, 0.06).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 			card.z_index = 0))
 	card.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
