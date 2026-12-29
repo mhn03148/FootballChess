@@ -283,12 +283,15 @@ func _end_half() -> void:
 		half = 2
 		turn_in_half = 1
 		board.swap_sides()   # 후반 진영 교체 (§12) — 공격 방향 전환
-		# v0.8.22: 선수 위치도 세로축 미러 전환해야 진영 교체가 실제로 일어난다.
-		# (이전에는 방향만 뒤집혀 공격 골대가 멀어져 슛이 비활성화되는 문제)
+		# v0.8.25: 후반 배치는 "흩어진 현재 위치"가 아니라 "포메이션 원래 자리(home_pos)"를
+		# 세로축 미러 전환한 위치로 전원 복귀시킨다 — 중간에 흩어져도 후반엔 깔끔한 포메이션으로 시작.
 		for pl: Player in players:
-			if pl.is_on_field():
-				pl.pos.y = Board.HEIGHT - 1 - pl.pos.y
-				pl.home_pos = pl.pos  # 포메이션 기준점도 미러 위치로 갱신
+			if pl.is_on_field() and pl.home_pos != Vector2i(-1, -1):
+				pl.pos = Vector2i(pl.home_pos.x, Board.HEIGHT - 1 - pl.home_pos.y)
+				pl.home_pos = pl.pos  # 이후 골 후 복귀 기준점 = 후반 포메이션 자리
+		for pl: Player in players:
+			if pl.is_on_field() and pl.home_pos == Vector2i(-1, -1):
+				pl.pos.y = Board.HEIGHT - 1 - pl.pos.y  # 기준점 없는 예외 선수는 현재 위치 미러
 		ball.set_free(Vector2i(4, 7))  # 중앙 킥오프
 		state = State.KICKOFF
 		start_turn()  # v0.8.23: 후반 첫 턴 정식 시작 — moved_this_turn·카드·패스 카운트 리셋 필수
