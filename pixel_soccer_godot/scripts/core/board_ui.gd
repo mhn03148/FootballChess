@@ -40,13 +40,14 @@ var info_title_lbl: Label
 var info_stats_lbl: Label
 var info_detail_lbl: Label
 var chips := {}
+var ui_layer: CanvasLayer
 
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.5 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.6 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.5 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.6 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -283,7 +284,14 @@ func _build_ui() -> void:
 	ips.content_margin_top = 8
 	ips.content_margin_bottom = 8
 	info_panel.add_theme_stylebox_override("panel", ips)
-	add_child(info_panel)
+	# CanvasLayer(화면 좌표)에 담아 _apply_fit 스케일 영향 없이 항상 우하단 표시 (v0.8.6)
+	ui_layer = CanvasLayer.new()
+	ui_layer.layer = 10
+	add_child(ui_layer)
+	ui_layer.add_child(info_panel)
+	info_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
+	info_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	info_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	var pv := VBoxContainer.new()
 	pv.add_theme_constant_override("separation", 4)
 	info_panel.add_child(pv)
@@ -633,30 +641,45 @@ func _do_shot() -> void:
 		return
 	var shooter: Player = tm.ball.owner
 	var from_px: Vector2 = _cell_to_px(shooter.pos)
-	var outside: bool = not board.in_shoot_zone(shooter.pos, board.attack_goal_y[shooter.team])
+	var attacking_y: int = board.attack_goal_y[shooter.team]  # do_shot이 턴을 넘기기 전에 확정 (v0.8.6 버그 수정)
+	var outside: bool = not board.in_shoot_zone(shooter.pos, attacking_y)
 	resolving = true
 	var res: Dictionary = tm.do_shot()
 	if outside:
-		# 슛존 밖 슛 — 골대 빗겨나가기 모션 → 상대 GK 골킥 (v0.8.5, 주사위 판정 없음)
+		# 슛존 밖 슛 — 공격 방향 골대 빗겨나가기 → 상대 GK 골킥 (v0.8.6)
 		_show_result("슛", { "message": "슛존 밖 슛 — 공이 골대를 빗겨 나갑니다" })
-		_animate_shot_wide(from_px, func() -> void:
+		_animate_shot_wide(from_px, attacking_y, func() -> void:
 			resolving = false
 			_on_action_resolved(res)
 			_update_ball_marker()
 			_update_info())
 		return
-	# ① 거리 주사위 모션 확정 → ② 슛 결과 연출 (골 배너 / 킥오프 리셋) (v0.8.0)
+	# ① 거리 주사위 모션 확정 → ② 결과 목적지로 공 비행 → ③ 결과 연출 (v0.8.6)
 	_dice_then(Dice.last_eye, Dice.last_is_sum, func() -> void:
 		resolving = false
-		_on_action_resolved(res)  # 공·선수 위치 동기화 (GK 소유 이관 반영 — v0.8.2)
-		if str(res.get("reason", "")) == "goal_line_out":
-			_show_result("골라인 아웃", { "message": "거리 부족 — 공은 상대 GK 소유(골킥)" })
-		else:
-			_show_result("슛", res)
 		if res.get("goal") == true:
-			_show_goal_banner()
-		_reset_positions_after_goal(res)
-		_update_info())
+			# 골 — 공이 공격 골대로 날아간 뒤 배너·포메이션 리셋
+			_fly_ball(from_px, _cell_to_px(Vector2i(4, attacking_y)), func() -> void:
+				_show_result("슛", res)
+				_show_goal_banner()
+				_on_action_resolved(res)
+				_reset_positions_after_goal(res)
+				_update_info())
+		else:
+			var fly_to: Player = res.get("ball_owner")
+			if str(res.get("reason", "")) == "goal_line_out":
+				_show_result("골라인 아웃", { "message": "거리 부족 — 공은 상대 GK 소유(골킥)" })
+			else:
+				_show_result("슛", res)
+			if fly_to != null and fly_to != shooter:
+				# 세이브/차단 — 결과 수령자(상대 GK·수비수) 칸으로 공 비행
+				_fly_ball(from_px, _cell_to_px(fly_to.pos), func() -> void:
+					_on_action_resolved(res)
+					_update_ball_marker()
+					_update_info())
+			else:
+				_on_action_resolved(res)
+				_update_info())
 
 ## ── 체스 스타일 힌트: 파랑=이동 가능 칸, 빨강=태클/드리블 상대, 초록=패스 타깃 ──
 func _ensure_hints() -> void:
@@ -1196,22 +1219,21 @@ func half_text(h: int) -> String:
 func _show_result(action: String, res: Dictionary) -> void:
 	dice_label.text = "[%s]\n%s" % [action, JSON.stringify(res, "  ")]
 
-## 슛존 밖 슛 — 공이 골대를 향해 날아가다 골대 옆으로 빗겨 나가는 모션 (v0.8.5)
-func _animate_shot_wide(from_px: Vector2, on_done: Callable) -> void:
+## 슛존 밖 슛 — 공이 공격 골대를 향해 날아가다 골포스트 옆으로 빗겨 나가는 모션 (v0.8.6)
+func _animate_shot_wide(from_px: Vector2, attacking_y: int, on_done: Callable) -> void:
 	ball_flying = true
 	ball_node.visible = true
 	ball_node.z_index = 26
 	ball_marker.visible = false
-	var top: bool = board.attack_goal_y[tm.current_team] <= 0
-	var gy: float = 0.5 if top else float(Board.HEIGHT) - 0.5
-	var approach: Vector2 = ORIGIN + Vector2(4.5 * CELL, gy * CELL)
-	var veer_dir: float = 1.0 if from_px.x <= approach.x else -1.0
-	var veer: Vector2 = approach + Vector2(veer_dir * CELL * 1.5, (-CELL * 0.9) if top else (CELL * 0.9))
+	var goal_px: Vector2 = _cell_to_px(Vector2i(4, attacking_y))  # 공격 골대 중앙 (y=-1 또는 15)
+	var veer_dir: float = 1.0 if from_px.x <= goal_px.x else -1.0
+	var near_post: Vector2 = goal_px + Vector2(veer_dir * CELL * 0.8, 0)
+	var past_post: Vector2 = goal_px + Vector2(veer_dir * CELL * 2.4, 0)
 	ball_node.position = from_px
 	var tw := create_tween()
-	tw.tween_property(ball_node, "position", approach, 0.35) \
+	tw.tween_property(ball_node, "position", near_post, 0.35) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tw.tween_property(ball_node, "position", veer, 0.3) \
+	tw.tween_property(ball_node, "position", past_post, 0.3) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func() -> void:
 		ball_flying = false
@@ -1245,8 +1267,8 @@ func _make_key_chip(txt: String, cb: Callable) -> Button:
 func _update_player_panel() -> void:
 	if info_panel == null or tm == null:
 		return
-	var vs: Vector2 = get_viewport_rect().size
-	info_panel.position = Vector2(vs.x - 300, vs.y - 276)
+	# 내용 갱신 후 우하단에 다시 고정 (컨텐츠 크기 변화 대응 — v0.8.6)
+	info_panel.call_deferred("set_anchors_and_offsets_preset", Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
 	var sel: Player = selected_player
 	var my_turn: bool = sel != null and sel.team == tm.current_team
 	var has_ball: bool = sel != null and tm.ball.owner == sel
