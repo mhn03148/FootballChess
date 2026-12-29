@@ -44,6 +44,8 @@ func setup_match(all_players: Array, ball_pos: Vector2i) -> void:
 	## 세팅 완료 후 호출: 보드·공·덱 초기화 후 킥오프
 	board = Board.new()
 	players = all_players
+	for pl: Player in all_players:
+		pl.home_pos = pl.pos  # 포메이션 원래 자리 저장 (골 후 복귀)
 	ball = Ball.new(ball_pos)
 	ball.set_free(ball_pos)
 	deck = CardDeck.new()

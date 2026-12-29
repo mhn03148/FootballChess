@@ -17,6 +17,7 @@ var pass_mode := false
 var swapping := false
 var resolving := false
 var ball_flying := false
+var card_overlay: Node2D
 var scoreboard_root: Node2D
 var score_a_lbl: Label
 var score_b_lbl: Label
@@ -38,9 +39,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.7.3 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.0 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.7.3 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.0 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -281,6 +282,17 @@ func _build_ui() -> void:
 	add_child(click_debug)
 	click_debug.text = "클릭 카운터: 0 — 이 숫자가 안 바뀌면 에디터를 클릭 중"
 
+	# ── 카드 오버레이 (옐로/레드) — 판정 시 중앙에 크게 표시 후 사라짐 (v0.8.0) ──
+	card_overlay = Node2D.new()
+	card_overlay.z_index = 32
+	card_overlay.visible = false
+	card_overlay.position = _cell_to_px(Vector2i(4, 7))
+	card_overlay.draw.connect(func() -> void:
+		card_overlay.draw_rect(Rect2(Vector2(-30, -45), Vector2(60, 90)), Color(1, 1, 0.25, 0.97))
+		card_overlay.draw_rect(Rect2(Vector2(-30, -45), Vector2(60, 90)), Color(0.1, 0.1, 0.1), false, 4)
+	)
+	add_child(card_overlay)
+
 	# ── 점수판 (실제 중계화면 레퍼런스): [A 로지] 0 : 0 [로지 B] + 턴 인디케이터 ──
 	scoreboard_root = Node2D.new()
 	scoreboard_root.z_index = 20
@@ -478,6 +490,17 @@ func _input(event: InputEvent) -> void:
 						resolving = false
 						_show_result("태클", r2)
 						_on_action_resolved(r2)
+						var oc: String = str(r2.get("outcome", ""))
+						if oc == "yellow" or oc == "red":
+							var att2: Player = selected_player
+							_show_card_animation(oc == "red", func() -> void:
+								if oc == "red" and att2 != null:
+									att2.sent_off = true
+									var nd: Node2D = piece_nodes.get(att2.id)
+									if nd != null:
+										nd.visible = false
+								_show_result("카드", { "type": "레드 카드 — 퇴장" if oc == "red" else "옐로 카드" })
+								_update_info())
 						_update_info())
 				elif tm.ball.owner == selected_player:
 					var att: Player = selected_player
@@ -532,12 +555,16 @@ func _do_pass_menu() -> void:
 func _do_shot() -> void:
 	if tm.ball.owner == null or tm.ball.owner.team != tm.current_team:
 		return
+	resolving = true
 	var res: Dictionary = tm.do_shot()
-	_show_result("슛", res)
-	if res.get("goal") == true:
-		_show_goal_banner()
-	_reset_positions_after_goal(res)
-	_update_info()
+	# ① 거리 주사위 모션 확정 → ② 슛 결과 연출 (골 배너 / 킥오프 리셋) (v0.8.0)
+	_dice_then(Dice.last_eye, Dice.last_is_sum, func() -> void:
+		resolving = false
+		_show_result("슛", res)
+		if res.get("goal") == true:
+			_show_goal_banner()
+		_reset_positions_after_goal(res)
+		_update_info())
 
 ## ── 체스 스타일 힌트: 파랑=이동 가능 칸, 빨강=태클/드리블 상대, 초록=패스 타깃 ──
 func _ensure_hints() -> void:
@@ -590,6 +617,10 @@ func _set_hint(cell: Vector2i, color: Color, bordered: bool = false) -> void:
 func _show_move_hints() -> void:
 	_clear_hints()
 	if selected_player == null or game_over:
+		return
+	if tm.moves_left <= 0:
+		# 이동 횟수 소진 — 이동 경로 표시 없음 (v0.8.0)
+		_show_result("이동", { "message": "이동 횟수를 모두 사용했습니다" })
 		return
 	for dx in range(-1, 2):
 		for dy in range(-1, 2):
@@ -832,6 +863,27 @@ func _on_dice_rolled(eye: int, is_sum: bool) -> void:
 		dice_overlay.modulate.a = 1.0
 		dice_animating = false)
 
+## 옐로/레드 카드 애니메이션 — 중앙에 크게 표시 후 사라짐 (v0.8.0)
+func _show_card_animation(is_red: bool, on_done: Callable = Callable()) -> void:
+	card_overlay.visible = true
+	card_overlay.modulate.a = 1.0
+	card_overlay.scale = Vector2(0.3, 0.3)
+	var col := Color(0.92, 0.15, 0.15, 0.97) if is_red else Color(1, 1, 0.25, 0.97)
+	var redraw := func() -> void:
+		card_overlay.draw_rect(Rect2(Vector2(-30, -45), Vector2(60, 90)), col)
+		card_overlay.draw_rect(Rect2(Vector2(-30, -45), Vector2(60, 90)), Color(0.1, 0.1, 0.1), false, 4)
+	card_overlay.queue_redraw()
+	var tw := create_tween()
+	tw.tween_property(card_overlay, "scale", Vector2(1.0, 1.0), 0.25) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(1.2)
+	tw.tween_property(card_overlay, "modulate:a", 0.0, 0.35)
+	tw.tween_callback(func() -> void:
+		card_overlay.visible = false
+		card_overlay.modulate.a = 1.0
+		if on_done.is_valid():
+			on_done.call())
+
 ## 주사위 모션 재생 → 완료 후 콜백 실행 (모든 판정의 공통 순서: ①눈 확정 ②동작)
 func _dice_then(eye: int, is_sum: bool, on_done: Callable, wait := 1.8) -> void:
 	_on_dice_rolled(eye, is_sum)
@@ -875,6 +927,9 @@ func _apply_dribble_result(att: Player, dfn: Player, eye: int, success: bool) ->
 			_clear_selection()
 			_animate_dribble_fail(att, dfn)
 			_dribble_fail_turn_switch(dfn)
+			var oc3: String = str(tm.last_action_outcome if "last_action_outcome" in tm else "")
+			if oc3 == "yellow" or oc3 == "red":
+				_show_card_animation(oc3 == "red")
 		_update_info())
 
 ## 드리블 실패 후: 공이 수비수에게 넘어간 것을 표시하고 상대 턴으로 전환 (§6)
@@ -953,8 +1008,15 @@ func _move_piece_visual(p: Player) -> void:
 	_update_ball_marker()
 
 func _reset_positions_after_goal(res: Dictionary) -> void:
-	# 골 후 중앙 킥오프(§10) — 공을 중앙에 두고 킥오프 선택 다시 시작
+	# 골 후 중앙 킥오프(§10) — 전원 포메이션 자리 복귀 + 공 중앙 + 킥오프 선택 재시작
 	if res.get("goal") == true:
+		for p: Player in tm.players:
+			if p.is_on_field() and p.home_pos != Vector2i(-1, -1):
+				p.pos = p.home_pos
+				var nd: Node2D = piece_nodes.get(p.id)
+				if nd != null:
+					nd.position = _cell_to_px(p.pos)
+					nd.visible = true
 		tm.ball.set_free(Vector2i(4, 7))
 		ball_node.position = _cell_to_px(tm.ball.pos)
 		_clear_selection()

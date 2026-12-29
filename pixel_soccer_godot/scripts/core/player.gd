@@ -11,6 +11,7 @@ var role: int                  # Player.Role
 var atk: int                   # 공격력 1~10
 var def_: int                  # 수비력 1~10 ("def"는 GDScript 예약어라 def_ 사용)
 var pos: Vector2i              # 그리드 좌표
+var home_pos: Vector2i = Vector2i(-1, -1)  # 포메이션 원래 자리 (골 후 복귀용 — v0.8.0)
 var yellow_cards: int = 0      # 옐로 2장 = 레드 (§9)
 var sent_off: bool = false     # 퇴장 시 보드에서 제거, 교체 없음
 
