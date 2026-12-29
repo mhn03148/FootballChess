@@ -52,13 +52,15 @@ var _card_name_lbl: Label
 var _card_atk_lbl: Label
 var _card_def_lbl: Label
 var _card_stats_lbl: Label
+var _card_bg_root: Control
+var _card_frame_panel: Panel
 
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.26 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.27 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.26 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.27 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1612,7 +1614,7 @@ func _show_goal_banner() -> void:
 	)
 
 
-## ── 선수 정보 카드 — 트레이딩 카드(포켓몬/유희왕) 스타일 팝업 (v0.8.26) ──
+## ── 선수 정보 카드 — 트레이딩 카드 스타일 팝업, 노드 프레임 + PNG 오버레이 (v0.8.27) ──
 func _build_player_card() -> void:
 	player_card = Control.new()
 	_no_mouse(player_card)
@@ -1620,16 +1622,42 @@ func _build_player_card() -> void:
 	player_card.size = Vector2(240, 336)
 	player_card.visible = false
 	ui_layer.add_child(player_card)
+	_card_bg_root = Control.new()
+	_no_mouse(_card_bg_root)
+	_card_bg_root.size = Vector2(240, 336)
+	player_card.add_child(_card_bg_root)
+	# 노드 조합 프레임 — PNG 로드 실패 시에도 카드 형태 유지
+	_card_panel(Vector2(0, 0), Vector2(240, 336), 16, Color(0.11, 0.1, 0.13))
+	_card_frame_panel = _card_panel(Vector2(4, 4), Vector2(232, 328), 13, Color(0.78, 0.16, 0.14))
+	_card_panel(Vector2(8, 8), Vector2(224, 320), 10, Color(1, 0.84, 0.35))
+	_card_panel(Vector2(12, 12), Vector2(216, 312), 8, Color(0.97, 0.95, 0.9))
+	_card_panel(Vector2(20, 20), Vector2(200, 33), 9, Color(0.12, 0.11, 0.14))
+	_card_panel(Vector2(34, 64), Vector2(171, 142), 8, Color(0.99, 0.98, 0.96))
+	_card_panel(Vector2(36, 220), Vector2(68, 46), 8, Color(0.12, 0.11, 0.14))
+	_card_panel(Vector2(136, 220), Vector2(68, 46), 8, Color(0.12, 0.11, 0.14))
+	_card_panel(Vector2(20, 278), Vector2(200, 43), 8, Color(0.12, 0.11, 0.14))
 	_card_tex = TextureRect.new()
 	_no_mouse(_card_tex)
 	_card_tex.position = Vector2.ZERO
 	_card_tex.size = Vector2(240, 336)
 	_card_tex.stretch_mode = TextureRect.STRETCH_SCALE
-	player_card.add_child(_card_tex)
+	player_card.add_child(_card_tex)   # PNG가 임포트되어 있으면 노드 프레임 위를 그대로 덮음
 	_card_name_lbl = _card_label(Rect2(20, 19, 200, 33), 19, Color(1, 0.96, 0.82))
-	_card_atk_lbl = _card_label(Rect2(36, 240, 68, 24), 18, Color(1, 0.85, 0.35))
-	_card_def_lbl = _card_label(Rect2(136, 240, 68, 24), 18, Color(0.55, 0.8, 1))
+	_card_atk_lbl = _card_label(Rect2(36, 220, 68, 46), 18, Color(1, 0.85, 0.35))
+	_card_def_lbl = _card_label(Rect2(136, 220, 68, 46), 18, Color(0.55, 0.8, 1))
 	_card_stats_lbl = _card_label(Rect2(20, 276, 200, 46), 13, Color(0.94, 0.94, 0.97))
+
+func _card_panel(pos: Vector2, sz: Vector2, radius: int, col: Color) -> Panel:
+	var pn := Panel.new()
+	_no_mouse(pn)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = col
+	sb.set_corner_radius_all(radius)
+	pn.add_theme_stylebox_override("panel", sb)
+	pn.position = pos
+	pn.size = sz
+	_card_bg_root.add_child(pn)
+	return pn
 
 func _card_label(r: Rect2, fs: int, col: Color) -> Label:
 	var l := Label.new()
@@ -1651,7 +1679,16 @@ func _show_player_card(p: Player) -> void:
 		key = "card_gk_a" if p.team == Board.Team.A else "card_gk_b"
 	elif p.team == Board.Team.B:
 		key = "card_b"
-	_card_tex.texture = load("res://assets/%s.png" % key)
+	var tex: Texture2D = load("res://assets/%s.png" % key)
+	_card_tex.texture = tex
+	_card_tex.visible = tex != null
+	var colors := {
+		"card_a": Color(0.78, 0.16, 0.14), "card_b": Color(0.18, 0.35, 0.78),
+		"card_gk_a": Color(0.11, 0.55, 0.25), "card_gk_b": Color(0.82, 0.59, 0.11),
+	}
+	if _card_frame_panel != null:
+		var sb: StyleBoxFlat = _card_frame_panel.get_theme_stylebox("panel")
+		sb.bg_color = colors[key]
 	_card_name_lbl.text = p.label()
 	_card_atk_lbl.text = str(p.atk)
 	_card_def_lbl.text = str(p.def_)
