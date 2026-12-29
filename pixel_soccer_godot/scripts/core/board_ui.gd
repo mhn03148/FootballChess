@@ -50,9 +50,9 @@ var _path_dot_cells: Array[Vector2i] = []
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.17 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.18 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.17 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.18 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -60,6 +60,7 @@ func _ready() -> void:
 	tm.setup_match(_make_teams(), Vector2i(4, 7))
 	board = tm.board
 	_build_board_visual()
+	_build_penalty_box()
 	_ensure_hints()
 	_build_pieces()
 	_build_ball()
@@ -73,6 +74,18 @@ func _ready() -> void:
 	_update_info()
 	get_window().size_changed.connect(_apply_fit)
 	_apply_fit()
+
+## 페널티 박스 — 골대 앞 3x3 구역을 실제 경기장처럼 흰색 라인으로 (v0.8.18)
+func _build_penalty_box() -> void:
+	var box := Node2D.new()
+	box.z_index = 1
+	box.draw.connect(func() -> void:
+		var w: int = (Board.GOAL_WIDTH_MAX - Board.GOAL_WIDTH_MIN + 1) * CELL
+		var top: Rect2 = Rect2(ORIGIN + Vector2(Board.GOAL_WIDTH_MIN * CELL, 0), Vector2(w, Board.BOX_DEPTH * CELL))
+		var bot: Rect2 = Rect2(ORIGIN + Vector2(Board.GOAL_WIDTH_MIN * CELL, (Board.HEIGHT - Board.BOX_DEPTH) * CELL), Vector2(w, Board.BOX_DEPTH * CELL))
+		box.draw_rect(top, Color(1, 1, 1, 0.85), false, 3)
+		box.draw_rect(bot, Color(1, 1, 1, 0.85), false, 3))
+	add_child(box)
 
 ## ── 팀 생성 (세팅 §4 데모: d10 굴림, 재굴림은 추후 UI) ──
 func _make_teams() -> Array:

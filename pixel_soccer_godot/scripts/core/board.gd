@@ -132,40 +132,40 @@ func pass_path(from: Vector2i, to: Vector2i) -> Dictionary:
 	return { "valid": true, "cells": cells }
 
 func shot_paths(from: Vector2i, attacking_y: int) -> Array:
-	## 슛 경로 후보 전부: 직선으로 가다가 대각선으로 1회 전환 가능 (§8)
+	## 슛 경로 후보 (v0.8.18 / 규칙 v1.8): 수평(좌우) 이동 불가 —
+	## 골을 향한 직진 또는 대각선 이동만으로 골대 칸에 도달하는 경로 전부.
+	## 사거리 이내라면 짧은 경로도 유효 (거리를 전부 소모할 필요 없음).
 	## 반환: [{ "cells": 중간칸들, "goal": 골대칸, "distance": 칸수 }, ...]
+	var toward: int = signi(attacking_y - from.y)
+	if toward == 0:
+		return []
 	var results: Array = []
 	for goal in goal_cells(attacking_y):
-		# (1) 완전 직선 경로
-		var dir: Vector2i = straight_direction(from, goal)
-		if dir != Vector2i(999, 999):
-			var path: Array[Vector2i] = line_path(from, goal)
-			results.append({ "cells": path, "goal": goal, "distance": path.size() + 1 })
-		# (2) 직선 → 대각선 1회 전환: 모든 전환 지점 시도
-		for t: Vector2i in DIRS_8:
-			var corner: Vector2i = from
-			var steps := 1
-			while true:
-				corner = from + t * steps
-				if not in_play(corner):
+		# BFS — 스텝: 직진(0, toward) 또는 대각선. 수평(±1, 0)은 금지.
+		var prev: Dictionary = { from: from }
+		var queue: Array[Vector2i] = [from]
+		var found := false
+		while not queue.is_empty() and not found:
+			var cur: Vector2i = queue.pop_front()
+			for d: Vector2i in [Vector2i(0, toward), Vector2i(1, toward), Vector2i(-1, toward), Vector2i(1, -toward), Vector2i(-1, -toward)]:
+				var nxt: Vector2i = cur + d
+				if prev.has(nxt):
+					continue
+				if not (in_play(nxt) or is_goal_cell(nxt)):
+					continue
+				prev[nxt] = cur
+				if nxt == goal:
+					found = true
 					break
-				var d2: Vector2i = straight_direction(corner, goal)
-				if d2 != Vector2i(999, 999):
-					var is_diagonal_seg: bool = d2.x != 0 and d2.y != 0
-					# 직선 구간 → 대각선 구간으로의 전환만 허용 (전환 1회)
-					var seg1_dir: Vector2i = straight_direction(from, corner)
-					var seg1_diag: bool = seg1_dir.x != 0 and seg1_dir.y != 0
-					if is_diagonal_seg and not seg1_diag:
-						var cells: Array[Vector2i] = []
-						var c: Vector2i = from
-						var s := 1
-						while s <= steps:
-							c = from + t * s
-							cells.append(c)
-							s += 1
-						var tail: Array[Vector2i] = line_path(corner, goal)
-						for tc in tail:
-							cells.append(tc)
-						results.append({ "cells": cells, "goal": goal, "distance": cells.size() + 1 })
-				steps += 1
+				queue.append(nxt)
+		if not prev.has(goal):
+			continue
+		var cells: Array[Vector2i] = []
+		var cur2: Vector2i = goal
+		while cur2 != from:
+			var p: Vector2i = prev[cur2]
+			if p != from:
+				cells.push_front(p)
+			cur2 = p
+		results.append({ "cells": cells, "goal": goal, "distance": cells.size() + 1 })
 	return results
