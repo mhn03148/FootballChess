@@ -70,9 +70,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.56 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.57 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.56 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.57 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -107,6 +107,8 @@ func _auto_screenshot() -> void:
 	selection_ring.position = _cell_to_px(selected_player.pos)
 	selection_ring.visible = true
 	_update_info()
+	await get_tree().process_frame  # _update_player_panel 내부 await 완료 대기 — 경주로 지워짐 방지 (v0.8.57)
+	await get_tree().process_frame
 	_toggle_card_hand(true)  # 손패 단독 검증 — 선수 카드와 겹침 왜곡 방지
 	_on_chip_pressed("S")  # 판정 표시 검증 — S 칩 클릭 상태까지 렌더 (v0.8.56)
 	await get_tree().create_timer(0.6).timeout
@@ -1891,6 +1893,16 @@ func _build_player_card() -> void:
 		for k in chips:
 			chips[k].custom_minimum_size = Vector2(62, 20)
 			chips[k].add_theme_font_size_override("font_size", 11)
+			# 버튼 기본 스타일박스 여백이 실제 높이를 늘려 아래 설명·주사위를 밀어냄 — 여백 축소 (v0.8.57)
+			for st: String in ["normal", "hover", "pressed", "disabled"]:
+				var sbx: StyleBoxFlat = chips[k].get_theme_stylebox(st)
+				if sbx != null:
+					var sbc: StyleBoxFlat = sbx.duplicate()
+					sbc.content_margin_top = 1.0
+					sbc.content_margin_bottom = 1.0
+					sbc.content_margin_left = 3.0
+					sbc.content_margin_right = 3.0
+					chips[k].add_theme_stylebox_override(st, sbc)
 		var gridx := chips["S"].get_parent() as GridContainer
 		gridx.add_theme_constant_override("h_separation", 3)
 		gridx.add_theme_constant_override("v_separation", 3)
