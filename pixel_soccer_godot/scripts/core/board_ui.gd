@@ -41,13 +41,14 @@ var info_stats_lbl: Label
 var info_detail_lbl: Label
 var chips := {}
 var ui_layer: CanvasLayer
+var _panel_sel_id: int = -2
 
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.7 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.8 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.7 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.8 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -496,6 +497,9 @@ func _input(event: InputEvent) -> void:
 		return
 	# ── 마우스 클릭: 빈 칸 이동 / 태클 / 드리블 (§6, §9) ──
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		# 정보 패널(우하단 버튼들) 위 클릭은 보드 조작으로 처리하지 않음 (v0.8.8)
+		if info_panel != null and info_panel.get_global_rect().has_point(get_viewport().get_mouse_position()):
+			return
 		var cell: Vector2i = _px_to_cell(get_global_mouse_position())
 		print("[클릭] cell=", cell, " selected=", selected_player.id if selected_player != null else -1, " moves_left=", tm.moves_left)
 		# ── 킥오프 모드: 중앙 3x3 선수 선택 전까지 다른 조작 불가 ──
@@ -1281,11 +1285,16 @@ func _update_player_panel() -> void:
 	chips["S"].disabled = not (my_turn and has_ball and not tm.shot_occurred_this_turn)
 	chips["P"].disabled = not (my_turn and has_ball and not tm.pass_used)
 	chips["C"].disabled = not (my_turn and not tm.card_used)
+	var prev_id: int = _panel_sel_id
+	_panel_sel_id = sel.id if sel != null else -1
 	if sel == null:
-		info_title_lbl.text = "선수 정보"
-		info_stats_lbl.text = "내 말을 클릭하면 능력치와\n행동 판정이 표시됩니다"
-		info_detail_lbl.text = ""
+		if prev_id != -1:  # 선택 해제 — 칩으로 본 설명은 유지, 기본 안내만 갱신
+			info_title_lbl.text = "선수 정보"
+			info_stats_lbl.text = "내 말을 클릭하면 능력치와\n행동 판정이 표시됩니다"
+			info_detail_lbl.text = ""
 		return
+	if sel.id != prev_id:
+		info_detail_lbl.text = ""  # 다른 선수 선택 시에만 설명 초기화
 	var tname: String = "A팀(빨강)" if sel.team == Board.Team.A else "B팀(파랑)"
 	info_title_lbl.text = "%s — %s%s" % [sel.label(), tname, " (공 소유)" if has_ball else ""]
 	info_stats_lbl.text = "공격력(ATK): %d    수비력(DEF): %d" % [sel.atk, sel.def_]
