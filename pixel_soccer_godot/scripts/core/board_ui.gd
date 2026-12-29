@@ -60,14 +60,16 @@ var _card_bg_root: Control
 var _card_frame_panel: Panel
 var card_hand_root: Control
 var card_hand_box: HBoxContainer
+var _hand_zone: Control
+var _hand_raised := false
 var hand_open := false
 
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.45 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.46 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.45 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.46 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -335,11 +337,19 @@ func _make_piece(p: Player) -> Node2D:
 func _build_ball() -> void:
 	ball_node = Node2D.new()
 	ball_node.z_index = 13
-	for i in range(3):
-		var bt: Texture2D = _load_tex("assets/ball_%d.png" % i)
-		if bt != null:
-			_ball_texs.append(bt)
-	var fxball_tex: Texture2D = _load_tex("assets/soccer_sprites/ball.png")  # 모션 프로젝트 공 — 파일 있으면 자동 사용 (v0.8.45)
+	# 공 — 모션 프로젝트 시트(64x16, 16px 4프레임) 우선, 없으면 기존 ball_0~2 (v0.8.46)
+	var fxball: Texture2D = _load_tex("assets/soccer_sprites/ball.png")
+	if fxball != null:
+		for i in range(4):
+			var bfr := AtlasTexture.new()
+			bfr.atlas = fxball
+			bfr.region = Rect2(i * 16, 0, 16, 16)
+			_ball_texs.append(bfr)
+	else:
+		for i in range(3):
+			var bt: Texture2D = _load_tex("assets/ball_%d.png" % i)
+			if bt != null:
+				_ball_texs.append(bt)
 	if _ball_texs.is_empty():
 		ball_node.draw.connect(func() -> void:
 			ball_node.draw_circle(Vector2.ZERO, 9, Color(0.1, 0.1, 0.1, 0.95))
@@ -347,8 +357,10 @@ func _build_ball() -> void:
 			ball_node.draw_circle(Vector2(-2, -2), 1.8, Color(0.15, 0.15, 0.15, 0.9)))
 	else:
 		_ball_spr = Sprite2D.new()
-		_ball_spr.texture = fxball_tex if fxball_tex != null else _ball_texs[0]
+		_ball_spr.texture = _ball_texs[0]
 		_ball_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		if fxball != null:
+			_ball_spr.scale = Vector2(1.5, 1.5)
 		ball_node.add_child(_ball_spr)
 	add_child(ball_node)
 	# 공 소유 표시 마커 (소유 선수 칸 모서리에 흰 공)
@@ -356,8 +368,8 @@ func _build_ball() -> void:
 	ball_marker.z_index = 12
 	if not _ball_texs.is_empty():
 		_marker_spr = Sprite2D.new()
-		_marker_spr.texture = fxball_tex if fxball_tex != null else _ball_texs[0]
-		_marker_spr.scale = Vector2(0.85, 0.85)
+		_marker_spr.texture = _ball_texs[0]
+		_marker_spr.scale = Vector2(1.3, 1.3) if fxball != null else Vector2(0.85, 0.85)
 		_marker_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		ball_marker.add_child(_marker_spr)
 	ball_marker.visible = false
@@ -1385,6 +1397,9 @@ func _move_piece_visual(p: Player) -> void:
 					flip = delta.x < 0.0
 				an.flip_h = flip
 				an.set_meta("dir", dir)
+				_spawn_dust(node.position)
+				var _dt := get_tree().create_timer(0.12)
+				_dt.timeout.connect(func() -> void: _spawn_dust(node.position))
 				an.play("run_" + dir)
 				tw.tween_callback(func() -> void:
 					an.flip_h = false
@@ -1877,12 +1892,11 @@ func _show_player_card(p: Player) -> void:
 	_card_name_lbl.text = p.label()
 	_card_atk_lbl.text = str(p.atk)
 	_card_def_lbl.text = str(p.def_)
-	var role_txt: String = "GK" if p.is_goalkeeper() else ["DF", "MF", "FW"][p.role - 1]
-	var tname: String = "A팀(빨강)" if p.team == Board.Team.A else "B팀(파랑)"
-	var lines: String = role_txt + " · " + tname
+	# 우측 정보 창 내용을 카드 하단 설명 영역으로 이동, 기존 설명은 제거 (v0.8.46)
+	var st := "이동 %d · 패스 %s · 카드 %s" % [tm.moves_left, "사용" if tm.pass_used else "가능", "사용" if tm.card_used else "보유"]
 	if tm.ball.owner == p:
-		lines += "\n공 소유!"
-	_card_stats_lbl.text = lines
+		st += "\n공 소유!"
+	_card_stats_lbl.text = st
 	# 3배 확대(화면 높이 한도) + 경기장 세로 중앙, 경기장 좌측 가장자리 부착 (v0.8.29)
 	_place_player_card()
 	player_card.visible = true
@@ -1927,7 +1941,13 @@ func _build_card_hand() -> void:
 	ui_layer.add_child(card_hand_root)
 	card_hand_box = HBoxContainer.new()
 	card_hand_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card_hand_box.add_theme_constant_override("separation", 14)
+	card_hand_box.add_theme_constant_override("separation", -46)  # 카드 살짝 겹침 (v0.8.46)
+	_hand_zone = ColorRect.new()
+	_hand_zone.color = Color(1, 1, 1, 0)   # 보이지 않는 손패 펼침 감지 영역 (v0.8.46)
+	_hand_zone.mouse_filter = Control.MOUSE_FILTER_STOP
+	_hand_zone.mouse_entered.connect(_raise_hand)
+	_hand_zone.mouse_exited.connect(_settle_hand_deferred)
+	card_hand_root.add_child(_hand_zone)
 	card_hand_root.add_child(card_hand_box)
 	get_viewport().size_changed.connect(_on_viewport_resized)   # 창 크기 변경 시 카드 위치 추적 (v0.8.42)
 
@@ -1938,6 +1958,7 @@ func _toggle_card_hand(force: Variant = null) -> void:
 		hand_open = not hand_open
 	if not hand_open:
 		card_hand_root.visible = false
+		_hand_raised = false
 		return
 	var hand: Array = tm.deck.hands[tm.current_team]
 	if hand.is_empty():
@@ -1950,6 +1971,7 @@ func _toggle_card_hand(force: Variant = null) -> void:
 	for i in n:
 		card_hand_box.add_child(_make_hand_card(hand[i], i, n))
 	card_hand_root.visible = true
+	_hand_raised = false
 	_layout_card_hand(true, n)
 
 func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
@@ -2010,9 +2032,11 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 	card.add_child(ds)
 
 	card.mouse_entered.connect(func() -> void:
+		_raise_hand()
 		var z := create_tween()
 		z.tween_property(card, "scale", Vector2(1.28, 1.28), 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT))
 	card.mouse_exited.connect(func() -> void:
+		_settle_hand_deferred()
 		var z := create_tween()
 		z.tween_property(card, "scale", Vector2.ONE, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN))
 	card.gui_input.connect(func(ev: InputEvent) -> void:
@@ -2103,10 +2127,11 @@ func _layout_card_hand(animate_rise: bool = false, count: int = -1) -> void:
 	if animate_rise:
 		card_hand_box.position = Vector2(bx, vs.y + 20.0)   # 화면 아래에서 시작
 		var rise := create_tween()
-		rise.tween_property(card_hand_box, "position:y", vs.y - 338.0, 0.35) \
+		rise.tween_property(card_hand_box, "position:y", vs.y - 74.0, 0.35) \
 			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	else:
-		card_hand_box.position = Vector2(bx, vs.y - 338.0)
+		card_hand_box.position = Vector2(bx, vs.y - 74.0)   # 기본: 이름 배너만 노출 (v0.8.46)
+	_update_hand_zone()
 
 func _on_viewport_resized() -> void:
 	_place_player_card()
@@ -2141,19 +2166,74 @@ func _build_player_frames(sheet: Texture2D) -> SpriteFrames:
 	return sf
 
 
-## 타격 이펙트 — 발차기 순간 공 위치에 fx_hit 플래시, 파일 없으면 생략 (v0.8.45)
-func _spawn_hit_fx(at: Vector2) -> void:
-	var ft: Texture2D = _load_tex("assets/soccer_sprites/fx_hit.png")
-	if ft == null:
-		return
-	var fx := Sprite2D.new()
-	fx.texture = ft
+## 이펙트 시트(수평 프레임 나열) → 1회 재생 SpriteFrames (v0.8.46)
+func _build_fx_frames(tex: Texture2D, fw: int, fh: int) -> SpriteFrames:
+	var sf := SpriteFrames.new()
+	sf.remove_animation("default")
+	sf.add_animation("fx")
+	sf.set_animation_speed("fx", 14.0)
+	sf.set_animation_loop("fx", false)
+	for i in range(int(tex.get_width() / fw)):
+		var at := AtlasTexture.new()
+		at.atlas = tex
+		at.region = Rect2(i * fw, 0, fw, fh)
+		sf.add_frame("fx", at)
+	return sf
+
+func _spawn_fx(tex: Texture2D, fw: int, fh: int, at: Vector2, scl: float) -> void:
+	var fx := AnimatedSprite2D.new()
+	fx.sprite_frames = _build_fx_frames(tex, fw, fh)
 	fx.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	fx.position = at
 	fx.z_index = 20
-	fx.scale = Vector2(0.8, 0.8)
+	fx.scale = Vector2(scl, scl)
+	fx.animation_finished.connect(fx.queue_free)
 	add_child(fx)
+	fx.play("fx")
+
+## 타격 이펙트 — 발차기 순간 공 위치에 fx_hit 4프레임 플래시 (v0.8.46)
+func _spawn_hit_fx(at: Vector2) -> void:
+	var ft: Texture2D = _load_tex("assets/soccer_sprites/fx_hit.png")
+	if ft != null:
+		_spawn_fx(ft, 32, 32, at, 1.2)
+
+## 뛰기 먼지 — 이동 시작·중간에 발밑에 fx_dust 포핏 (v0.8.46)
+func _spawn_dust(at: Vector2) -> void:
+	var ft: Texture2D = _load_tex("assets/soccer_sprites/fx_dust.png")
+	if ft != null:
+		_spawn_fx(ft, 32, 32, at + Vector2(0, 14), 0.9)
+
+
+## 손패 펼침/집어넣기 — 하단 감지 영역·카드에 마우스 올리면 경기장 세로 중앙까지 상승 (v0.8.46)
+func _update_hand_zone() -> void:
+	if _hand_zone == null or card_hand_root == null or not card_hand_root.visible:
+		return
+	var vs := get_viewport_rect().size
+	_hand_zone.position = Vector2(0, vs.y - 110.0)
+	_hand_zone.size = Vector2(maxf(200.0, vs.x - 560.0), 110.0)
+
+func _raise_hand() -> void:
+	if card_hand_root == null or not card_hand_root.visible or _hand_raised:
+		return
+	_hand_raised = true
+	var pitch_mid: float = to_global(Vector2(ORIGIN.x, ORIGIN.y + Board.HEIGHT * CELL / 2.0)).y
+	var vs := get_viewport_rect().size
 	var tw := create_tween()
-	tw.tween_property(fx, "scale", Vector2(1.5, 1.5), 0.22).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(fx, "modulate:a", 0.0, 0.22)
-	tw.tween_callback(fx.queue_free)
+	tw.tween_property(card_hand_box, "position:y", clampf(pitch_mid - 161.0, 8.0, vs.y - 330.0), 0.28) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _settle_hand_deferred() -> void:
+	var tmr := get_tree().create_timer(0.18)
+	tmr.timeout.connect(func() -> void:
+		if not _hand_raised or card_hand_root == null or not card_hand_root.visible:
+			return
+		var mpos := get_viewport().get_mouse_position()
+		if _hand_zone != null and _hand_zone.get_global_rect().has_point(mpos):
+			return
+		for c in card_hand_box.get_children():
+			if c is Control and (c as Control).get_global_rect().has_point(mpos):
+				return
+		_hand_raised = false
+		var vs := get_viewport_rect().size
+		var tw := create_tween()
+		tw.tween_property(card_hand_box, "position:y", vs.y - 74.0, 0.24).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN))
