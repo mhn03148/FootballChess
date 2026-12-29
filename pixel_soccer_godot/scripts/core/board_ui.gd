@@ -50,9 +50,9 @@ var _path_dot_cells: Array[Vector2i] = []
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.15 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.16 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.15 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.16 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1284,13 +1284,17 @@ func _update_player_panel() -> void:
 	info_panel.reset_size()
 	await get_tree().process_frame
 	var vs: Vector2 = get_viewport_rect().size
-	var pw: float = info_panel.size.x
-	# 경기장 침범 방지 — 항상 화면 우측 끝에 정렬 (v0.8.15)
-	info_panel.position = Vector2(vs.x - pw - 16.0, vs.y - info_panel.size.y - 120.0)
+	# 좌측값 고정 — 너비가 늘어나면 우측으로 확장 (v0.8.16)
+	var left_x: float = clampf(info_label.get_global_rect().position.x, 16.0, maxf(16.0, vs.x - 560.0))
+	info_panel.position = Vector2(left_x, vs.y - info_panel.size.y - 120.0)
 	var sel: Player = selected_player
 	var my_turn: bool = sel != null and sel.team == tm.current_team
 	var has_ball: bool = sel != null and tm.ball.owner == sel
-	chips["S"].disabled = not (my_turn and has_ball and not tm.shot_occurred_this_turn)
+	var can_shoot: bool = my_turn and has_ball and not tm.shot_occurred_this_turn
+	if can_shoot:
+		# 유효 사거리 안에 골대 경로가 없으면 슛 버튼 비활성화 (v0.8.16)
+		can_shoot = not Rules.shot_preview_cells(board, sel, tm.players, tm._extra_shot_dice).is_empty()
+	chips["S"].disabled = not can_shoot
 	chips["P"].disabled = not (my_turn and has_ball and not tm.pass_used)
 	chips["C"].disabled = not (my_turn and not tm.card_used)
 	var prev_id: int = _panel_sel_id
