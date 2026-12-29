@@ -69,9 +69,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.47 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.48 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.47 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.48 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -725,6 +725,7 @@ func _input(event: InputEvent) -> void:
 					return
 				if tm.ball.owner == occupant:
 					resolving = true
+					ball_marker.visible = false  # 주사위·태클 모션 동안 공 표시 고정 (v0.8.48)
 					var res2: Dictionary = tm.move_into_opponent(selected_player, occupant)
 					var _rc: Dictionary = res2.get("result", res2)
 					if str(_rc.get("outcome", "")) == "red":
@@ -735,8 +736,16 @@ func _input(event: InputEvent) -> void:
 					_dice_then(Dice.last_eye, Dice.last_is_sum, func() -> void:
 						resolving = false
 						_show_result("태클", r2)
-						_on_action_resolved(r2)
-						_end_turn_if_ball_stolen()  # 태클 성공 = 공 뺏김 → 즉시 상대 턴 (v0.8.3)
+						swapping = true  # 모션 중 즉시 동기화 방지 (v0.8.48)
+						_animate_swap(selected_player, occupant)  # 태클 모션 — 수비수 먼저 비켜서고 공격자 슬라이드 인 (v0.8.48)
+						get_tree().create_timer(0.55).timeout.connect(func() -> void:
+							# 태클 모션 종료 후 공이 태클 선수에게 날아감 (성공 시에만)
+							_update_ball_marker()
+							if tm.ball.owner == selected_player:
+								_fly_ball(_cell_to_px(occupant.pos), _cell_to_px(selected_player.pos), func() -> void:
+									_end_turn_if_ball_stolen())
+							else:
+								_end_turn_if_ball_stolen())
 						var oc: String = str(r2.get("outcome", ""))
 						if oc == "yellow" or oc == "red":
 							var att2: Player = selected_player
@@ -2251,10 +2260,9 @@ func _raise_hand() -> void:
 	if card_hand_root == null or not card_hand_root.visible or _hand_raised:
 		return
 	_hand_raised = true
-	var pitch_mid: float = to_global(Vector2(ORIGIN.x, ORIGIN.y + Board.HEIGHT * CELL / 2.0)).y
 	var vs := get_viewport_rect().size
 	var tw := create_tween()
-	tw.tween_property(card_hand_box, "position:y", clampf(pitch_mid - 161.0, 8.0, vs.y - 330.0), 0.28) \
+	tw.tween_property(card_hand_box, "position:y", maxf(8.0, vs.y - 338.0), 0.28) \
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 func _settle_hand_deferred() -> void:
