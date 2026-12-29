@@ -35,13 +35,18 @@ var dice_label: Label
 var click_debug: Label
 var click_count := 0
 var game_over := false
+var info_panel: PanelContainer
+var info_title_lbl: Label
+var info_stats_lbl: Label
+var info_detail_lbl: Label
+var chips := {}
 
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.4 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.5 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.4 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.5 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -265,6 +270,49 @@ func _build_ui() -> void:
 	info_label.size = Vector2(232, 200)
 	info_label.add_theme_font_size_override("font_size", 14)
 	add_child(info_label)
+
+	# ── 선수 정보 패널 (우하단) — 능력치 + 행동 칩 + 판정 눈 (v0.8.5) ──
+	info_panel = PanelContainer.new()
+	var ips := StyleBoxFlat.new()
+	ips.bg_color = Color(0.07, 0.08, 0.11, 0.94)
+	ips.border_color = Color(0.85, 0.86, 0.92, 1.0)
+	ips.set_border_width_all(2)
+	ips.set_corner_radius_all(6)
+	ips.content_margin_left = 10
+	ips.content_margin_right = 10
+	ips.content_margin_top = 8
+	ips.content_margin_bottom = 8
+	info_panel.add_theme_stylebox_override("panel", ips)
+	add_child(info_panel)
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 4)
+	info_panel.add_child(pv)
+	info_title_lbl = Label.new()
+	info_title_lbl.add_theme_font_size_override("font_size", 14)
+	info_title_lbl.add_theme_color_override("font_color", Color(1, 0.9, 0.3))
+	pv.add_child(info_title_lbl)
+	info_stats_lbl = Label.new()
+	info_stats_lbl.add_theme_font_size_override("font_size", 13)
+	pv.add_child(info_stats_lbl)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 5)
+	grid.add_theme_constant_override("v_separation", 5)
+	pv.add_child(grid)
+	chips["S"] = _make_key_chip("S 슛", _on_chip_pressed.bind("S"))
+	chips["P"] = _make_key_chip("P 패스", _on_chip_pressed.bind("P"))
+	chips["C"] = _make_key_chip("C 카드", _on_chip_pressed.bind("C"))
+	chips["E"] = _make_key_chip("E 턴종료", _on_chip_pressed.bind("E"))
+	chips["T"] = _make_key_chip("태클", _on_chip_pressed.bind("T"))
+	chips["D"] = _make_key_chip("드리블", _on_chip_pressed.bind("D"))
+	for k in ["S", "P", "C", "E", "T", "D"]:
+		grid.add_child(chips[k])
+	info_detail_lbl = Label.new()
+	info_detail_lbl.add_theme_font_size_override("font_size", 12)
+	info_detail_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info_detail_lbl.custom_minimum_size = Vector2(264, 88)
+	info_detail_lbl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	pv.add_child(info_detail_lbl)
 
 	dice_label = Label.new()
 	dice_label.position = panel.position + Vector2(14, 220)
@@ -555,6 +603,11 @@ func _do_pass_menu() -> void:
 	## 사거리 내 아군 중 첫 번째에게 패스 (실제 UI에서는 목록 선택)
 	if tm.ball.owner == null or tm.ball.owner.team != tm.current_team:
 		return
+	if selected_player == null or selected_player != tm.ball.owner:
+		# 패스는 공 소유 선수 선택 시에만 (v0.8.5)
+		_show_result("패스", { "message": "공을 가진 선수를 선택한 후 P로 패스하세요" })
+		_update_info()
+		return
 	var targets: Array = Rules.pass_targets(board, tm.ball, tm.ball.owner, tm.players)
 	if targets.is_empty():
 		_show_result("패스", { "success": false, "reason": "no_target" })
@@ -568,13 +621,30 @@ func _do_pass_menu() -> void:
 func _do_shot() -> void:
 	if tm.ball.owner == null or tm.ball.owner.team != tm.current_team:
 		return
+	if selected_player == null or selected_player != tm.ball.owner:
+		# 슛은 공 소유 선수 선택 시에만 (v0.8.5)
+		_show_result("슛", { "message": "공을 가진 선수를 선택한 후 S로 슛하세요" })
+		_update_info()
+		return
 	if tm.shot_occurred_this_turn:
 		# 슛은 한 턴에 한 번 (v0.8.2) — 주사위 없이 안내만
 		_show_result("슛", { "message": "슛은 한 턴에 한 번만 사용할 수 있습니다" })
 		_update_info()
 		return
+	var shooter: Player = tm.ball.owner
+	var from_px: Vector2 = _cell_to_px(shooter.pos)
+	var outside: bool = not board.in_shoot_zone(shooter.pos, board.attack_goal_y[shooter.team])
 	resolving = true
 	var res: Dictionary = tm.do_shot()
+	if outside:
+		# 슛존 밖 슛 — 골대 빗겨나가기 모션 → 상대 GK 골킥 (v0.8.5, 주사위 판정 없음)
+		_show_result("슛", { "message": "슛존 밖 슛 — 공이 골대를 빗겨 나갑니다" })
+		_animate_shot_wide(from_px, func() -> void:
+			resolving = false
+			_on_action_resolved(res)
+			_update_ball_marker()
+			_update_info())
+		return
 	# ① 거리 주사위 모션 확정 → ② 슛 결과 연출 (골 배너 / 킥오프 리셋) (v0.8.0)
 	_dice_then(Dice.last_eye, Dice.last_is_sum, func() -> void:
 		resolving = false
@@ -640,6 +710,7 @@ func _show_move_hints() -> void:
 	_clear_hints()
 	if selected_player == null or game_over:
 		return
+	_update_player_panel()
 	if tm.moves_left <= 0:
 		# 이동 횟수 소진 — 이동 경로 표시 없음 (v0.8.0)
 		_show_result("이동", { "message": "이동 횟수를 모두 사용했습니다" })
@@ -1103,6 +1174,7 @@ func _on_turn_started(team: int, half: int, turn_in_half: int) -> void:
 ## ── UI 텍스트 ──
 func _update_info() -> void:
 	_update_ball_marker()
+	_update_player_panel()
 	_update_scoreboard()
 
 	var team_name := "A팀(빨강)" if tm.current_team == Board.Team.A else "B팀(파랑)"
@@ -1123,6 +1195,107 @@ func half_text(h: int) -> String:
 
 func _show_result(action: String, res: Dictionary) -> void:
 	dice_label.text = "[%s]\n%s" % [action, JSON.stringify(res, "  ")]
+
+## 슛존 밖 슛 — 공이 골대를 향해 날아가다 골대 옆으로 빗겨 나가는 모션 (v0.8.5)
+func _animate_shot_wide(from_px: Vector2, on_done: Callable) -> void:
+	ball_flying = true
+	ball_node.visible = true
+	ball_node.z_index = 26
+	ball_marker.visible = false
+	var top: bool = board.attack_goal_y[tm.current_team] <= 0
+	var gy: float = 0.5 if top else float(Board.HEIGHT) - 0.5
+	var approach: Vector2 = ORIGIN + Vector2(4.5 * CELL, gy * CELL)
+	var veer_dir: float = 1.0 if from_px.x <= approach.x else -1.0
+	var veer: Vector2 = approach + Vector2(veer_dir * CELL * 1.5, (-CELL * 0.9) if top else (CELL * 0.9))
+	ball_node.position = from_px
+	var tw := create_tween()
+	tw.tween_property(ball_node, "position", approach, 0.35) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ball_node, "position", veer, 0.3) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func() -> void:
+		ball_flying = false
+		ball_node.visible = false
+		ball_node.z_index = 13
+		on_done.call())
+
+## 키보드 키 느낌의 네모 행동 칩 (v0.8.5)
+func _make_key_chip(txt: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = txt
+	b.custom_minimum_size = Vector2(84, 30)
+	b.focus_mode = Control.FOCUS_NONE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.12, 0.13, 0.16, 1.0)
+	sb.border_color = Color(0.8, 0.82, 0.88, 1.0)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(5)
+	b.add_theme_stylebox_override("normal", sb)
+	var sbp: StyleBoxFlat = sb.duplicate()
+	sbp.bg_color = Color(0.24, 0.27, 0.34, 1.0)
+	b.add_theme_stylebox_override("hover", sbp)
+	b.add_theme_stylebox_override("pressed", sbp)
+	b.add_theme_color_override("font_color", Color(0.95, 0.95, 1.0))
+	b.add_theme_color_override("font_disabled_color", Color(0.45, 0.46, 0.52))
+	b.add_theme_font_size_override("font_size", 13)
+	b.pressed.connect(cb)
+	return b
+
+## 우하단 선수 정보 패널 갱신 — 선택 선수 능력치 + 가능한 행동 칩 (v0.8.5)
+func _update_player_panel() -> void:
+	if info_panel == null or tm == null:
+		return
+	var vs: Vector2 = get_viewport_rect().size
+	info_panel.position = Vector2(vs.x - 300, vs.y - 276)
+	var sel: Player = selected_player
+	var my_turn: bool = sel != null and sel.team == tm.current_team
+	var has_ball: bool = sel != null and tm.ball.owner == sel
+	chips["S"].disabled = not (my_turn and has_ball and not tm.shot_occurred_this_turn)
+	chips["P"].disabled = not (my_turn and has_ball and not tm.pass_used)
+	chips["C"].disabled = not (my_turn and not tm.card_used)
+	if sel == null:
+		info_title_lbl.text = "선수 정보"
+		info_stats_lbl.text = "내 말을 클릭하면 능력치와\n행동 판정이 표시됩니다"
+		info_detail_lbl.text = ""
+		return
+	var tname: String = "A팀(빨강)" if sel.team == Board.Team.A else "B팀(파랑)"
+	info_title_lbl.text = "%s — %s%s" % [sel.label(), tname, " (공 소유)" if has_ball else ""]
+	info_stats_lbl.text = "공격력(ATK): %d    수비력(DEF): %d" % [sel.atk, sel.def_]
+
+## 칩 클릭 → 해당 행동의 성공 주사위 눈 표시 (v0.8.5)
+func _on_chip_pressed(key: String) -> void:
+	var sel: Player = selected_player
+	if sel == null:
+		return
+	var opp: Player = _adjacent_opponent(sel)
+	match key:
+		"S":
+			var dc: int = ceili(sel.atk / 2.0)
+			info_detail_lbl.text = "슛 판정\n· 거리: d10 %d개 합 ≥ 골까지 거리\n· 수비 차단 성공 눈: (수비 DEF+1) ~ 내 ATK(%d)\n· GK 세이브 눈: 1 ~ GK DEF+거리 보정" % [dc, sel.atk]
+		"P":
+			info_detail_lbl.text = "패스 판정\n· 사거리: ATK(%d) − 내 DEF(%d) + 1칸\n· 차단 성공 눈: d10 ≥ 차단 수비 DEF\n· 경로에 수비수 없으면 무판정 성공" % [sel.atk, sel.def_]
+		"C":
+			info_detail_lbl.text = "카드: 턴당 1장, 같은 종류는 경기당 1회 (주사위 판정 없음)"
+		"E":
+			info_detail_lbl.text = "턴 종료: 남은 행동을 버리고 즉시 상대 턴으로"
+		"T":
+			if opp != null:
+				var lo: int = mini(sel.def_, opp.def_) + 1
+				var hi: int = maxi(sel.def_, opp.def_)
+				info_detail_lbl.text = "태클 판정 (상대 %s DEF %d)\n· 성공 눈: %d ~ %d (d10)\n· 실패: 수비력 열위면 프리킥, 동등 이상이면 옐로" % [opp.label(), opp.def_, lo, hi]
+			else:
+				info_detail_lbl.text = "태클: 공 소유 상대와 인접했을 때 그 칸 클릭\n· 성공 눈: (낮은 DEF+1) ~ 높은 DEF (d10)"
+		"D":
+			if opp != null:
+				info_detail_lbl.text = "드리블 판정 (상대 %s DEF %d)\n· 성공 눈: %d ~ %d (d10) — 내 ATK(%d) > 상대 DEF 필수" % [opp.label(), opp.def_, opp.def_, sel.atk, sel.atk]
+			else:
+				info_detail_lbl.text = "드리블: 공을 가진 채 인접 상대 칸 클릭\n· 성공 눈: 상대 DEF ~ 내 ATK (d10)"
+
+func _adjacent_opponent(p: Player) -> Player:
+	for q: Player in tm.players:
+		if q.is_on_field() and q.team != p.team and board.manhattan_like_distance(p.pos, q.pos) == 1:
+			return q
+	return null
 
 func _show_goal_banner() -> void:
 	var banner := ColorRect.new()

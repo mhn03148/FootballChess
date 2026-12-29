@@ -69,6 +69,10 @@ func try_pass(board: Board, ball: Ball, passer: Player, receiver: Player, player
 func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal: bool, players: Array) -> Dictionary:
 	var attacking_y: int = board.attack_goal_y[shooter.team]
 	if not board.in_shoot_zone(shooter.pos, attacking_y):
+		# 슛존 밖 슛 — 공은 골대를 빗겨 나가고 상대 GK 소유(골킥) (v0.8.5)
+		if gk != null and gk.is_on_field():
+			ball.with_owner(gk)
+			return { "goal": false, "reason": "outside_shoot_zone", "goal_kick": true, "ball_owner": gk }
 		return { "goal": false, "reason": "outside_shoot_zone" }
 
 	# 1) 거리 주사위: 올림(ATK/2)개의 합 = 공의 최대 도달 거리 (§8)
