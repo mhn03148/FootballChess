@@ -62,9 +62,9 @@ var _card_frame_panel: Panel
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.28 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.29 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.28 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.29 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -238,10 +238,19 @@ func _make_piece(p: Player) -> Node2D:
 		key = "gk_a" if p.team == Board.Team.A else "gk_b"
 	elif p.team == Board.Team.B:
 		key = "player_b"
-	var spr := Sprite2D.new()
-	spr.texture = load("res://assets/%s.png" % key)
-	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	root.add_child(spr)
+	var tex: Texture2D = load("res://assets/%s.png" % key)
+	if tex != null:
+		var spr := Sprite2D.new()
+		spr.texture = tex
+		spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		root.add_child(spr)
+	else:
+		var body := ColorRect.new()
+		_no_mouse(body)
+		body.position = Vector2(-20, -20)
+		body.size = Vector2(40, 40)
+		body.color = Color(0.84, 0.23, 0.23) if p.team == Board.Team.A else Color(0.23, 0.44, 0.84)
+		root.add_child(body)
 	var role_lbl := Label.new()
 	_no_mouse(role_lbl)
 	role_lbl.text = "GK" if p.is_goalkeeper() else ["DF", "MF", "FW"][p.role - 1]
@@ -281,20 +290,30 @@ func _make_piece(p: Player) -> Node2D:
 func _build_ball() -> void:
 	ball_node = Node2D.new()
 	ball_node.z_index = 13
-	_ball_texs = [load("res://assets/ball_0.png"), load("res://assets/ball_1.png"), load("res://assets/ball_2.png")]
-	_ball_spr = Sprite2D.new()
-	_ball_spr.texture = _ball_texs[0]
-	_ball_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	ball_node.add_child(_ball_spr)
+	for i in range(3):
+		var bt: Texture2D = load("res://assets/ball_%d.png" % i)
+		if bt != null:
+			_ball_texs.append(bt)
+	if _ball_texs.is_empty():
+		ball_node.draw.connect(func() -> void:
+			ball_node.draw_circle(Vector2.ZERO, 9, Color(0.1, 0.1, 0.1, 0.95))
+			ball_node.draw_circle(Vector2.ZERO, 7, Color(1, 1, 1, 1))
+			ball_node.draw_circle(Vector2(-2, -2), 1.8, Color(0.15, 0.15, 0.15, 0.9)))
+	else:
+		_ball_spr = Sprite2D.new()
+		_ball_spr.texture = _ball_texs[0]
+		_ball_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		ball_node.add_child(_ball_spr)
 	add_child(ball_node)
 	# 공 소유 표시 마커 (소유 선수 칸 모서리에 흰 공)
 	ball_marker = Node2D.new()
 	ball_marker.z_index = 12
-	_marker_spr = Sprite2D.new()
-	_marker_spr.texture = _ball_texs[0]
-	_marker_spr.scale = Vector2(0.85, 0.85)
-	_marker_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	ball_marker.add_child(_marker_spr)
+	if not _ball_texs.is_empty():
+		_marker_spr = Sprite2D.new()
+		_marker_spr.texture = _ball_texs[0]
+		_marker_spr.scale = Vector2(0.85, 0.85)
+		_marker_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		ball_marker.add_child(_marker_spr)
 	ball_marker.visible = false
 	add_child(ball_marker)
 	ball_node.position = _cell_to_px(tm.ball.pos)
@@ -303,8 +322,8 @@ func _build_ball() -> void:
 	spin.wait_time = 0.09
 	spin.autostart = true
 	spin.timeout.connect(func() -> void:
-		if ball_flying and _ball_texs.size() == 3:
-			_ball_frame = (_ball_frame + 1) % 3
+		if ball_flying and not _ball_texs.is_empty():
+			_ball_frame = (_ball_frame + 1) % _ball_texs.size()
 			_ball_spr.texture = _ball_texs[_ball_frame])
 	add_child(spin)
 
@@ -402,9 +421,9 @@ func _build_ui() -> void:
 	add_child(dice_label)
 
 	click_debug = Label.new()
-	click_debug.position = Vector2(20, 20)
-	click_debug.size = Vector2(420, 30)
-	click_debug.add_theme_font_size_override("font_size", 16)
+	click_debug.position = Vector2(60, ORIGIN.y + Board.HEIGHT * CELL + 8)
+	click_debug.size = Vector2(420, 26)
+	click_debug.add_theme_font_size_override("font_size", 13)
 	click_debug.add_theme_color_override("font_color", Color(1, 0.3, 0.3))
 	_no_mouse(click_debug)
 	add_child(click_debug)
@@ -1361,7 +1380,7 @@ func _update_info() -> void:
 		("사용" if tm.card_used else "보유") + (": " + ", ".join(tm.deck.hands[tm.current_team].map(func(c: int): return tm.deck.card_name(c))) if not tm.card_used and not tm.deck.hands[tm.current_team].is_empty() else ""),
 		"자유 공" if tm.ball.is_free() else str(tm.ball.owner.label()),
 	]
-	info_label.text += "\n\n[조작법]\n내 말 클릭=선택\n빈칸 클릭=이동\n상대 말 클릭=드리블\nP=패스 S=슛 C=카드 E=턴종료"
+	info_label.text += "\n[조작법] 클릭=선택/이동 · P패스 S슛 C카드 E종료"
 
 func half_text(h: int) -> String:
 	return "전반" if h == 1 else "후반"
@@ -1636,7 +1655,6 @@ func _build_player_card() -> void:
 	_no_mouse(player_card)
 	player_card.position = Vector2(16, 150)
 	player_card.size = Vector2(240, 336)
-	player_card.scale = Vector2(1.25, 1.25)  # 25% 확대 (v0.8.28)
 	player_card.visible = false
 	ui_layer.add_child(player_card)
 	_card_bg_root = Control.new()
@@ -1716,15 +1734,14 @@ func _show_player_card(p: Player) -> void:
 	if tm.ball.owner == p:
 		lines += "\n공 소유!"
 	_card_stats_lbl.text = lines
-	# y = 경기장 세로 중앙, 경기장 좌측 가장자리에 12px 간격으로 부착 (침범 없음, v0.8.28)
+	# 3배 확대(화면 높이 한도) + 경기장 세로 중앙, 경기장 좌측 가장자리 부착 (v0.8.29)
 	var mid_l := to_global(Vector2(ORIGIN.x, ORIGIN.y + Board.HEIGHT * CELL / 2.0))
-	var mid_r := to_global(Vector2(ORIGIN.x + Board.WIDTH * CELL, ORIGIN.y + Board.HEIGHT * CELL / 2.0))
 	var vsz := get_viewport_rect().size
-	var cw: float = player_card.size.x * player_card.scale.x
-	var ch: float = player_card.size.y * player_card.scale.y
-	var lxp: float = mid_l.x - cw - 12.0
-	var px: float = lxp if lxp >= 8.0 else minf(mid_r.x + 12.0, vsz.x - cw - 8.0)
-	player_card.position = Vector2(maxf(px, 8.0), clampf(mid_l.y - ch / 2.0, 8.0, vsz.y - ch - 8.0))
+	var s3: float = minf(3.0, (vsz.y - 24.0) / 336.0)
+	player_card.scale = Vector2(s3, s3)
+	var cw: float = player_card.size.x * s3
+	var ch: float = player_card.size.y * s3
+	player_card.position = Vector2(maxf(mid_l.x - cw - 12.0, 8.0), clampf(mid_l.y - ch / 2.0, 8.0, maxf(8.0, vsz.y - ch - 8.0)))
 	player_card.visible = true
 
 func _hide_player_card() -> void:
