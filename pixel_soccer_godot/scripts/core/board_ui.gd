@@ -58,13 +58,16 @@ var _card_def_lbl: Label
 var _card_stats_lbl: Label
 var _card_bg_root: Control
 var _card_frame_panel: Panel
+var card_hand_root: Control
+var card_hand_box: HBoxContainer
+var hand_open := false
 
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.31 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.32 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.31 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.32 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -78,6 +81,7 @@ func _ready() -> void:
 	_build_ball()
 	_build_ui()
 	_build_player_card()
+	_build_card_hand()
 	tm.action_resolved.connect(_on_action_resolved)
 	tm.pickup_resolved.connect(_on_ball_pickup)
 	Dice.rolled.connect(_on_dice_rolled)
@@ -98,6 +102,7 @@ func _auto_screenshot() -> void:
 	selection_ring.visible = true
 	_update_info()
 	_show_player_card(selected_player)
+	_toggle_card_hand(true)
 	await get_tree().create_timer(0.6).timeout
 	get_viewport().get_texture().get_image().save_png(OS.get_environment("FC_SHOT"))
 	print("[SHOT] saved: ", OS.get_environment("FC_SHOT"))
@@ -1196,13 +1201,21 @@ func _fly_ball(from_px: Vector2, to_px: Vector2, on_done: Callable) -> void:
 	ball_node.z_index = 26
 	ball_marker.visible = false
 	ball_node.position = from_px
+	var fly_dur: float = maxf(0.15, from_px.distance_to(to_px) * 0.0025)
 	var fly := create_tween()
-	fly.tween_property(ball_node, "position", to_px, maxf(0.15, from_px.distance_to(to_px) * 0.0025)) \
+	fly.tween_property(ball_node, "position", to_px, fly_dur) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	# 공이 굴러가는 모션 — 이동 거리에 비례해 회전 (v0.8.32)
+	if _ball_spr != null:
+		var roll := create_tween()
+		roll.tween_property(_ball_spr, "rotation", _ball_spr.rotation + from_px.distance_to(to_px) / 9.0, fly_dur) \
+			.set_trans(Tween.TRANS_LINEAR)
 	fly.tween_callback(func() -> void:
 		ball_flying = false
 		ball_node.z_index = 13
 		ball_node.visible = false
+		if _ball_spr != null:
+			_ball_spr.rotation = 0.0
 		on_done.call())
 
 ## 공 소실 체크 — 공이 상대 팀에게 넘어갔으면 즉시 턴 전환 (v0.8.3: §9 태클·§7 차단)
@@ -1322,9 +1335,15 @@ func _move_piece_visual(p: Player) -> void:
 		tw.tween_callback(func() -> void: _row_z(node))
 		if node.has_meta("spr"):
 			var rs = node.get_meta("spr")
+			# 팔·다리를 흔들며 뛰어가는 모션 — 좌우 기울임 + 2바운스 (v0.8.32)
 			var run := create_tween()
-			run.tween_property(rs, "position:y", -7.0, 0.07).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-			run.tween_property(rs, "position:y", 0.0, 0.08).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+			run.tween_property(rs, "rotation", 0.16, 0.045).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+			run.parallel().tween_property(rs, "position:y", -5.0, 0.045).set_trans(Tween.TRANS_SINE)
+			run.tween_property(rs, "rotation", -0.16, 0.045).set_trans(Tween.TRANS_SINE)
+			run.parallel().tween_property(rs, "position:y", 0.0, 0.045).set_trans(Tween.TRANS_SINE)
+			run.tween_property(rs, "rotation", 0.0, 0.05).set_trans(Tween.TRANS_SINE)
+			run.parallel().tween_property(rs, "position:y", -4.0, 0.03).set_trans(Tween.TRANS_SINE)
+			run.tween_property(rs, "position:y", 0.0, 0.035).set_trans(Tween.TRANS_SINE)
 	if tm.ball.owner != null:
 		ball_node.visible = false  # 소유 시 필드 공 숨김 — 마커로만 표시
 	elif tm.ball.is_free():
@@ -1564,6 +1583,8 @@ func _two_step_mid(from: Vector2i, to: Vector2i) -> Vector2i:
 ## 칩 클릭 → 해당 행동의 성공 주사위 눈 표시 (v0.8.5)
 func _on_chip_pressed(key: String) -> void:
 	var sel: Player = selected_player
+	if key == "C":
+		_toggle_card_hand()
 	if sel == null:
 		return
 	_clear_dice_rows()
@@ -1816,3 +1837,117 @@ func _kick_motion(p: Player) -> void:
 	var tw := create_tween()
 	tw.tween_property(s, "scale", Vector2(1.2, 0.82), 0.08).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	tw.tween_property(s, "scale", Vector2(1.0, 1.0), 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+
+
+## ── 손패 UI — C키로 하단에서 카드 상승, 호버 시 확대 (하스스톤 스타일, v0.8.32) ──
+const CARD_DESCS := {
+	0: "아무 선수 1명이\n1칸 추가 이동한다",
+	1: "이번 턴 슛의\n유효사거리 +2칸",
+	2: "이번 턴 패스를\n2회까지 할 수 있다",
+	3: "2턴간 자기 팀 전원\n수비력 +2",
+	4: "이번 턴 모든 선수 이동\n(경기당 1회)",
+}
+const CARD_ART := { 0: "cardart_stamina", 1: "cardart_longshot", 2: "cardart_tikitaka", 3: "cardart_wall", 4: "cardart_total" }
+
+func _build_card_hand() -> void:
+	card_hand_root = Control.new()
+	card_hand_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card_hand_root.visible = false
+	ui_layer.add_child(card_hand_root)
+	card_hand_box = HBoxContainer.new()
+	card_hand_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card_hand_box.add_theme_constant_override("separation", 14)
+	card_hand_root.add_child(card_hand_box)
+
+func _toggle_card_hand(force: Variant = null) -> void:
+	if force != null:
+		hand_open = force
+	else:
+		hand_open = not hand_open
+	if not hand_open:
+		card_hand_root.visible = false
+		return
+	var hand: Array = tm.deck.hands[tm.current_team]
+	if hand.is_empty():
+		_show_result("카드", { "message": "손패가 없습니다 — 턴이 시작될 때 자동으로 1장씩 뽑습니다" })
+		hand_open = false
+		return
+	for c in card_hand_box.get_children():
+		c.queue_free()
+	var vs := get_viewport_rect().size
+	card_hand_root.size = vs
+	var n: int = hand.size()
+	var bw: float = 170.0 * n + 14.0 * (n - 1)
+	# 우하단 정보 패널(약 560px)과 겹치지 않게 좌측 영역 중앙 정렬
+	var bx: float = clampf((vs.x - bw) / 2.0, 8.0, maxf(8.0, vs.x - 570.0 - bw))
+	card_hand_box.position = Vector2(bx, vs.y + 20.0)   # 화면 아래에서 시작
+	card_hand_box.size = Vector2(bw, 238)
+	for t: int in hand:
+		card_hand_box.add_child(_make_hand_card(t))
+	card_hand_root.visible = true
+	var rise := create_tween()
+	rise.tween_property(card_hand_box, "position:y", vs.y - 252.0, 0.35) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _make_hand_card(t: int) -> Panel:
+	var card := Panel.new()
+	card.custom_minimum_size = Vector2(170, 238)
+	card.size = Vector2(170, 238)
+	card.pivot_offset = Vector2(85, 119)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.09, 0.08, 0.12, 0.98)
+	sb.border_color = Color(1, 0.84, 0.35)
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(10)
+	card.add_theme_stylebox_override("panel", sb)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	var art := TextureRect.new()
+	art.texture = _load_tex("assets/%s.png" % CARD_ART.get(t, "cardart_stamina"))
+	art.position = Vector2(10, 10)
+	art.size = Vector2(150, 140)
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_SCALE
+	art.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(art)
+	var nm := Label.new()
+	nm.text = tm.deck.card_name(t)
+	nm.position = Vector2(10, 154)
+	nm.size = Vector2(150, 26)
+	nm.add_theme_font_size_override("font_size", 17)
+	nm.add_theme_color_override("font_color", Color(1, 0.9, 0.4))
+	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(nm)
+	var ds := Label.new()
+	ds.text = CARD_DESCS.get(t, "")
+	ds.position = Vector2(10, 184)
+	ds.size = Vector2(150, 46)
+	ds.add_theme_font_size_override("font_size", 12)
+	ds.add_theme_color_override("font_color", Color(0.92, 0.93, 0.97))
+	ds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ds.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ds.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	ds.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(ds)
+	card.mouse_entered.connect(func() -> void:
+		var z := create_tween()
+		z.tween_property(card, "scale", Vector2(1.22, 1.22), 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT))
+	card.mouse_exited.connect(func() -> void:
+		var z := create_tween()
+		z.tween_property(card, "scale", Vector2.ONE, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN))
+	card.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			_play_card_from_hand(t))
+	return card
+
+func _play_card_from_hand(t: int) -> void:
+	var res: Dictionary = tm.use_card(t)
+	if res.get("ok", false):
+		_toggle_card_hand(false)
+		_show_result(tm.deck.card_name(t), { "message": "%s 카드 발동!" % tm.deck.card_name(t) })
+		_update_info()
+	else:
+		var why: String = str(res.get("reason", ""))
+		var msg := "같은 종류는 경기당 1회입니다" if why == "already_used_this_match" else ("지금은 사용할 수 없는 상태입니다" if why != "not_in_hand" else "손패에 없습니다")
+		_show_result("카드 사용 불가", { "message": msg })
