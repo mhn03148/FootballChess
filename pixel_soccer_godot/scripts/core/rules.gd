@@ -7,8 +7,8 @@ extends Node
 
 ## 패스 사거리 = min(5, 올림((ATK+DEF)/4))
 func pass_range(passer: Player) -> int:
-	## 사거리 = ATK − DEF + 1 (같으면 1칸) — v1.4 변경
-	return maxi(1, passer.atk - passer.def_ + 1)
+	## 사거리 = |ATK − DEF| + 1 (v0.8.13: 음수면 1로 자르지 않고 절대값 — GK 사거리 문제 수정)
+	return absi(passer.atk - passer.def_) + 1
 
 ## 패스 가능한 아군 목록: 같은 라인(가로/세로/대각) 직선상, 사거리 이내
 func pass_targets(board: Board, ball: Ball, passer: Player, players: Array) -> Array:
@@ -21,7 +21,7 @@ func pass_targets(board: Board, ball: Ball, passer: Player, players: Array) -> A
 		if dist < 1 or dist > rng:
 			continue
 		# 경로: 직선 또는 직선+대각 꺾임 1회 (v0.8.11) — 인접 1칸은 항상 가능
-		if dist > 1 and board.pass_path(passer.pos, p.pos).is_empty():
+		if dist > 1 and not board.pass_path(passer.pos, p.pos)["valid"]:
 			continue
 		targets.append(p)
 	return targets
@@ -29,9 +29,10 @@ func pass_targets(board: Board, ball: Ball, passer: Player, players: Array) -> A
 ## 패스 실행 — 경로상 수비수 차단 판정 포함
 ## 반환: { "success": bool, "receiver": Player, "interceptor": Player|null }
 func try_pass(board: Board, ball: Ball, passer: Player, receiver: Player, players: Array) -> Dictionary:
-	var path: Array[Vector2i] = board.pass_path(passer.pos, receiver.pos)
-	if path.is_empty() and board.manhattan_like_distance(passer.pos, receiver.pos) > 1:
+	var pp: Dictionary = board.pass_path(passer.pos, receiver.pos)
+	if not pp["valid"]:
 		return { "success": false, "reason": "not_a_straight_line", "receiver": null, "interceptor": null }
+	var path: Array[Vector2i] = pp["cells"]
 
 	# 경로상 상대 수비수 수집 (도착 칸 제외)
 	var defenders: Array = []
