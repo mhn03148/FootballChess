@@ -64,14 +64,15 @@ var _hand_zone: Control
 var _hand_raised := false
 var _hand_team: int = -1
 var _hand_bx: float = 0.0
+var _hand_sep := -46.0  # 기본: 겹침 / 펼칠 때: 부채꼴 벌어짐 (v0.8.49)
 var hand_open := false
 
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.48 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.49 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.48 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.49 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -2162,7 +2163,9 @@ func _layout_card_hand(animate_rise: bool = false, count: int = -1) -> void:
 	var vs := get_viewport_rect().size
 	card_hand_root.size = vs
 	var n: int = count if count >= 0 else card_hand_box.get_child_count()
-	var bw: float = 230.0 * n + 10.0 * maxi(0, n - 1)
+	var sep := int(_hand_sep)
+	card_hand_box.add_theme_constant_override("separation", sep)
+	var bw: float = 230.0 * n + float(sep) * maxi(0, n - 1)
 	# 손패 중심을 경기장 가로 중앙에 맞춤 (v0.8.47)
 	var pcx: float = to_global(Vector2(ORIGIN.x + Board.WIDTH * CELL / 2.0, 0.0)).x
 	var bx: float = clampf(pcx - bw / 2.0, 8.0, maxf(8.0, vs.x - bw - 8.0))
@@ -2261,6 +2264,11 @@ func _raise_hand() -> void:
 		return
 	_hand_raised = true
 	var vs := get_viewport_rect().size
+	# 펼칠 때 부채꼴 간격 — 화면 폭에 맞는 최대 간격까지 벌려 겹침 해소 (v0.8.49)
+	var n2: int = card_hand_box.get_child_count()
+	if n2 > 1:
+		_hand_sep = clampf(((vs.x - 24.0) - 230.0 * n2) / float(n2 - 1), -20.0, 18.0)
+	_layout_card_hand(false)
 	var tw := create_tween()
 	tw.tween_property(card_hand_box, "position:y", maxf(8.0, vs.y - 338.0), 0.28) \
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -2277,6 +2285,8 @@ func _settle_hand_deferred() -> void:
 			if c is Control and (c as Control).get_global_rect().has_point(mpos):
 				return
 		_hand_raised = false
+		_hand_sep = -46.0
+		_layout_card_hand(false)
 		var vs := get_viewport_rect().size
 		var tw := create_tween()
 		tw.tween_property(card_hand_box, "position:y", vs.y - 74.0, 0.24).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN))
@@ -2290,6 +2300,7 @@ func _show_hand_for_team() -> void:
 	_populate_hand()
 
 func _populate_hand() -> void:
+	_hand_sep = -46.0
 	for c in card_hand_box.get_children():
 		c.queue_free()
 	var hand: Array = tm.deck.hands[tm.current_team]
