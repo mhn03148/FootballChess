@@ -62,9 +62,9 @@ var _card_frame_panel: Panel
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.29 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.30 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.29 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.30 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -88,6 +88,20 @@ func _ready() -> void:
 	_update_info()
 	get_window().size_changed.connect(_apply_fit)
 	_apply_fit()
+	if OS.get_environment("FC_SHOT") != "":
+		_auto_screenshot()
+
+func _auto_screenshot() -> void:
+	await get_tree().create_timer(1.2).timeout
+	selected_player = tm.players[5]
+	selection_ring.position = _cell_to_px(selected_player.pos)
+	selection_ring.visible = true
+	_update_info()
+	_show_player_card(selected_player)
+	await get_tree().create_timer(0.6).timeout
+	get_viewport().get_texture().get_image().save_png(OS.get_environment("FC_SHOT"))
+	print("[SHOT] saved: ", OS.get_environment("FC_SHOT"))
+	get_tree().quit()
 
 ## 페널티 박스 — 골대 앞 1x3 구역을 실제 경기장처럼 흰색 라인으로 (v0.8.18)
 func _build_penalty_box() -> void:
@@ -238,7 +252,7 @@ func _make_piece(p: Player) -> Node2D:
 		key = "gk_a" if p.team == Board.Team.A else "gk_b"
 	elif p.team == Board.Team.B:
 		key = "player_b"
-	var tex: Texture2D = load("res://assets/%s.png" % key)
+	var tex: Texture2D = _load_tex("assets/%s.png" % key)
 	if tex != null:
 		var spr := Sprite2D.new()
 		spr.texture = tex
@@ -291,7 +305,7 @@ func _build_ball() -> void:
 	ball_node = Node2D.new()
 	ball_node.z_index = 13
 	for i in range(3):
-		var bt: Texture2D = load("res://assets/ball_%d.png" % i)
+		var bt: Texture2D = _load_tex("assets/ball_%d.png" % i)
 		if bt != null:
 			_ball_texs.append(bt)
 	if _ball_texs.is_empty():
@@ -1649,6 +1663,20 @@ func _show_goal_banner() -> void:
 	)
 
 
+## PNG 로드 — 에디터 임포트 실패 시 원본 바이트를 직접 파싱해 텍스처 생성 (v0.8.30)
+func _load_tex(rel: String) -> Texture2D:
+	var t: Texture2D = load("res://" + rel)
+	if t != null:
+		return t
+	var f := FileAccess.open("res://" + rel, FileAccess.READ)
+	if f == null:
+		return null
+	var img := Image.new()
+	if img.load_png_from_buffer(f.get_buffer(f.get_length())) != OK:
+		return null
+	print("[에셋] 임포트 캐시 없음 — 직접 파싱 로드: ", rel)
+	return ImageTexture.create_from_image(img)
+
 ## ── 선수 정보 카드 — 트레이딩 카드 스타일 팝업, 노드 프레임 + PNG 오버레이 (v0.8.27) ──
 func _build_player_card() -> void:
 	player_card = Control.new()
@@ -1715,7 +1743,7 @@ func _show_player_card(p: Player) -> void:
 		key = "card_gk_a" if p.team == Board.Team.A else "card_gk_b"
 	elif p.team == Board.Team.B:
 		key = "card_b"
-	var tex: Texture2D = load("res://assets/%s.png" % key)
+	var tex: Texture2D = _load_tex("assets/%s.png" % key)
 	_card_tex.texture = tex
 	_card_tex.visible = tex != null
 	var colors := {
