@@ -75,7 +75,7 @@ func _ready() -> void:
 	get_window().size_changed.connect(_apply_fit)
 	_apply_fit()
 
-## 페널티 박스 — 골대 앞 3x3 구역을 실제 경기장처럼 흰색 라인으로 (v0.8.18)
+## 페널티 박스 — 골대 앞 1x3 구역을 실제 경기장처럼 흰색 라인으로 (v0.8.18)
 func _build_penalty_box() -> void:
 	var box := Node2D.new()
 	box.z_index = 1
