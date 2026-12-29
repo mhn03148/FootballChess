@@ -62,6 +62,7 @@ var card_hand_root: Control
 var card_hand_box: HBoxContainer
 var _hand_zone: Control
 var _hand_raised := false
+var _hover_card: Control = null   # 현재 확대 중인 카드 — 항상 1장만 유지 (v0.8.67)
 var _hand_team: int = -1
 var _hand_bx: float = 0.0
 var _hand_sep := -46.0  # 기본: 겹침 / 펼칠 때: 부채꼴 벌어짐 (v0.8.49)
@@ -70,9 +71,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.66 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.67 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.66 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.67 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -2074,6 +2075,7 @@ func _toggle_card_hand(force: Variant = null) -> void:
 	if not hand_open:
 		card_hand_root.visible = false
 		_hand_raised = false
+		_hover_card = null
 		return
 	var hand: Array = tm.deck.hands[tm.current_team]
 	if hand.is_empty():
@@ -2147,8 +2149,18 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 	card.add_child(ds)
 
 	# 호버 확대 — 하단 피벗이라 아래 끝이 그대로라 잘림 없음, 위치 이동 없어 커서 진동도 없음 (v0.8.65)
+	# 호버 — 진입 시 다른 카드를 즉시 축소해 항상 1장만 확대 (느린 이동에서 2장 동시 확대 버그 수정, v0.8.67)
 	card.mouse_entered.connect(func() -> void:
 		_raise_hand()
+		_hover_card = card
+		for c in card_hand_box.get_children():
+			if c == card or not (c is Control):
+				continue
+			var oc := c as Control
+			if oc.scale != Vector2.ONE:
+				var oz := create_tween()
+				oz.tween_property(oc, "scale", Vector2.ONE, 0.06).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+				oc.z_index = 0
 		card.z_index = 5
 		var z := create_tween()
 		z.tween_property(card, "scale", Vector2(1.6, 1.6), 0.06).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)   # 전환 즉각화 (v0.8.66)
@@ -2157,11 +2169,12 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 		_settle_hand_deferred()
 		var tmr := get_tree().create_timer(0.06)
 		tmr.timeout.connect(func() -> void:
-			if not is_instance_valid(card):
-				return
+			if not is_instance_valid(card) or _hover_card != card:
+				return   # 이미 다른 카드가 호버 중 — 즉시 축소됐음
 			var mp := get_viewport().get_mouse_position()
 			if card.get_global_rect().has_point(mp):
 				return   # 커서가 이 카드에 있음 — 확대 유지
+			_hover_card = null
 			var z2 := create_tween()
 			z2.tween_property(card, "scale", Vector2.ONE, 0.06).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 			card.z_index = 0))
@@ -2384,6 +2397,7 @@ func _show_hand_for_team() -> void:
 
 func _populate_hand() -> void:
 	_hand_sep = -46.0
+	_hover_card = null
 	for c in card_hand_box.get_children():
 		c.queue_free()
 	var hand: Array = tm.deck.hands[tm.current_team]
