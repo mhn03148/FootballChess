@@ -66,7 +66,7 @@ func try_pass(board: Board, ball: Ball, passer: Player, receiver: Player, player
 ## ──────────────────────────── 2. 슛 (§8) ────────────────────────────
 
 ## 슛 실행 전체 흐름: 거리 주사위 → 경로 선택 → 수비 돌파 → GK 저지
-## shooter_shoots_from: 슛터 현재 위치. gk_in_goal: 슛 순간 GK가 골대 칸 안에 있는지 (§8)
+## shooter_shoots_from: 슛터 현재 위치. gk_in_goal: 슛 순간 GK가 페널티 박스(1x3) 안에 있는지 — 있으면 경로와 무관하게 반드시 GK 저지 주사위 (v0.8.20)
 ## 반환 예: { "goal": true } / { "goal": false, "reason": "intercepted", "ball_owner": Player }
 func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal: bool, players: Array, range_bonus: int = 0) -> Dictionary:
 	var attacking_y: int = board.attack_goal_y[shooter.team]
