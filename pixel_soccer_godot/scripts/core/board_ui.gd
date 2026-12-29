@@ -50,9 +50,9 @@ var _path_dot_cells: Array[Vector2i] = []
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.23 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.24 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.23 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.24 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1306,6 +1306,7 @@ func _update_info() -> void:
 	var remain_turns: int = tm.TURNS_PER_HALF - tm.turn_in_half + 1
 	info_label.text = "[%s] %d턴  %s%s\n남은 턴: %d (이번 반)\n남은 이동: %d\n패스: %s | 카드: %s\n공: %s" % [
 		half_text(tm.half), tm.turn_in_half, team_name, "\n(행동 소진 — 턴 종료 중…)" if exhausted else "",
+		tm.TURNS_PER_HALF - tm.turn_in_half + 1,  # 남은 턴 (v0.8.24: 누락된 인수 보강)
 		tm.moves_left,
 		"사용" if tm.pass_used else "가능",
 		("사용" if tm.card_used else "보유") + (": " + ", ".join(tm.deck.hands[tm.current_team].map(func(c: int): return tm.deck.card_name(c))) if not tm.card_used and not tm.deck.hands[tm.current_team].is_empty() else ""),
