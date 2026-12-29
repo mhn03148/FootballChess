@@ -43,13 +43,16 @@ var chips := {}
 var ui_layer: CanvasLayer
 var _panel_sel_id: int = -2
 var dice_rows: VBoxContainer
+var path_dots: Node2D
+var path_dots_on := false
+var _path_dot_cells: Array[Vector2i] = []
 
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.14 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.15 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.14 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.15 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -651,20 +654,17 @@ func _do_shot() -> void:
 	var shooter: Player = tm.ball.owner
 	var from_px: Vector2 = _cell_to_px(shooter.pos)
 	var attacking_y: int = board.attack_goal_y[shooter.team]  # do_shot이 턴을 넘기기 전에 확정 (v0.8.6 버그 수정)
-	var outside: bool = not board.in_shoot_zone(shooter.pos, attacking_y)
 	resolving = true
+	_clear_path_dots()
 	var res: Dictionary = tm.do_shot()
-	if outside:
-		# 슛존 밖 슛 — ①연출용 주사위 모션 → ②골대 빗겨나가기 → 상대 GK 골킥 (v0.8.13)
-		_show_result("슛", { "message": "슛존 밖 슛 — 공이 골대를 빗겨 나갑니다" })
-		Dice.roll_d10()
-		_dice_then(Dice.last_eye, false, func() -> void:
-			_animate_shot_wide(from_px, attacking_y, func() -> void:
-				resolving = false
-				_on_action_resolved(res)
-				_update_ball_marker()
-				_update_info()))
+	if str(res.get("reason", "")) == "out_of_range":
+		# 유효 사거리 밖 — 슛 불가, 안내만 (v0.8.15)
+		resolving = false
+		_show_result("슛", { "message": "골대가 유효 사거리(ATK %d칸) 밖 — 슛 불가" % shooter.atk })
+		_update_ball_marker()
+		_update_info()
 		return
+
 	# ① 거리 주사위 모션 확정 → ② 결과 목적지로 공 비행 → ③ 결과 연출 (v0.8.6)
 	_dice_then(Dice.last_eye, Dice.last_is_sum, func() -> void:
 		resolving = false
@@ -1201,6 +1201,7 @@ func _on_action_resolved(res: Dictionary) -> void:
 
 func _on_turn_started(team: int, half: int, turn_in_half: int) -> void:
 	selected_player = null
+	_clear_path_dots()
 	selection_ring.visible = false
 	selected_player = null
 	_clear_hints()
@@ -1283,9 +1284,9 @@ func _update_player_panel() -> void:
 	info_panel.reset_size()
 	await get_tree().process_frame
 	var vs: Vector2 = get_viewport_rect().size
-	var msg_x: float = info_label.get_global_rect().position.x
 	var pw: float = info_panel.size.x
-	info_panel.position = Vector2(clampf(msg_x, 16.0, maxf(16.0, vs.x - pw - 16.0)), vs.y - info_panel.size.y - 120.0)
+	# 경기장 침범 방지 — 항상 화면 우측 끝에 정렬 (v0.8.15)
+	info_panel.position = Vector2(vs.x - pw - 16.0, vs.y - info_panel.size.y - 120.0)
 	var sel: Player = selected_player
 	var my_turn: bool = sel != null and sel.team == tm.current_team
 	var has_ball: bool = sel != null and tm.ball.owner == sel
@@ -1304,9 +1305,45 @@ func _update_player_panel() -> void:
 	if sel.id != prev_id:
 		info_detail_lbl.text = ""
 		_clear_dice_rows()  # 다른 선수 선택 시에만 초기화
+		_clear_path_dots()
 	var tname: String = "A팀(빨강)" if sel.team == Board.Team.A else "B팀(파랑)"
 	info_title_lbl.text = "%s — %s%s" % [sel.label(), tname, " (공 소유)" if has_ball else ""]
 	info_stats_lbl.text = "공격력(ATK): %d    수비력(DEF): %d" % [sel.atk, sel.def_]
+
+## 슛 경로 미리보기 — 검은 점으로 공이 날아가는 경로 표시, 다시 누르면 숨김 (v0.8.15)
+func _toggle_shot_path(sel: Player) -> void:
+	if path_dots_on:
+		_clear_path_dots()
+		return
+	var cells: Array[Vector2i] = Rules.shot_preview_cells(board, sel, tm.players, tm._extra_shot_dice)
+	if cells.is_empty():
+		info_detail_lbl.text = "유효 사거리(ATK %d칸) 안에 도달 가능한 골대 경로가 없습니다" % sel.atk
+		return
+	_path_dot_cells.clear()
+	for c: Vector2i in cells:
+		_path_dot_cells.append(c)
+	path_dots_on = true
+	_ensure_path_dots()
+	path_dots.visible = true
+	path_dots.queue_redraw()
+
+func _ensure_path_dots() -> void:
+	if path_dots != null:
+		return
+	path_dots = Node2D.new()
+	path_dots.z_index = 15
+	path_dots.visible = false
+	path_dots.draw.connect(func() -> void:
+		for c: Vector2i in _path_dot_cells:
+			path_dots.draw_circle(_cell_to_px(c), 6.0, Color(0.05, 0.05, 0.05, 0.9)))
+	add_child(path_dots)
+
+func _clear_path_dots() -> void:
+	path_dots_on = false
+	_path_dot_cells.clear()
+	if path_dots != null:
+		path_dots.visible = false
+		path_dots.queue_redraw()
 
 ## 칩 클릭 → 해당 행동의 성공 주사위 눈 표시 (v0.8.5)
 func _on_chip_pressed(key: String) -> void:
@@ -1317,8 +1354,7 @@ func _on_chip_pressed(key: String) -> void:
 	var opp: Player = _adjacent_opponent(sel)
 	match key:
 		"S":
-			var dc: int = ceili(sel.atk / 2.0)
-			info_detail_lbl.text = "슛 — 거리 주사위 d10 %d개의 합 ≥ 골까지 거리 (초록 = 성공 눈)" % dc
+			info_detail_lbl.text = "슛 — 유효 사거리: ATK(%d)칸 (골대 칸 포함 거리) · 사거리 이내일 때 슛 가능 (초록 = 성공 눈)" % sel.atk
 			var dfn: Player = opp if opp != null else _nearest_opponent(sel)
 			if dfn != null:
 				var blk := {}
@@ -1332,6 +1368,7 @@ func _on_chip_pressed(key: String) -> void:
 				for eye in range(gk.def_ + 1, 11):  # 초록 = GK 선방 실패 = 내 슛 성공 (v0.8.10)
 					sv[eye] = true
 				dice_rows.add_child(_dice_eye_row("GK %s (DEF %d) — 초록 = GK를 뚫는 눈" % [gk.label(), gk.def_], sv))
+			_toggle_shot_path(sel)
 		"P":
 			info_detail_lbl.text = "패스 — 사거리: |ATK−DEF|+1칸\n· 경로: 직선 또는 직선+대각 1칸 꺾임\n· 차단 성공 눈: d10 ≥ 차단 수비 DEF (수비수 없으면 무판정 성공 · 초록 = 성공 눈)"
 			if opp != null:

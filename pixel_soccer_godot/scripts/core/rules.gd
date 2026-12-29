@@ -68,18 +68,11 @@ func try_pass(board: Board, ball: Ball, passer: Player, receiver: Player, player
 ## 슛 실행 전체 흐름: 거리 주사위 → 경로 선택 → 수비 돌파 → GK 저지
 ## shooter_shoots_from: 슛터 현재 위치. gk_in_goal: 슛 순간 GK가 골대 칸 안에 있는지 (§8)
 ## 반환 예: { "goal": true } / { "goal": false, "reason": "intercepted", "ball_owner": Player }
-func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal: bool, players: Array) -> Dictionary:
+func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal: bool, players: Array, range_bonus: int = 0) -> Dictionary:
 	var attacking_y: int = board.attack_goal_y[shooter.team]
-	if not board.in_shoot_zone(shooter.pos, attacking_y):
-		# 슛존 밖 슛 — 공은 골대를 빗겨 나가고 상대 GK 소유(골킥) (v0.8.5)
-		if gk != null and gk.is_on_field():
-			ball.with_owner(gk)
-			return { "goal": false, "reason": "outside_shoot_zone", "goal_kick": true, "ball_owner": gk }
-		return { "goal": false, "reason": "outside_shoot_zone" }
-
-	# 1) 거리 주사위: 올림(ATK/2)개의 합 = 공의 최대 도달 거리 (§8)
-	var dice_count: int = ceili(shooter.atk / 2.0)
-	var max_dist: int = Dice.roll_sum(dice_count)
+	# 유효 사거리제 (v0.8.15 / 규칙 v1.6): 거리 주사위 폐지
+	# 슛 가능 = 골대까지 거리(골대 안쪽 칸도 1칸으로 셈, 체스 거리) <= 유효 사거리
+	var max_dist: int = shooter.atk + range_bonus
 
 	# 2) 도달 가능한 경로 후보 중, 경로상 수비가 가장 약한 경로 자동 선택 (구현 단순화)
 	var best_path: Dictionary = {}
@@ -103,28 +96,8 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 			best_path = p_info
 
 	if best_path.is_empty():
-		# 거리 부족: 공은 합만큼 이동한 지점에 멈춘다 (§8 잠정)
-		# 가장 짧은 경로 방향으로 max_dist만큼 이동한 칸 계산
-		var goal_list: Array[Vector2i] = board.goal_cells(attacking_y)
-		var nearest_goal: Vector2i = goal_list[0]
-		for g: Vector2i in goal_list:
-			if board.manhattan_like_distance(shooter.pos, g) < board.manhattan_like_distance(shooter.pos, nearest_goal):
-				nearest_goal = g
-		var dir: Vector2i = board.straight_direction(shooter.pos, nearest_goal)
-		if dir == Vector2i(999, 999):
-			dir = Vector2i(0, sign(attacking_y - shooter.pos.y))
-		var land: Vector2i = shooter.pos
-		for i in max_dist:
-			var nxt: Vector2i = land + dir
-			if not board.in_play(nxt):
-				break
-			land = nxt
-		# 골라인 아웃 판정 — 거리 부족 슛은 골 라인 아웃, 공은 상대 GK 소유(골킥) (v0.8.2)
-		if gk != null and gk.is_on_field():
-			ball.with_owner(gk)
-			return { "goal": false, "reason": "goal_line_out", "goal_kick": true, "ball_owner": gk }
-		ball.set_free(land)
-		return { "goal": false, "reason": "short_distance", "ball_cell": land }
+		# 유효 사거리 밖 — 슛 불가 (공 이동·턴 소모 없음) (v0.8.15)
+		return { "goal": false, "reason": "out_of_range" }
 
 	# 3) 경로상 최초 수비수 판정: 성공 눈 = (수비 DEF+1) ~ 슛터 ATK (§3)
 	var first_defender: Player = null
@@ -166,6 +139,35 @@ func _attack_vs_def_roll(attacker_atk: int, defender_def: int) -> Dictionary:
 	return { "success": eye >= low and eye <= high, "eye": eye }
 
 ## GK 저지 표 (§8): 거리별 저지 성공 눈 상한
+func shot_preview_cells(board: Board, shooter: Player, players: Array, range_bonus: int = 0) -> Array[Vector2i]:
+	## 슛 경로 미리보기 — 판정 없이 유효 사거리 내 최약 수비 경로의 중간 칸들 (v0.8.15)
+	var attacking_y: int = board.attack_goal_y[shooter.team]
+	var eff: int = shooter.atk + range_bonus
+	var best: Dictionary = {}
+	var best_score: int = 999
+	for p_info: Dictionary in board.shot_paths(shooter.pos, attacking_y):
+		if int(p_info["distance"]) > eff:
+			continue
+		var first_def: int = 0
+		for cell: Vector2i in p_info["cells"]:
+			for p: Player in players:
+				if p.is_on_field() and p.team != shooter.team and p.pos == cell:
+					if first_def == 0 or p.def_ < first_def:
+						first_def = p.def_
+					break
+			if first_def > 0:
+				break
+		if first_def < best_score:
+			best_score = first_def
+			best = p_info
+	if best.is_empty():
+		return []
+	var cells: Array[Vector2i] = []
+	for c: Vector2i in best["cells"]:
+		if board.in_play(c):
+			cells.append(c)
+	return cells
+
 func _gk_save_cap(gk_def: int, shot_distance: int) -> int:
 	if shot_distance <= 2:
 		return maxi(0, gk_def - 2)   # 1 ~ GK DEF - 2

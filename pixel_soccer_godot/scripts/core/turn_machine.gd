@@ -166,8 +166,10 @@ func do_shot() -> Dictionary:
 	var gk_in_goal := false
 	if gk != null:
 		gk_in_goal = board.is_goal_cell(gk.pos)
-	var res: Dictionary = Rules.try_shot(board, ball, shooter, gk, gk_in_goal, players)
-	shot_occurred_this_turn = true
+	var res: Dictionary = Rules.try_shot(board, ball, shooter, gk, gk_in_goal, players, _extra_shot_dice)
+	_extra_shot_dice = 0  # 중거리 슛 보너스 소비 (v0.8.15)
+	if str(res.get("reason", "")) != "out_of_range":
+		shot_occurred_this_turn = true
 	action_resolved.emit(res)
 	if res.get("goal") == true:
 		score[current_team] += 1
@@ -198,7 +200,7 @@ func use_card(card: CardDeck.CardType) -> Dictionary:
 		elif card == CardDeck.CardType.TIKI_TAKA:
 			pass_used = false            # 티키 타카: 이번 턴 패스 2회까지
 		elif card == CardDeck.CardType.LONG_SHOT:
-			# 중거리 슛: 다음 슛의 거리 주사위 +2개 — do_shot에서 반영해야 함
+			# 중거리 슛: 다음 슛의 유효 사거리 +2칸 (do_shot에서 소비 — v0.8.15)
 			_extra_shot_dice = 2
 		elif card == CardDeck.CardType.WALL_OF_PAIN:
 			_apply_wall_of_pain()
