@@ -70,9 +70,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.63 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.64 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.63 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.64 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -80,6 +80,7 @@ func _ready() -> void:
 	tm.setup_match(_make_teams(), Vector2i(4, 7))
 	board = tm.board
 	_build_board_visual()
+	_build_stadium_bg()
 	_build_penalty_box()
 	_ensure_hints()
 	_build_pieces()
@@ -594,6 +595,29 @@ func _build_ui() -> void:
 	dice_num.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
 	dice_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dice_overlay.add_child(dice_num)
+
+## 스타디움 배경 — 이미지의 잔디 영역을 보드 격자에 정확히 매핑해 배치 (v0.8.64)
+## 보드와 같은 부모(스크립트 노드)에 두므로 _apply_fit의 확대·축소·이동을 항상 함께 따라간다 — 절대 틀어지지 않음
+const STADIUM_TEX_SIZE := Vector2(1024, 640)
+const STADIUM_GRASS := Rect2(0.29, 0.06, 0.34, 0.88)   # 이미지 안 잔디(경기장) 영역 비율
+
+func _build_stadium_bg() -> void:
+	var tex: Texture2D = _load_tex("assets/stadium_bg.png")
+	if tex == null:
+		print("[배경] stadium_bg.png 없음 — 기본 배경 유지")
+		return
+	var bg := Sprite2D.new()
+	bg.texture = tex
+	bg.centered = false
+	bg.z_index = -10   # 보드·말·UI 전부 뒤
+	bg.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	var grass_px := Rect2(STADIUM_GRASS.position.x * STADIUM_TEX_SIZE.x, STADIUM_GRASS.position.y * STADIUM_TEX_SIZE.y,
+		STADIUM_GRASS.size.x * STADIUM_TEX_SIZE.x, STADIUM_GRASS.size.y * STADIUM_TEX_SIZE.y)
+	var board_rect := Rect2(ORIGIN, Vector2(Board.WIDTH, Board.HEIGHT) * CELL)
+	bg.scale = board_rect.size / grass_px.size            # 잔디 → 보드 정확히 덮기
+	bg.position = board_rect.position - grass_px.position * bg.scale
+	add_child(bg)
+	RenderingServer.set_default_clear_color(Color(0.043, 0.05, 0.09))   # 이미지 외곽 도시 그리드의 남색과 동일 — 빈틈 무감각
 
 ## ── 클릭 처리 ──
 func _on_piece_clicked(id: int) -> void:
