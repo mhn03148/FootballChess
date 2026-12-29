@@ -70,9 +70,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.60 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.61 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.60 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.61 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1913,6 +1913,8 @@ func _build_player_card() -> void:
 		info_detail_lbl.add_theme_font_size_override("font_size", 10)
 		info_detail_lbl.custom_minimum_size = Vector2(0, 14)
 		info_detail_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER   # 설명도 중앙 정렬 (v0.8.60)
+		pvx.reset_size()              # 자식 축소 반영해 최소 크기로 재계산 (v0.8.61)
+		pvx.size = Vector2(196, 110)  # 자식 축소 후 크기 재확정 — 480px 확장 버그 수정 (v0.8.61)
 		info_panel.visible = false
 
 func _card_panel(pos: Vector2, sz: Vector2, radius: int, col: Color) -> Panel:
@@ -1982,8 +1984,8 @@ func _show_player_card(p: Player) -> void:
 		st += "\n공 소유!"
 	_card_stats_lbl.text = st
 	# 3배 확대(화면 높이 한도) + 경기장 세로 중앙, 경기장 좌측 가장자리 부착 (v0.8.29)
+	player_card.visible = true   # 배치 계산의 visible 가드를 통과시키고 먼저 켠다 (v0.8.61)
 	_place_player_card()
-	player_card.visible = true
 
 func _hide_player_card() -> void:
 	if player_card != null:
