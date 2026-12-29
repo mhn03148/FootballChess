@@ -45,9 +45,9 @@ var ui_layer: CanvasLayer
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.6 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.7 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.6 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.7 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -279,11 +279,12 @@ func _build_ui() -> void:
 	ips.border_color = Color(0.85, 0.86, 0.92, 1.0)
 	ips.set_border_width_all(2)
 	ips.set_corner_radius_all(6)
-	ips.content_margin_left = 10
-	ips.content_margin_right = 10
-	ips.content_margin_top = 8
-	ips.content_margin_bottom = 8
+	ips.content_margin_left = 14
+	ips.content_margin_right = 14
+	ips.content_margin_top = 12
+	ips.content_margin_bottom = 12
 	info_panel.add_theme_stylebox_override("panel", ips)
+	info_panel.custom_minimum_size = Vector2(360, 0)
 	# CanvasLayer(화면 좌표)에 담아 _apply_fit 스케일 영향 없이 항상 우하단 표시 (v0.8.6)
 	ui_layer = CanvasLayer.new()
 	ui_layer.layer = 10
@@ -296,16 +297,16 @@ func _build_ui() -> void:
 	pv.add_theme_constant_override("separation", 4)
 	info_panel.add_child(pv)
 	info_title_lbl = Label.new()
-	info_title_lbl.add_theme_font_size_override("font_size", 14)
+	info_title_lbl.add_theme_font_size_override("font_size", 19)
 	info_title_lbl.add_theme_color_override("font_color", Color(1, 0.9, 0.3))
 	pv.add_child(info_title_lbl)
 	info_stats_lbl = Label.new()
-	info_stats_lbl.add_theme_font_size_override("font_size", 13)
+	info_stats_lbl.add_theme_font_size_override("font_size", 17)
 	pv.add_child(info_stats_lbl)
 	var grid := GridContainer.new()
 	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 5)
-	grid.add_theme_constant_override("v_separation", 5)
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
 	pv.add_child(grid)
 	chips["S"] = _make_key_chip("S 슛", _on_chip_pressed.bind("S"))
 	chips["P"] = _make_key_chip("P 패스", _on_chip_pressed.bind("P"))
@@ -316,9 +317,9 @@ func _build_ui() -> void:
 	for k in ["S", "P", "C", "E", "T", "D"]:
 		grid.add_child(chips[k])
 	info_detail_lbl = Label.new()
-	info_detail_lbl.add_theme_font_size_override("font_size", 12)
+	info_detail_lbl.add_theme_font_size_override("font_size", 15)
 	info_detail_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info_detail_lbl.custom_minimum_size = Vector2(264, 88)
+	info_detail_lbl.custom_minimum_size = Vector2(330, 132)
 	info_detail_lbl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	pv.add_child(info_detail_lbl)
 
@@ -1245,7 +1246,7 @@ func _animate_shot_wide(from_px: Vector2, attacking_y: int, on_done: Callable) -
 func _make_key_chip(txt: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = txt
-	b.custom_minimum_size = Vector2(84, 30)
+	b.custom_minimum_size = Vector2(104, 40)
 	b.focus_mode = Control.FOCUS_NONE
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.12, 0.13, 0.16, 1.0)
@@ -1259,7 +1260,7 @@ func _make_key_chip(txt: String, cb: Callable) -> Button:
 	b.add_theme_stylebox_override("pressed", sbp)
 	b.add_theme_color_override("font_color", Color(0.95, 0.95, 1.0))
 	b.add_theme_color_override("font_disabled_color", Color(0.45, 0.46, 0.52))
-	b.add_theme_font_size_override("font_size", 13)
+	b.add_theme_font_size_override("font_size", 16)
 	b.pressed.connect(cb)
 	return b
 
@@ -1267,8 +1268,13 @@ func _make_key_chip(txt: String, cb: Callable) -> Button:
 func _update_player_panel() -> void:
 	if info_panel == null or tm == null:
 		return
-	# 내용 갱신 후 우하단에 다시 고정 (컨텐츠 크기 변화 대응 — v0.8.6)
-	info_panel.call_deferred("set_anchors_and_offsets_preset", Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
+	# x = 메시지 박스와 동일 위치, y = 화면 하단에 붙임 (v0.8.7)
+	info_panel.reset_size()
+	await get_tree().process_frame
+	var vs: Vector2 = get_viewport_rect().size
+	var msg_x: float = info_label.get_global_rect().position.x
+	var pw: float = info_panel.size.x
+	info_panel.position = Vector2(clampf(msg_x, 16.0, maxf(16.0, vs.x - pw - 16.0)), vs.y - info_panel.size.y - 16.0)
 	var sel: Player = selected_player
 	var my_turn: bool = sel != null and sel.team == tm.current_team
 	var has_ball: bool = sel != null and tm.ball.owner == sel
