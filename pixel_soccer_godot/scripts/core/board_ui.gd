@@ -1879,7 +1879,7 @@ func _toggle_card_hand(force: Variant = null) -> void:
 	var n: int = hand.size()
 	var bw: float = 170.0 * n + 14.0 * (n - 1)
 	# 우하단 정보 패널(약 560px)과 겹치지 않게 좌측 영역 중앙 정렬
-	var bx: float = clampf((vs.x - bw) / 2.0, 8.0, maxf(8.0, vs.x - 570.0 - bw))
+	var bx: float = clampf((vs.x - bw) / 2.0, 8.0, maxf(8.0, vs.x - 640.0 - bw))
 	card_hand_box.position = Vector2(bx, vs.y + 20.0)   # 화면 아래에서 시작
 	card_hand_box.size = Vector2(bw, 238)
 	for t: int in hand:
