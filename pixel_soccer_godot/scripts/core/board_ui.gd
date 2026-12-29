@@ -47,9 +47,9 @@ var dice_rows: VBoxContainer
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.10 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.11 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.10 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.11 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -793,7 +793,7 @@ func _execute_pass(pt: Player) -> void:
 	_update_info()
 	# 경로상 상대 수비수가 있는지 미리 계산 (§7: 있을 때만 차단 주사위)
 	var has_blocker := false
-	var path: Array[Vector2i] = board.line_path(passer.pos, pt.pos)
+	var path: Array[Vector2i] = board.pass_path(passer.pos, pt.pos)
 	for cell: Vector2i in path:
 		for p: Player in tm.players:
 			if p.is_on_field() and p.team != passer.team and p.pos == cell:

@@ -91,6 +91,48 @@ func line_path(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
 		path.append(cur)
 	return path
 
+func pass_path(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
+	## 패스 경로: 직선(가로/세로/대각) 또는 "직선 1구간 후 대각선으로 1회 꺾임" (v0.8.11)
+	## 중간 칸들(도착 칸 제외) 반환. 성립하지 않으면 빈 배열.
+	# 1) 같은 직선상(가로/세로/대각) → 기존 직선 경로
+	if straight_direction(from, to) != Vector2i(999, 999):
+		return line_path(from, to)
+	# 2) 직선 구간 → 대각선 구간 (꺾임 1회)
+	var dx: int = to.x - from.x
+	var dy: int = to.y - from.y
+	var ax: int = absi(dx)
+	var ay: int = absi(dy)
+	if ax == ay:
+		return []  # 대각 직선은 위에서 처리 — 여기선 성립 안 함
+	var bend: Vector2i
+	if ax > ay:
+		# 가로로 (ax-ay)칸 → 대각으로 ay칸
+		bend = Vector2i(from.x + (ax - ay) * signi(dx), from.y)
+	else:
+		# 세로로 (ay-ax)칸 → 대각으로 ax칸
+		bend = Vector2i(from.x, from.y + (ay - ax) * signi(dy))
+	var d1: Vector2i = straight_direction(from, bend)
+	if d1 == Vector2i(999, 999) or (d1.x != 0 and d1.y != 0):
+		return []  # 첫 구간은 가로/세로 직선만 (대각 꺾임은 1회)
+	var d2: Vector2i = straight_direction(bend, to)
+	if d2 == Vector2i(999, 999) or d2.x == 0 or d2.y == 0:
+		return []  # 두 번째 구간은 대각선
+	var path: Array[Vector2i] = []
+	var cur: Vector2i = from
+	while cur != bend:
+		cur += d1
+		if cur != bend:
+			path.append(cur)
+	cur = bend
+	while cur != to:
+		cur += d2
+		if cur != to:
+			path.append(cur)
+	for c: Vector2i in path:
+		if not in_play(c) and not is_goal_cell(c):
+			return []  # 경로가 보드 밖으로 나가면 무효
+	return path
+
 func shot_paths(from: Vector2i, attacking_y: int) -> Array:
 	## 슛 경로 후보 전부: 직선으로 가다가 대각선으로 1회 전환 가능 (§8)
 	## 반환: [{ "cells": 중간칸들, "goal": 골대칸, "distance": 칸수 }, ...]

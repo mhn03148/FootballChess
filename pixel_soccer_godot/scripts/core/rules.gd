@@ -20,7 +20,8 @@ func pass_targets(board: Board, ball: Ball, passer: Player, players: Array) -> A
 		var dist: int = board.manhattan_like_distance(passer.pos, p.pos)
 		if dist < 1 or dist > rng:
 			continue
-		if board.straight_direction(passer.pos, p.pos) == Vector2i(999, 999):
+		# 경로: 직선 또는 직선+대각 꺾임 1회 (v0.8.11) — 인접 1칸은 항상 가능
+		if dist > 1 and board.pass_path(passer.pos, p.pos).is_empty():
 			continue
 		targets.append(p)
 	return targets
@@ -28,7 +29,7 @@ func pass_targets(board: Board, ball: Ball, passer: Player, players: Array) -> A
 ## 패스 실행 — 경로상 수비수 차단 판정 포함
 ## 반환: { "success": bool, "receiver": Player, "interceptor": Player|null }
 func try_pass(board: Board, ball: Ball, passer: Player, receiver: Player, players: Array) -> Dictionary:
-	var path: Array[Vector2i] = board.line_path(passer.pos, receiver.pos)
+	var path: Array[Vector2i] = board.pass_path(passer.pos, receiver.pos)
 	if path.is_empty() and board.manhattan_like_distance(passer.pos, receiver.pos) > 1:
 		return { "success": false, "reason": "not_a_straight_line", "receiver": null, "interceptor": null }
 
