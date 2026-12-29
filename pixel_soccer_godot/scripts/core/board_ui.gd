@@ -70,9 +70,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.49 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.50 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.49 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.50 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -648,6 +648,9 @@ func _input(event: InputEvent) -> void:
 		if click_debug != null:
 			click_debug.text = "클릭 %d @ %s" % [click_count, _px_to_cell(get_global_mouse_position())]
 		print("[마우스] 클릭 감지 pos=", get_global_mouse_position())
+		if _over_card_ui():   # 손패 카드·선수 카드 위 클릭 — 카드 능력만 쓰고 보드는 무시 (v0.8.50)
+			get_viewport().set_input_as_handled()
+			return
 	if game_over:
 		return
 	# ── 마우스 클릭: 빈 칸 이동 / 태클 / 드리블 (§6, §9) ──
@@ -1840,12 +1843,12 @@ func _build_player_card() -> void:
 	player_card = Control.new()
 	_no_mouse(player_card)
 	player_card.position = Vector2(16, 150)
-	player_card.size = Vector2(240, 480)
+	player_card.size = Vector2(240, 336)
 	player_card.visible = false
 	ui_layer.add_child(player_card)
 	_card_bg_root = Control.new()
 	_no_mouse(_card_bg_root)
-	_card_bg_root.size = Vector2(240, 480)
+	_card_bg_root.size = Vector2(240, 336)
 	player_card.add_child(_card_bg_root)
 	# 노드 조합 프레임 — PNG 로드 실패 시에도 카드 형태 유지
 	_card_panel(Vector2(0, 0), Vector2(240, 336), 16, Color(0.11, 0.1, 0.13))
@@ -1857,7 +1860,6 @@ func _build_player_card() -> void:
 	_card_panel(Vector2(36, 220), Vector2(68, 46), 8, Color(0.12, 0.11, 0.14))
 	_card_panel(Vector2(136, 220), Vector2(68, 46), 8, Color(0.12, 0.11, 0.14))
 	_card_panel(Vector2(20, 278), Vector2(200, 43), 8, Color(0.12, 0.11, 0.14))
-	_card_panel(Vector2(0, 336), Vector2(240, 144), 16, Color(0.11, 0.1, 0.13))  # 정보 패널 확장 영역 (v0.8.47)
 	_card_tex = TextureRect.new()
 	_no_mouse(_card_tex)
 	_card_tex.position = Vector2.ZERO
@@ -1876,8 +1878,8 @@ func _build_player_card() -> void:
 		info_panel.remove_child(pvx)
 		pvx.remove_child(info_title_lbl)
 		pvx.remove_child(info_stats_lbl)
-		pvx.position = Vector2(14, 342)
-		pvx.size = Vector2(212, 132)
+		pvx.position = Vector2(16, 222)   # 원래 선수 정보(ATK/DEF·설명) 영역 위에 겹침 (v0.8.50)
+		pvx.size = Vector2(208, 102)
 		pvx.clip_contents = true
 		player_card.add_child(pvx)
 		for k in chips:
@@ -2151,7 +2153,7 @@ func _place_player_card() -> void:
 		return
 	var mid_l := to_global(Vector2(ORIGIN.x, ORIGIN.y + Board.HEIGHT * CELL / 2.0))
 	var vsz := get_viewport_rect().size
-	var s3: float = minf(minf(3.0, (vsz.y - 24.0) / 480.0), maxf(1.4, mid_l.x / 240.0))
+	var s3: float = minf(minf(3.0, (vsz.y - 24.0) / 336.0), maxf(1.4, mid_l.x / 240.0))
 	player_card.scale = Vector2(s3, s3)
 	var cw: float = player_card.size.x * s3
 	var ch: float = player_card.size.y * s3
@@ -2336,3 +2338,15 @@ func _swap_hand_if_team_changed() -> void:
 			card_hand_box.position.y = vs2.y + 24.0
 			var up := create_tween()
 			up.tween_property(card_hand_box, "position:y", vs2.y - 74.0, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT))
+
+
+## 카드 UI 위 클릭 판정 — 손패 카드·선수 카드 위에서는 보드 클릭(이동·태클) 무시 (v0.8.50)
+func _over_card_ui() -> bool:
+	var mp := get_viewport().get_mouse_position()
+	if player_card != null and player_card.visible and player_card.get_global_rect().has_point(mp):
+		return true
+	if card_hand_root != null and card_hand_root.visible:
+		for c in card_hand_box.get_children():
+			if c is Control and (c as Control).get_global_rect().has_point(mp):
+				return true
+	return false
