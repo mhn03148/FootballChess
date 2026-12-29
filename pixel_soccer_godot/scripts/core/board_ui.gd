@@ -65,9 +65,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.42 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.43 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.42 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.43 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1731,6 +1731,17 @@ func _load_tex(rel: String) -> Texture2D:
 	print("[에셋] 임포트 캐시 없음 — 직접 파싱 로드: ", rel)
 	return ImageTexture.create_from_image(img)
 
+## 카드 아트 전용 로드 — 임포트 캐시를 건너뛰고 PNG 원본 바이트를 항상 직접 파싱 (v0.8.43)
+## 구버전 캐시(구 비율 텍스처)가 남아 있어도 새 그림이 그대로 반영된다
+func _load_tex_fresh(rel: String) -> Texture2D:
+	var f := FileAccess.open("res://" + rel, FileAccess.READ)
+	if f == null:
+		return null
+	var img := Image.new()
+	if img.load_png_from_buffer(f.get_buffer(f.get_length())) != OK:
+		return null
+	return ImageTexture.create_from_image(img)
+
 ## ── 선수 정보 카드 — 트레이딩 카드 스타일 팝업, 노드 프레임 + PNG 오버레이 (v0.8.27) ──
 func _build_player_card() -> void:
 	player_card = Control.new()
@@ -1901,7 +1912,9 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 	var win := _sub_panel(card, Vector2(24, 64), Vector2(182, 158), 6, Color(0.80, 0.85, 0.95))
 	win.clip_contents = true
 	var art := TextureRect.new()
-	art.texture = _load_tex("assets/%s.png" % CARD_ART.get(t, "cardart_stamina"))
+	art.texture = _load_tex_fresh("assets/%s.png" % CARD_ART.get(t, "cardart_stamina"))
+	if art.texture == null:
+		art.texture = _load_tex("assets/%s.png" % CARD_ART.get(t, "cardart_stamina"))
 	art.position = Vector2.ZERO
 	art.size = Vector2(182, 158)   # 창 전체 — KEEP_ASPECT_COVERED: 비율 유지하며 빈 공간 없이 꽉 채움 (v0.8.39)
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
