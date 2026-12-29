@@ -65,9 +65,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.32 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.33 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.32 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.33 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -449,7 +449,7 @@ func _build_ui() -> void:
 	add_child(dice_label)
 
 	click_debug = Label.new()
-	click_debug.position = Vector2(60, ORIGIN.y + Board.HEIGHT * CELL + 8)
+	click_debug.position = Vector2(60, 6)
 	click_debug.size = Vector2(420, 26)
 	click_debug.add_theme_font_size_override("font_size", 13)
 	click_debug.add_theme_color_override("font_color", Color(1, 0.3, 0.3))
@@ -571,6 +571,10 @@ func _on_piece_clicked(id: int) -> void:
 		if selected_player != null and tm.ball.owner == selected_player \
 				and board.manhattan_like_distance(selected_player.pos, p.pos) == 1:
 			var res: Dictionary = tm.move_into_opponent(selected_player, p)
+			var _rc: Dictionary = res.get("result", res)
+			if str(_rc.get("outcome", "")) == "red":
+				_apply_red_card(selected_player)
+				_show_result("레드 카드", { "type": "레드 카드 — 퇴장" })
 			_show_result("드리블", res.get("result", res))
 	_update_info()
 
@@ -689,6 +693,10 @@ func _input(event: InputEvent) -> void:
 				if tm.ball.owner == occupant:
 					resolving = true
 					var res2: Dictionary = tm.move_into_opponent(selected_player, occupant)
+					var _rc: Dictionary = res2.get("result", res2)
+					if str(_rc.get("outcome", "")) == "red":
+						_apply_red_card(selected_player)
+						_show_result("레드 카드", { "type": "레드 카드 — 퇴장" })
 					var r2: Dictionary = res2.get("result", res2)
 					# ① 주사위 확정 → ② 결과 표시·동기화 (v0.6.4)
 					_dice_then(Dice.last_eye, Dice.last_is_sum, func() -> void:
@@ -736,12 +744,7 @@ func _input(event: InputEvent) -> void:
 				_clear_selection()
 				_update_info()
 			KEY_C:
-				var ctype: int = tm.deck.first_card(tm.current_team)
-				if ctype == -1:
-					_show_result("카드", { "ok": false, "message": "손에 카드가 없습니다" })
-				else:
-					var res: Dictionary = tm.use_card(ctype)
-					_show_result("카드(%s)" % tm.deck.card_name(ctype), res)
+				_toggle_card_hand()
 
 
 func _do_pass_menu() -> void:
@@ -1816,7 +1819,7 @@ func _show_player_card(p: Player) -> void:
 	# 3배 확대(화면 높이 한도) + 경기장 세로 중앙, 경기장 좌측 가장자리 부착 (v0.8.29)
 	var mid_l := to_global(Vector2(ORIGIN.x, ORIGIN.y + Board.HEIGHT * CELL / 2.0))
 	var vsz := get_viewport_rect().size
-	var s3: float = minf(3.0, (vsz.y - 24.0) / 336.0)
+	var s3: float = minf(minf(3.0, (vsz.y - 24.0) / 336.0), maxf(1.4, mid_l.x / 240.0))
 	player_card.scale = Vector2(s3, s3)
 	var cw: float = player_card.size.x * s3
 	var ch: float = player_card.size.y * s3
@@ -1877,23 +1880,25 @@ func _toggle_card_hand(force: Variant = null) -> void:
 	var vs := get_viewport_rect().size
 	card_hand_root.size = vs
 	var n: int = hand.size()
-	var bw: float = 170.0 * n + 14.0 * (n - 1)
+	var bw: float = 230.0 * n + 10.0 * (n - 1)
 	# 우하단 정보 패널(약 560px)과 겹치지 않게 좌측 영역 중앙 정렬
 	var bx: float = clampf((vs.x - bw) / 2.0, 8.0, maxf(8.0, vs.x - 640.0 - bw))
 	card_hand_box.position = Vector2(bx, vs.y + 20.0)   # 화면 아래에서 시작
 	card_hand_box.size = Vector2(bw, 238)
-	for t: int in hand:
-		card_hand_box.add_child(_make_hand_card(t))
+	for i in n:
+		card_hand_box.add_child(_make_hand_card(hand[i], i, n))
 	card_hand_root.visible = true
 	var rise := create_tween()
-	rise.tween_property(card_hand_box, "position:y", vs.y - 252.0, 0.35) \
+	rise.tween_property(card_hand_box, "position:y", vs.y - 338.0, 0.35) \
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
-func _make_hand_card(t: int) -> Panel:
+func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 	var card := Panel.new()
-	card.custom_minimum_size = Vector2(170, 238)
-	card.size = Vector2(170, 238)
-	card.pivot_offset = Vector2(85, 119)
+	card.custom_minimum_size = Vector2(230, 322)
+	card.size = Vector2(230, 322)
+	card.pivot_offset = Vector2(115, 322)  # 하단 중심 피벗 → 부채꼴 회전 (v0.8.33)
+	var rot: float = 0.0 if total == 1 else (-1.0 + 2.0 * float(idx) / float(total - 1)) * minf(0.20, 0.075 * float(total - 1))
+	card.rotation = rot
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.09, 0.08, 0.12, 0.98)
 	sb.border_color = Color(1, 0.84, 0.35)
@@ -1903,8 +1908,8 @@ func _make_hand_card(t: int) -> Panel:
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	var art := TextureRect.new()
 	art.texture = _load_tex("assets/%s.png" % CARD_ART.get(t, "cardart_stamina"))
-	art.position = Vector2(10, 10)
-	art.size = Vector2(150, 140)
+	art.position = Vector2(14, 14)
+	art.size = Vector2(202, 190)
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_SCALE
 	art.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -1912,18 +1917,18 @@ func _make_hand_card(t: int) -> Panel:
 	card.add_child(art)
 	var nm := Label.new()
 	nm.text = tm.deck.card_name(t)
-	nm.position = Vector2(10, 154)
-	nm.size = Vector2(150, 26)
-	nm.add_theme_font_size_override("font_size", 17)
+	nm.position = Vector2(14, 210)
+	nm.size = Vector2(202, 32)
+	nm.add_theme_font_size_override("font_size", 21)
 	nm.add_theme_color_override("font_color", Color(1, 0.9, 0.4))
 	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(nm)
 	var ds := Label.new()
 	ds.text = CARD_DESCS.get(t, "")
-	ds.position = Vector2(10, 184)
-	ds.size = Vector2(150, 46)
-	ds.add_theme_font_size_override("font_size", 12)
+	ds.position = Vector2(14, 248)
+	ds.size = Vector2(202, 64)
+	ds.add_theme_font_size_override("font_size", 15)
 	ds.add_theme_color_override("font_color", Color(0.92, 0.93, 0.97))
 	ds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ds.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1932,7 +1937,7 @@ func _make_hand_card(t: int) -> Panel:
 	card.add_child(ds)
 	card.mouse_entered.connect(func() -> void:
 		var z := create_tween()
-		z.tween_property(card, "scale", Vector2(1.22, 1.22), 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT))
+		z.tween_property(card, "scale", Vector2(1.28, 1.28), 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT))
 	card.mouse_exited.connect(func() -> void:
 		var z := create_tween()
 		z.tween_property(card, "scale", Vector2.ONE, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN))
@@ -1951,3 +1956,19 @@ func _play_card_from_hand(t: int) -> void:
 		var why: String = str(res.get("reason", ""))
 		var msg := "같은 종류는 경기당 1회입니다" if why == "already_used_this_match" else ("지금은 사용할 수 없는 상태입니다" if why != "not_in_hand" else "손패에 없습니다")
 		_show_result("카드 사용 불가", { "message": msg })
+
+
+## 레드카드 퇴장 — 말 숨김 + 공 소실 처리, 모든 태클 경로 공용 (v0.8.33)
+func _apply_red_card(p: Player) -> void:
+	if p == null or p.sent_off:
+		return
+	p.sent_off = true
+	var nd: Node2D = piece_nodes.get(p.id)
+	if nd != null:
+		nd.visible = false
+	if tm.ball.owner == p:
+		tm.ball.owner = null
+		ball_marker.visible = false
+	_clear_hints()
+	_clear_path_dots()
+	_update_info()
