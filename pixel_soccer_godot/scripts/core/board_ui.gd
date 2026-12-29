@@ -65,9 +65,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.41 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.42 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.41 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.42 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1817,13 +1817,7 @@ func _show_player_card(p: Player) -> void:
 		lines += "\n공 소유!"
 	_card_stats_lbl.text = lines
 	# 3배 확대(화면 높이 한도) + 경기장 세로 중앙, 경기장 좌측 가장자리 부착 (v0.8.29)
-	var mid_l := to_global(Vector2(ORIGIN.x, ORIGIN.y + Board.HEIGHT * CELL / 2.0))
-	var vsz := get_viewport_rect().size
-	var s3: float = minf(minf(3.0, (vsz.y - 24.0) / 336.0), maxf(1.4, mid_l.x / 240.0))
-	player_card.scale = Vector2(s3, s3)
-	var cw: float = player_card.size.x * s3
-	var ch: float = player_card.size.y * s3
-	player_card.position = Vector2(maxf(mid_l.x - cw - 12.0, 8.0), clampf(mid_l.y - ch / 2.0, 8.0, maxf(8.0, vsz.y - ch - 8.0)))
+	_place_player_card()
 	player_card.visible = true
 
 func _hide_player_card() -> void:
@@ -1861,6 +1855,7 @@ func _build_card_hand() -> void:
 	card_hand_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card_hand_box.add_theme_constant_override("separation", 14)
 	card_hand_root.add_child(card_hand_box)
+	get_viewport().size_changed.connect(_on_viewport_resized)   # 창 크기 변경 시 카드 위치 추적 (v0.8.42)
 
 func _toggle_card_hand(force: Variant = null) -> void:
 	if force != null:
@@ -1877,20 +1872,11 @@ func _toggle_card_hand(force: Variant = null) -> void:
 		return
 	for c in card_hand_box.get_children():
 		c.queue_free()
-	var vs := get_viewport_rect().size
-	card_hand_root.size = vs
 	var n: int = hand.size()
-	var bw: float = 230.0 * n + 10.0 * (n - 1)
-	# 우하단 정보 패널(약 560px)과 겹치지 않게 좌측 영역 중앙 정렬
-	var bx: float = clampf((vs.x - bw) / 2.0, 8.0, maxf(8.0, vs.x - 640.0 - bw))
-	card_hand_box.position = Vector2(bx, vs.y + 20.0)   # 화면 아래에서 시작
-	card_hand_box.size = Vector2(bw, 238)
 	for i in n:
 		card_hand_box.add_child(_make_hand_card(hand[i], i, n))
 	card_hand_root.visible = true
-	var rise := create_tween()
-	rise.tween_property(card_hand_box, "position:y", vs.y - 338.0, 0.35) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_layout_card_hand(true, n)
 
 func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 	var card := Panel.new()
@@ -2014,3 +2000,39 @@ func _tuck_card_hand() -> void:
 	t.tween_property(card_hand_box, "position:y", vs.y + 24.0, 0.22) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	t.tween_callback(func() -> void: card_hand_root.visible = false)
+
+
+## ── 카드 UI 반응형 배치 — 창 크기가 바뀌어도 선수 카드·손패가 화면에 맞게 재배치 (v0.8.42) ──
+func _place_player_card() -> void:
+	if player_card == null or not player_card.visible:
+		return
+	var mid_l := to_global(Vector2(ORIGIN.x, ORIGIN.y + Board.HEIGHT * CELL / 2.0))
+	var vsz := get_viewport_rect().size
+	var s3: float = minf(minf(3.0, (vsz.y - 24.0) / 336.0), maxf(1.4, mid_l.x / 240.0))
+	player_card.scale = Vector2(s3, s3)
+	var cw: float = player_card.size.x * s3
+	var ch: float = player_card.size.y * s3
+	player_card.position = Vector2(maxf(mid_l.x - cw - 12.0, 8.0), clampf(mid_l.y - ch / 2.0, 8.0, maxf(8.0, vsz.y - ch - 8.0)))
+
+func _layout_card_hand(animate_rise: bool = false, count: int = -1) -> void:
+	if card_hand_root == null or not card_hand_root.visible:
+		return
+	var vs := get_viewport_rect().size
+	card_hand_root.size = vs
+	var n: int = count if count >= 0 else card_hand_box.get_child_count()
+	var bw: float = 230.0 * n + 10.0 * maxi(0, n - 1)
+	# 우하단 정보 패널(약 560px)과 겹치지 않게 좌측 영역 중앙 정렬
+	var bx: float = clampf((vs.x - bw) / 2.0, 8.0, maxf(8.0, vs.x - 640.0 - bw))
+	card_hand_box.size = Vector2(bw, 238)
+	if animate_rise:
+		card_hand_box.position = Vector2(bx, vs.y + 20.0)   # 화면 아래에서 시작
+		var rise := create_tween()
+		rise.tween_property(card_hand_box, "position:y", vs.y - 338.0, 0.35) \
+			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	else:
+		card_hand_box.position = Vector2(bx, vs.y - 338.0)
+
+func _on_viewport_resized() -> void:
+	_place_player_card()
+	if hand_open and card_hand_root != null and card_hand_root.visible:
+		_layout_card_hand(false)
