@@ -282,7 +282,14 @@ func _end_half() -> void:
 	if half == 1:
 		half = 2
 		turn_in_half = 1
-		board.swap_sides()   # 후반 진영 교체 (§12)
+		board.swap_sides()   # 후반 진영 교체 (§12) — 공격 방향 전환
+		# v0.8.22: 선수 위치도 세로축 미러 전환해야 진영 교체가 실제로 일어난다.
+		# (이전에는 방향만 뒤집혀 공격 골대가 멀어져 슛이 비활성화되는 문제)
+		for pl: Player in players:
+			if pl.is_on_field():
+				pl.pos.y = Board.HEIGHT - 1 - pl.pos.y
+				pl.home_pos = pl.pos  # 포메이션 기준점도 미러 위치로 갱신
+		ball.set_free(Vector2i(4, 7))  # 중앙 킥오프
 		state = State.KICKOFF
 		half_ended.emit(half)
 	else:

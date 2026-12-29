@@ -50,9 +50,9 @@ var _path_dot_cells: Array[Vector2i] = []
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.21 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.22 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.21 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.22 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -69,6 +69,7 @@ func _ready() -> void:
 	tm.pickup_resolved.connect(_on_ball_pickup)
 	Dice.rolled.connect(_on_dice_rolled)
 	tm.turn_started.connect(_on_turn_started)
+	tm.half_ended.connect(_on_half_ended)
 	tm.start_turn()
 	_begin_kickoff()
 	_update_info()
@@ -1246,6 +1247,20 @@ func _on_action_resolved(res: Dictionary) -> void:
 				node.visible = false
 	if tm.ball != null:
 		ball_node.position = _cell_to_px(tm.ball.pos)
+
+## 후반 시작 — 미러 전환된 선수 위치를 화면에 동기화하고 중앙 킥오프 (v0.8.22)
+func _on_half_ended(half: int) -> void:
+	_clear_selection()
+	_clear_path_dots()
+	for p: Player in tm.players:
+		var nd: Node2D = piece_nodes.get(p.id)
+		if nd != null:
+			nd.position = _cell_to_px(p.pos)
+	ball_node.position = _cell_to_px(tm.ball.pos)
+	ball_marker.visible = false
+	ball_node.visible = true
+	_begin_kickoff()
+	_update_info()
 
 func _on_turn_started(team: int, half: int, turn_in_half: int) -> void:
 	selected_player = null
