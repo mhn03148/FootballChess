@@ -70,6 +70,8 @@ func can_move_player(p: Player) -> bool:
 
 func move_player(p: Player, to: Vector2i) -> Dictionary:
 	## 단순 이동 (접촉 없음) — 8방향 1칸 (§6)
+	if state == State.GOAL_KICK and ball.owner != null and p == ball.owner:
+		return { "ok": false, "reason": "gk_no_move" }  # 골킥 GK는 패스만 가능 (v0.8.2)
 	if moves_left <= 0 or not board.in_play(to):
 		return { "ok": false }
 	var occupied: Dictionary = _occupied_cells(p)
@@ -138,6 +140,8 @@ func do_pass(receiver: Player) -> Dictionary:
 	var passer: Player = ball.owner
 	var res: Dictionary = Rules.try_pass(board, ball, passer, receiver, players)
 	pass_used = true
+	if state == State.GOAL_KICK:
+		state = State.MOVE_PHASE  # 골킥 패스 완료 — 정상 플레이 재개 (v0.8.2)
 	action_resolved.emit(res)
 	_check_phase_transition()
 	# 수신자 1칸 이동은 UI 단계에서 MOVE 보류칸으로 처리 → complete_receiver_step()
@@ -155,6 +159,8 @@ func do_shot() -> Dictionary:
 	## 슛 — 슛 존 안에서만 (§8). GK가 골대 칸 밖이면 선방 판정 없음 (§6)
 	if ball.owner == null or ball.owner.team != current_team:
 		return { "ok": false }
+	if shot_occurred_this_turn:
+		return { "ok": false, "reason": "shot_used" }  # 슛은 한 턴에 한 번 (v0.8.2)
 	var shooter: Player = ball.owner
 	var gk: Player = _find_goalkeeper_of(1 - current_team)
 	var gk_in_goal := false
@@ -167,7 +173,10 @@ func do_shot() -> Dictionary:
 		score[current_team] += 1
 		state = State.KICKOFF  # 중앙 킥오프로 재개 (§10)
 	elif res.get("goal_kick") == true:
-		state = State.GOAL_KICK
+		# 골킥 — 수비 GK 팀으로 턴 전환 후 골킥 턴 시작 (v0.8.2)
+		_end_turn_if_done()
+		if state == State.MOVE_PHASE:  # 하프 종료와 겹치면 하프 상태 유지
+			state = State.GOAL_KICK
 	return res
 
 func use_card(card: CardDeck.CardType) -> Dictionary:

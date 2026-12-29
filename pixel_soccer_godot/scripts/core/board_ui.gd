@@ -39,9 +39,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.1 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.2 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.1 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.2 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -487,6 +487,12 @@ func _input(event: InputEvent) -> void:
 					_update_info()
 					get_viewport().set_input_as_handled()
 					return
+				if tm.state == tm.State.GOAL_KICK and tm.ball.owner == selected_player:
+					# 골킥 GK — 태클·드리블 불가, 패스만 (v0.8.2)
+					_show_result("골킥", { "message": "GK는 골킥 시 패스만 가능합니다" })
+					_update_info()
+					get_viewport().set_input_as_handled()
+					return
 				if tm.ball.owner == occupant:
 					resolving = true
 					var res2: Dictionary = tm.move_into_opponent(selected_player, occupant)
@@ -561,12 +567,21 @@ func _do_pass_menu() -> void:
 func _do_shot() -> void:
 	if tm.ball.owner == null or tm.ball.owner.team != tm.current_team:
 		return
+	if tm.shot_occurred_this_turn:
+		# 슛은 한 턴에 한 번 (v0.8.2) — 주사위 없이 안내만
+		_show_result("슛", { "message": "슛은 한 턴에 한 번만 사용할 수 있습니다" })
+		_update_info()
+		return
 	resolving = true
 	var res: Dictionary = tm.do_shot()
 	# ① 거리 주사위 모션 확정 → ② 슛 결과 연출 (골 배너 / 킥오프 리셋) (v0.8.0)
 	_dice_then(Dice.last_eye, Dice.last_is_sum, func() -> void:
 		resolving = false
-		_show_result("슛", res)
+		_on_action_resolved(res)  # 공·선수 위치 동기화 (GK 소유 이관 반영 — v0.8.2)
+		if str(res.get("reason", "")) == "goal_line_out":
+			_show_result("골라인 아웃", { "message": "거리 부족 — 공은 상대 GK 소유(골킥)" })
+		else:
+			_show_result("슛", res)
 		if res.get("goal") == true:
 			_show_goal_banner()
 		_reset_positions_after_goal(res)
@@ -627,6 +642,10 @@ func _show_move_hints() -> void:
 	if tm.moves_left <= 0:
 		# 이동 횟수 소진 — 이동 경로 표시 없음 (v0.8.0)
 		_show_result("이동", { "message": "이동 횟수를 모두 사용했습니다" })
+		return
+	if tm.state == tm.State.GOAL_KICK and selected_player == tm.ball.owner:
+		# 골킥 GK — 이동 불가, 패스 전용 (v0.8.2)
+		_show_result("골킥", { "message": "GK는 골킥 시 패스만 가능합니다 (P)" })
 		return
 	for dx in range(-1, 2):
 		for dy in range(-1, 2):

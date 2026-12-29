@@ -113,6 +113,10 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 			if not board.in_play(nxt):
 				break
 			land = nxt
+		# 골라인 아웃 판정 — 거리 부족 슛은 골 라인 아웃, 공은 상대 GK 소유(골킥) (v0.8.2)
+		if gk != null and gk.is_on_field():
+			ball.with_owner(gk)
+			return { "goal": false, "reason": "goal_line_out", "goal_kick": true, "ball_owner": gk }
 		ball.set_free(land)
 		return { "goal": false, "reason": "short_distance", "ball_cell": land }
 
