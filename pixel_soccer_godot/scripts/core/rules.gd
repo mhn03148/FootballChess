@@ -137,7 +137,8 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 		var dist_to_goal: int = best_path["distance"]
 		var save_cap: int = _gk_save_cap(gk.def_, dist_to_goal)
 		if Dice.roll_at_most(save_cap):
-			return { "goal": false, "reason": "gk_save", "goal_kick": true }
+			ball.with_owner(gk)  # 세이브 — 공은 GK 소유 (v1.4)
+			return { "goal": false, "reason": "gk_save", "goal_kick": true, "ball_owner": gk }
 
 	# 골!
 	return { "goal": true }
@@ -187,7 +188,9 @@ func try_tackle(board: Board, ball: Ball, tackler: Player, carrier: Player, play
 	# 성공 눈 = (낮은 DEF + 1) ~ 높은 DEF (§3)
 	var success: bool = Dice.roll_in_range(low + 1, high)
 	if success:
-		# 공은 태클러 소유 + 패인 선수 1칸 뒤로 후퇴 (직선/대각만, 측면 불가) (§9)
+		# 태클러가 소지자 칸으로 이동(공 획득) + 패인 선수는 태클러 반대 방향 1칸 후퇴 (§9)
+		var carrier_cell: Vector2i = carrier.pos
+		tackler.pos = carrier_cell
 		ball.with_owner(tackler)
 		var retreated: bool = _retreat_one(board, carrier, tackler, players)
 		return { "outcome": "success", "ball_owner": tackler, "retreat_ok": retreated }
@@ -205,8 +208,11 @@ func _retreat_one(board: Board, carrier: Player, tackler: Player, players: Array
 	for p: Player in players:
 		if p.is_on_field() and p != carrier:
 			occupied[p.pos] = true
-	# 소지자 진행 방향을 알 수 없으므로, 태클러 위치에서 소지자 원래 위치를 벗어나는 직선/대각 방향 선택
+	# 후퇴 방향 = 태클러 → 소지자 방향을 8방향으로 정규화 (측면 태클도 후퇴 성립 — v1.4)
+	var away: Vector2i = board.straight_direction(tackler.pos, carrier.pos)
 	var candidates: Array[Vector2i] = []
+	if away != Vector2i(999, 999):
+		candidates.append(away)
 	for d: Vector2i in Board.DIRS_8:
 		var cell: Vector2i = tackler.pos  # 태클 후 태클러가 소지자 자리에 섬 → 후퇴는 그 반대편
 		# 후퇴 후보 = 소지자 원래 칸에서 태클러가 아닌 방향

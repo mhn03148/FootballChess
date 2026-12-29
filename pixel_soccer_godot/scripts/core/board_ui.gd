@@ -39,9 +39,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.0 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.1 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.0 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.1 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -481,6 +481,12 @@ func _input(event: InputEvent) -> void:
 				else:
 					_show_result("이동", { "ok": false, "reason": "1칸씩만 이동 가능 (인접 칸을 클릭하세요)" })
 			elif occupant.team != selected_player.team and board.manhattan_like_distance(selected_player.pos, cell) == 1:
+				if tm.moves_left <= 0:
+					# 이동 소진 — 태클·드리블 시도 불가 (§5)
+					_show_result("이동 소진", { "message": "이동 횟수가 남아있지 않습니다 — 태클·드리블 불가" })
+					_update_info()
+					get_viewport().set_input_as_handled()
+					return
 				if tm.ball.owner == occupant:
 					resolving = true
 					var res2: Dictionary = tm.move_into_opponent(selected_player, occupant)
@@ -1020,6 +1026,8 @@ func _reset_positions_after_goal(res: Dictionary) -> void:
 		tm.ball.set_free(Vector2i(4, 7))
 		ball_node.position = _cell_to_px(tm.ball.pos)
 		_clear_selection()
+		# 골 먹힌 쪽(실점 팀)부터 킥오프 (§10) — 득점 팀 턴을 정상 종료해 상대(실점 팀)로 전환
+		tm._end_turn_if_done()
 		_begin_kickoff()
 
 func _on_action_resolved(res: Dictionary) -> void:
