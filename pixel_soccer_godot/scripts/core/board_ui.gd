@@ -70,9 +70,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.54 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.55 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.54 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.55 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1042,7 +1042,7 @@ func _apply_fit() -> void:
 	s = clampf(s, 0.3, 3.0)
 	scale = Vector2(s, s)
 	position = ((ws - CONTENT_SIZE * s) / 2.0 - CONTENT_MIN * s).floor()
-	position.x += 24.0  # 선수 카드 외 전체 항목을 오른쪽으로 이동 — 카드 공간 확보 (v0.8.54, CanvasLayer 카드는 미영향)
+	position.x += 140.0  # 선수 카드 외 전체 항목을 오른쪽 끝까지 이동 — 카드 공간 최대 확보 (v0.8.55, CanvasLayer 카드는 미영향)
 
 func _on_ball_pickup(p: Player) -> void:
 	_show_result("공 획득", { "message": "%s이(가) 자유 공을 획득했습니다" % p.label() })
@@ -2181,7 +2181,7 @@ func _place_player_card() -> void:
 		return
 	var mid_l := to_global(Vector2(ORIGIN.x, ORIGIN.y + Board.HEIGHT * CELL / 2.0))
 	var vsz := get_viewport_rect().size
-	var s3: float = minf(minf(3.4, (vsz.y - 24.0) / 336.0), maxf(1.4, (mid_l.x - 22.0) / 240.0))
+	var s3: float = minf(minf(3.4, (vsz.y - 24.0) / 336.0), maxf(1.0, (mid_l.x - 22.0) / 240.0))  # 왼쪽 남는 폭에 맞춰 최대 크기 — 겹침 없음 (v0.8.55)
 	player_card.scale = Vector2(s3, s3)
 	var cw: float = player_card.size.x * s3
 	var ch: float = player_card.size.y * s3
