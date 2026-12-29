@@ -200,12 +200,13 @@ func try_tackle(board: Board, ball: Ball, tackler: Player, carrier: Player, play
 	# 성공 눈 = (낮은 DEF + 1) ~ 높은 DEF (§3)
 	var success: bool = Dice.roll_in_range(low + 1, high)
 	if success:
-		# 태클러가 소지자 칸으로 이동(공 획득) + 패인 선수는 태클러 반대 방향 1칸 후퇴 (§9)
-		var carrier_cell: Vector2i = carrier.pos
-		tackler.pos = carrier_cell
+		# 태클러 ↔ 소지자 위치 교환 (v0.8.17) — 태클러가 소지자 칸으로 가며 공 획득,
+		# 소지자는 태클러의 원래 칸으로. 밀려나거나 다른 칸으로 이동하지 않는다.
 		ball.with_owner(tackler)
-		var retreated: bool = _retreat_one(board, carrier, tackler, players)
-		return { "outcome": "success", "ball_owner": tackler, "retreat_ok": retreated }
+		var tackler_cell: Vector2i = tackler.pos
+		tackler.pos = carrier.pos
+		carrier.pos = tackler_cell
+		return { "outcome": "success", "ball_owner": tackler, "retreat_ok": true, "swapped": true }
 
 	# 실패 처리 — 수비력 열위면 프리킥, 동등 이상이면 옐로 (§9)
 	if tackler.def_ < carrier.def_:

@@ -50,9 +50,9 @@ var _path_dot_cells: Array[Vector2i] = []
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.16 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.17 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.16 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.17 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -540,14 +540,29 @@ func _input(event: InputEvent) -> void:
 		if board.in_play(cell) and selected_player != null and cell != selected_player.pos:
 			var occupant: Player = _occupant_at(cell)
 			if occupant == null:
-				if board.manhattan_like_distance(selected_player.pos, cell) == 1:
+				if selected_player.moved_this_turn:
+					# 체스 기물처럼 — 이동 기회는 선수당 1회 (v0.8.17)
+					_show_result("이동", { "ok": false, "message": "이번 턴에 이미 이동한 선수입니다" })
+				elif board.manhattan_like_distance(selected_player.pos, cell) == 1:
 					var res: Dictionary = tm.move_player(selected_player, cell)
 					if res.get("ok") == true:
 						_move_piece_visual(selected_player)
 					else:
 						_show_result("이동", res)
+				elif board.manhattan_like_distance(selected_player.pos, cell) == 2 and tm.ball.owner != selected_player:
+					var mid: Vector2i = _two_step_mid(selected_player.pos, cell)
+					if mid == Vector2i(999, 999):
+						_show_result("이동", { "ok": false, "message": "중간 칸이 막혀 2칸 이동 불가" })
+					else:
+						var res2: Dictionary = tm.move_player(selected_player, cell, mid)
+						if res2.get("ok") == true:
+							_move_piece_visual(selected_player)
+						else:
+							_show_result("이동", res2)
+				elif tm.ball.owner == selected_player:
+					_show_result("이동", { "ok": false, "message": "공 소유 선수는 1칸만 이동 가능" })
 				else:
-					_show_result("이동", { "ok": false, "reason": "1칸씩만 이동 가능 (인접 칸을 클릭하세요)" })
+					_show_result("이동", { "ok": false, "message": "2칸 이동 경로가 아닙니다 — 2칸 내 빈 칸을 클릭하세요" })
 			elif occupant.team != selected_player.team and board.manhattan_like_distance(selected_player.pos, cell) == 1:
 				if tm.moves_left <= 0:
 					# 이동 소진 — 태클·드리블 시도 불가 (§5)
@@ -622,6 +637,11 @@ func _input(event: InputEvent) -> void:
 func _do_pass_menu() -> void:
 	## 사거리 내 아군 중 첫 번째에게 패스 (실제 UI에서는 목록 선택)
 	if tm.ball.owner == null or tm.ball.owner.team != tm.current_team:
+		return
+	if tm.pass_used:
+		# 패스는 한 턴에 한 번 (v0.8.17)
+		_show_result("패스", { "message": "패스는 한 턴에 한 번만 사용할 수 있습니다" })
+		_update_info()
 		return
 	if selected_player == null or selected_player != tm.ball.owner:
 		# 패스는 공 소유 선수 선택 시에만 (v0.8.5)
@@ -744,6 +764,10 @@ func _show_move_hints() -> void:
 	_clear_hints()
 	if selected_player == null or game_over:
 		return
+	if selected_player.moved_this_turn:
+		# 체스 기물처럼 — 이미 이동한 선수는 이동 힌트 없음 (v0.8.17)
+		_show_result("이동", { "message": "이번 턴에 이미 이동한 선수입니다 — 태클·드리블·패스는 가능" })
+		return
 	_update_player_panel()
 	if tm.moves_left <= 0:
 		# 이동 횟수 소진 — 이동 경로 표시 없음 (v0.8.0)
@@ -765,6 +789,16 @@ func _show_move_hints() -> void:
 				_set_hint(c, Color(0.25, 0.55, 1.0, 0.4))
 			elif occ.team != selected_player.team:
 				_set_hint(c, Color(0.08, 0.08, 0.08, 0.9), true)
+
+	# 공 미소유 선수 — 2칸 이동 힌트(옅은 파랑): 직선·대각 혼합 2스텝, 중간 칸 비어 있어야 함 (v0.8.17)
+	if tm.ball.owner != selected_player and tm.moves_left > 0:
+		for dx2 in range(-2, 3):
+			for dy2 in range(-2, 3):
+				if maxi(absi(dx2), absi(dy2)) != 2:
+					continue
+				var c2: Vector2i = selected_player.pos + Vector2i(dx2, dy2)
+				if board.in_play(c2) and _occupant_at(c2) == null and _two_step_mid(selected_player.pos, c2) != Vector2i(999, 999):
+					_set_hint(c2, Color(0.25, 0.55, 1.0, 0.22))
 
 func _toggle_pass_hints() -> void:
 	if pass_mode:
@@ -1125,6 +1159,7 @@ func _clear_selection() -> void:
 	selected_player = null
 	_clear_hints()
 	_clear_hints()
+	_clear_path_dots()
 
 ## ── 시각 동기화 (v0.3.3: tween 부드러운 이동 — 클릭 위치로 슬라이드) ──
 func _move_piece_visual(p: Player) -> void:
@@ -1209,6 +1244,7 @@ func _on_turn_started(team: int, half: int, turn_in_half: int) -> void:
 
 ## ── UI 텍스트 ──
 func _update_info() -> void:
+	_clear_path_dots()  # 어떤 행동이든 실행되면 슛 경로 표시 off (v0.8.17)
 	_update_ball_marker()
 	_update_player_panel()
 	_update_scoreboard()
@@ -1348,6 +1384,15 @@ func _clear_path_dots() -> void:
 	if path_dots != null:
 		path_dots.visible = false
 		path_dots.queue_redraw()
+
+## 2칸 이동의 중간 칸 탐색 — from의 8이웃 중 비어 있고 to와 인접한 첫 칸 (v0.8.17)
+func _two_step_mid(from: Vector2i, to: Vector2i) -> Vector2i:
+	for d: Vector2i in Board.DIRS_8:
+		var mid: Vector2i = from + d
+		if board.in_play(mid) and mid != to and _occupant_at(mid) == null \
+				and board.manhattan_like_distance(mid, to) == 1:
+			return mid
+	return Vector2i(999, 999)
 
 ## 칩 클릭 → 해당 행동의 성공 주사위 눈 표시 (v0.8.5)
 func _on_chip_pressed(key: String) -> void:

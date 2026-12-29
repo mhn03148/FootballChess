@@ -57,6 +57,8 @@ func start_turn() -> void:
 	pass_used = false
 	card_used = false
 	shot_occurred_this_turn = false
+	for pl: Player in players:
+		pl.moved_this_turn = false  # 선수당 이동 기회 1회 리셋 (v0.8.17)
 	deck.draw_for(current_team)
 	turn_started.emit(current_team, half, turn_in_half)
 
@@ -64,14 +66,26 @@ func can_move_player(p: Player) -> bool:
 	## 이동 가능 검사: 이동 카운트 잔량 + GK 이동은 자기 하프 이내 (§6)
 	if moves_left <= 0:
 		return false
+	if p.moved_this_turn:
+		return false  # 이미 이동한 선수 (v0.8.17)
 	if not p.is_on_field():
 		return false
 	return true
 
-func move_player(p: Player, to: Vector2i) -> Dictionary:
+func move_player(p: Player, to: Vector2i, via: Vector2i = Vector2i(999, 999)) -> Dictionary:
 	## 단순 이동 (접촉 없음) — 8방향 1칸 (§6)
 	if state == State.GOAL_KICK and ball.owner != null and p == ball.owner:
 		return { "ok": false, "reason": "gk_no_move" }  # 골킥 GK는 패스만 가능 (v0.8.2)
+	if p.moved_this_turn:
+		return { "ok": false, "reason": "already_moved" }  # 선수당 이동 기회 1회 (v0.8.17)
+	if via != Vector2i(999, 999):
+		# 2칸 이동 — 공 소유 선수는 불가, 중간 칸이 비어 있어야 함 (v0.8.17)
+		if ball.owner == p:
+			return { "ok": false, "reason": "carrier_one_cell" }
+		if not board.in_play(via) or via == to or via == p.pos:
+			return { "ok": false, "reason": "bad_path" }
+		if _occupied_cells(p).has(via):
+			return { "ok": false, "reason": "blocked_path" }
 	if moves_left <= 0 or not board.in_play(to):
 		return { "ok": false }
 	var occupied: Dictionary = _occupied_cells(p)
@@ -91,6 +105,7 @@ func move_player(p: Player, to: Vector2i) -> Dictionary:
 		ball.with_owner(p)
 		pickup_resolved.emit(p)
 	moves_left -= 1
+	p.moved_this_turn = true  # 이동 기회 소모 (v0.8.17)
 	_check_phase_transition()
 	return { "ok": true }
 
