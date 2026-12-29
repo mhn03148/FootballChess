@@ -113,10 +113,12 @@ func pass_path(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
 		bend = Vector2i(from.x, from.y + (ay - ax) * signi(dy))
 	var d1: Vector2i = straight_direction(from, bend)
 	if d1 == Vector2i(999, 999) or (d1.x != 0 and d1.y != 0):
-		return []  # 첫 구간은 가로/세로 직선만 (대각 꺾임은 1회)
+		return []  # 첫 구간은 가로/세로 직선만
 	var d2: Vector2i = straight_direction(bend, to)
 	if d2 == Vector2i(999, 999) or d2.x == 0 or d2.y == 0:
 		return []  # 두 번째 구간은 대각선
+	if mini(ax, ay) != 1:
+		return []  # 꺾임 후 대각선 이동은 딱 1칸만 허용 (§7 확정 — v0.8.12)
 	var path: Array[Vector2i] = []
 	var cur: Vector2i = from
 	while cur != bend:
