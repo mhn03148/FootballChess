@@ -65,9 +65,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.44 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.45 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.44 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.45 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -339,6 +339,7 @@ func _build_ball() -> void:
 		var bt: Texture2D = _load_tex("assets/ball_%d.png" % i)
 		if bt != null:
 			_ball_texs.append(bt)
+	var fxball_tex: Texture2D = _load_tex("assets/soccer_sprites/ball.png")  # 모션 프로젝트 공 — 파일 있으면 자동 사용 (v0.8.45)
 	if _ball_texs.is_empty():
 		ball_node.draw.connect(func() -> void:
 			ball_node.draw_circle(Vector2.ZERO, 9, Color(0.1, 0.1, 0.1, 0.95))
@@ -346,7 +347,7 @@ func _build_ball() -> void:
 			ball_node.draw_circle(Vector2(-2, -2), 1.8, Color(0.15, 0.15, 0.15, 0.9)))
 	else:
 		_ball_spr = Sprite2D.new()
-		_ball_spr.texture = _ball_texs[0]
+		_ball_spr.texture = fxball_tex if fxball_tex != null else _ball_texs[0]
 		_ball_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		ball_node.add_child(_ball_spr)
 	add_child(ball_node)
@@ -355,7 +356,7 @@ func _build_ball() -> void:
 	ball_marker.z_index = 12
 	if not _ball_texs.is_empty():
 		_marker_spr = Sprite2D.new()
-		_marker_spr.texture = _ball_texs[0]
+		_marker_spr.texture = fxball_tex if fxball_tex != null else _ball_texs[0]
 		_marker_spr.scale = Vector2(0.85, 0.85)
 		_marker_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		ball_marker.add_child(_marker_spr)
@@ -1793,7 +1794,9 @@ func _load_tex_fresh(rel: String) -> Texture2D:
 	var img := Image.new()
 	if img.load_png_from_buffer(f.get_buffer(f.get_length())) != OK:
 		return null
-	return ImageTexture.create_from_image(img)
+	var tex := ImageTexture.create_from_image(img)
+	print("[카드아트] 직접 로드: ", rel, " ", img.get_size())
+	return tex
 
 ## ── 선수 정보 카드 — 트레이딩 카드 스타일 팝업, 노드 프레임 + PNG 오버레이 (v0.8.27) ──
 func _build_player_card() -> void:
@@ -1894,6 +1897,7 @@ func _kick_motion(p: Player, action: String = "pass") -> void:
 	var node: Node2D = piece_nodes.get(p.id)
 	if node == null:
 		return
+	_spawn_hit_fx(ball_marker.position if ball_marker != null and ball_marker.visible else node.position)
 	if node.has_meta("anim"):
 		var an: AnimatedSprite2D = node.get_meta("anim")
 		an.play(action + "_" + str(an.get_meta("dir", "down")))
@@ -2135,3 +2139,21 @@ func _build_player_frames(sheet: Texture2D) -> SpriteFrames:
 				at.region = Rect2(i * 32, (int(a[1]) + di) * 32, 32, 32)
 				sf.add_frame(aname, at)
 	return sf
+
+
+## 타격 이펙트 — 발차기 순간 공 위치에 fx_hit 플래시, 파일 없으면 생략 (v0.8.45)
+func _spawn_hit_fx(at: Vector2) -> void:
+	var ft: Texture2D = _load_tex("assets/soccer_sprites/fx_hit.png")
+	if ft == null:
+		return
+	var fx := Sprite2D.new()
+	fx.texture = ft
+	fx.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	fx.position = at
+	fx.z_index = 20
+	fx.scale = Vector2(0.8, 0.8)
+	add_child(fx)
+	var tw := create_tween()
+	tw.tween_property(fx, "scale", Vector2(1.5, 1.5), 0.22).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(fx, "modulate:a", 0.0, 0.22)
+	tw.tween_callback(fx.queue_free)
