@@ -39,9 +39,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.3 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.4 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.3 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.4 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1046,19 +1046,31 @@ func _move_piece_visual(p: Player) -> void:
 func _reset_positions_after_goal(res: Dictionary) -> void:
 	# 골 후 중앙 킥오프(§10) — 전원 포메이션 자리 복귀 + 공 중앙 + 킥오프 선택 재시작
 	if res.get("goal") == true:
-		for p: Player in tm.players:
-			if p.is_on_field() and p.home_pos != Vector2i(-1, -1):
-				p.pos = p.home_pos
-				var nd: Node2D = piece_nodes.get(p.id)
-				if nd != null:
-					nd.position = _cell_to_px(p.pos)
-					nd.visible = true
+		_apply_formation_reset()
 		tm.ball.set_free(Vector2i(4, 7))
 		ball_node.position = _cell_to_px(tm.ball.pos)
 		_clear_selection()
 		# 골 먹힌 쪽(실점 팀)부터 킥오프 (§10) — 득점 팀 턴을 정상 종료해 상대(실점 팀)로 전환
 		tm._end_turn_if_done()
 		_begin_kickoff()
+		# 진행 중 이동 트윈이 리셋 직후 말 위치를 되돌려놓는 문제 차단 (v0.8.4)
+		# → 2프레임 + 0.5초 뒤 포메이션 자리를 한 번 더 강제 적용
+		get_tree().create_timer(0.5).timeout.connect(func() -> void:
+			if tm.state == tm.State.KICKOFF or kickoff_mode:
+				_apply_formation_reset())
+
+## 전원 포메이션 자리 복귀 — 데이터 + 말 노드 동시 적용 (v0.8.4)
+func _apply_formation_reset() -> void:
+	for p: Player in tm.players:
+		if p.is_on_field() and p.home_pos != Vector2i(-1, -1):
+			p.pos = p.home_pos
+			var nd: Node2D = piece_nodes.get(p.id)
+			if nd != null:
+				nd.position = _cell_to_px(p.pos)
+				nd.visible = true
+	ball_marker.visible = tm.ball.owner != null
+	ball_node.visible = tm.ball.is_free()
+	ball_node.position = _cell_to_px(tm.ball.pos)
 
 func _on_action_resolved(res: Dictionary) -> void:
 	if swapping or resolving:
