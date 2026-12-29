@@ -1906,35 +1906,45 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 	sb.set_corner_radius_all(10)
 	card.add_theme_stylebox_override("panel", sb)
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	# 프레임 구조를 선수 카드와 통일: 검은 외곽 → 골드 인레이 → 크림 바탕 (v0.8.34)
+	_sub_panel(card, Vector2(3, 3), Vector2(224, 316), 8, Color(1, 0.84, 0.35))
+	_sub_panel(card, Vector2(7, 7), Vector2(216, 308), 6, Color(0.97, 0.95, 0.9))
+	# 이름 배너 — 검은 바탕 + 골드 테두리 (선수 카드 동일)
+	_sub_panel(card, Vector2(18, 18), Vector2(194, 34), 6, Color(0.12, 0.11, 0.14), Color(1, 0.84, 0.35))
+	# 초상화(아이콘) 창 — 흰 바탕 (선수 카드의 초상화 창과 동일 역할)
+	_sub_panel(card, Vector2(24, 64), Vector2(182, 158), 6, Color(0.99, 0.98, 0.96))
 	var art := TextureRect.new()
 	art.texture = _load_tex("assets/%s.png" % CARD_ART.get(t, "cardart_stamina"))
-	art.position = Vector2(14, 14)
-	art.size = Vector2(202, 190)
+	art.position = Vector2(32, 72)
+	art.size = Vector2(166, 142)
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	art.stretch_mode = TextureRect.STRETCH_SCALE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED  # 창 안에 비율 유지 축소
 	art.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(art)
 	var nm := Label.new()
 	nm.text = tm.deck.card_name(t)
-	nm.position = Vector2(14, 210)
-	nm.size = Vector2(202, 32)
-	nm.add_theme_font_size_override("font_size", 21)
-	nm.add_theme_color_override("font_color", Color(1, 0.9, 0.4))
+	nm.position = Vector2(18, 18)
+	nm.size = Vector2(194, 34)
+	nm.add_theme_font_size_override("font_size", 20)
+	nm.add_theme_color_override("font_color", Color(1, 0.96, 0.82))
 	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(nm)
+	# 기능 설명 스트립 — 검은 바탕 + 골드 테두리 (선수 카드 하단 스트립 동일)
+	_sub_panel(card, Vector2(18, 234), Vector2(194, 72), 6, Color(0.12, 0.11, 0.14), Color(1, 0.84, 0.35))
 	var ds := Label.new()
 	ds.text = CARD_DESCS.get(t, "")
-	ds.position = Vector2(14, 248)
-	ds.size = Vector2(202, 64)
-	ds.add_theme_font_size_override("font_size", 15)
+	ds.position = Vector2(24, 238)
+	ds.size = Vector2(182, 64)
+	ds.add_theme_font_size_override("font_size", 14)
 	ds.add_theme_color_override("font_color", Color(0.92, 0.93, 0.97))
 	ds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ds.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ds.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	ds.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	ds.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(ds)
+
 	card.mouse_entered.connect(func() -> void:
 		var z := create_tween()
 		z.tween_property(card, "scale", Vector2(1.28, 1.28), 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT))
@@ -1972,3 +1982,20 @@ func _apply_red_card(p: Player) -> void:
 	_clear_hints()
 	_clear_path_dots()
 	_update_info()
+
+
+## 손패 카드 하위 프레임 패널 — 선수 카드의 _card_panel과 동일 역할 (v0.8.34)
+func _sub_panel(parent: Control, pos: Vector2, sz: Vector2, radius: int, col: Color, border: Variant = null) -> Panel:
+	var pn := Panel.new()
+	pn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = col
+	sb.set_corner_radius_all(radius)
+	if border != null:
+		sb.border_color = border
+		sb.set_border_width_all(1)
+	pn.add_theme_stylebox_override("panel", sb)
+	pn.position = pos
+	pn.size = sz
+	parent.add_child(pn)
+	return pn
