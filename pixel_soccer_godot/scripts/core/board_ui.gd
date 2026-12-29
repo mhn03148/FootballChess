@@ -65,9 +65,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.38 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.39 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.38 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.39 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1916,10 +1916,10 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 	win.clip_contents = true
 	var art := TextureRect.new()
 	art.texture = _load_tex("assets/%s.png" % CARD_ART.get(t, "cardart_stamina"))
-	art.position = Vector2(21, 15)  # 창(182x158) 중앙 — 좌우 21px·상하 15px 여백, 잘림 없음 (v0.8.38)
-	art.size = Vector2(140, 127)
+	art.position = Vector2.ZERO
+	art.size = Vector2(182, 158)   # 창 전체 — KEEP_ASPECT_COVERED: 비율 유지하며 빈 공간 없이 꽉 채움 (v0.8.39)
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	art.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	win.add_child(art)
