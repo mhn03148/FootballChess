@@ -70,9 +70,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.62 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.63 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.62 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.63 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -96,6 +96,11 @@ func _ready() -> void:
 	_begin_kickoff()
 	_update_info()
 	_show_hand_for_team()  # 게임 시작부터 손패 상시 표시 (v0.8.47)
+	# 화면 가용 영역보다 크게 열리지 않게 창 크기 클램프 + 화면 중앙 배치 (v0.8.63)
+	var _wn := get_window()
+	var _ur := DisplayServer.screen_get_usable_rect(_wn.current_screen)
+	_wn.size = _wn.size.min(Vector2i(_ur.size))
+	_wn.position = _ur.position + Vector2i(maxi((_ur.size.x - _wn.size.x) / 2, 0), maxi((_ur.size.y - _wn.size.y) / 2, 0))
 	get_window().size_changed.connect(_apply_fit)
 	_apply_fit()
 	if OS.get_environment("FC_SHOT") != "":
@@ -1041,7 +1046,7 @@ const CONTENT_SIZE := Vector2(820.0, 1020.0)
 
 func _apply_fit() -> void:
 	var ws := Vector2(get_window().size)
-	var s: float = minf((ws.x - 24.0) / CONTENT_SIZE.x, (ws.y - 24.0) / CONTENT_SIZE.y)
+	var s: float = minf((ws.x - 8.0) / CONTENT_SIZE.x, (ws.y - 8.0) / CONTENT_SIZE.y)   # 여백 최소화 — 화면을 최대한 채움 (v0.8.63)
 	s = clampf(s, 0.3, 3.0)
 	scale = Vector2(s, s)
 	position = ((ws - CONTENT_SIZE * s) / 2.0 - CONTENT_MIN * s).floor()
