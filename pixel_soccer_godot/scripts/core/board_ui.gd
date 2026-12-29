@@ -70,9 +70,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.59 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.60 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.59 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.60 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1878,6 +1878,7 @@ func _build_player_card() -> void:
 		pvx.remove_child(info_title_lbl)
 		pvx.remove_child(info_stats_lbl)
 		pvx.add_theme_constant_override("separation", 2)
+		pvx.alignment = BoxContainer.ALIGNMENT_BEGIN
 		pvx.position = Vector2(22, 212)   # 검은 정보 칸 안에 여백 두고 배치 (v0.8.59)
 		pvx.size = Vector2(196, 110)
 		pvx.clip_contents = true   # 넘침이 카드 밖으로 흘러나가지 않게 (v0.8.59)
@@ -1907,8 +1908,11 @@ func _build_player_card() -> void:
 		var gridx := chips["S"].get_parent() as GridContainer
 		gridx.add_theme_constant_override("h_separation", 3)
 		gridx.add_theme_constant_override("v_separation", 3)
+		gridx.size_flags_horizontal = Control.SIZE_SHRINK_CENTER   # 칩 그룹을 정보 칸 가로 중앙에 (v0.8.60)
+		gridx.columns = 3
 		info_detail_lbl.add_theme_font_size_override("font_size", 10)
 		info_detail_lbl.custom_minimum_size = Vector2(0, 14)
+		info_detail_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER   # 설명도 중앙 정렬 (v0.8.60)
 		info_panel.visible = false
 
 func _card_panel(pos: Vector2, sz: Vector2, radius: int, col: Color) -> Panel:
@@ -2058,7 +2062,7 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 	var card := Panel.new()
 	card.custom_minimum_size = Vector2(230, 322)
 	card.size = Vector2(230, 322)
-	card.pivot_offset = Vector2(115, 322)  # 하단 중심 피벗 → 부채꼴 회전 (v0.8.33)
+	card.pivot_offset = Vector2(115, 161)  # 중앙 피벗 — 호버 확대가 카드 중심에서 (v0.8.60)
 	var rot: float = 0.0 if total == 1 else (-1.0 + 2.0 * float(idx) / float(total - 1)) * minf(0.20, 0.075 * float(total - 1))
 	card.rotation = rot
 	var sb := StyleBoxFlat.new()
