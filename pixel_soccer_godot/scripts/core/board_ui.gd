@@ -65,9 +65,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.43 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.44 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.43 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.44 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -264,9 +264,26 @@ func _make_piece(p: Player) -> Node2D:
 		key = "gk_a" if p.team == Board.Team.A else "gk_b"
 	elif p.team == Board.Team.B:
 		key = "player_b"
+	var variant: String = ["p1", "p2", "p3"][p.id % 3]
+	if p.is_goalkeeper():
+		variant = "gk"
+	var team_txt := "red" if p.team == Board.Team.A else "blue"
+	var sheet: Texture2D = _load_tex("assets/soccer_sprites/%s_%s.png" % [team_txt, variant])
 	var tex: Texture2D = _load_tex("assets/%s.png" % key)
 	var vis
-	if tex != null:
+	var anim: AnimatedSprite2D = null
+	if sheet != null:
+		anim = AnimatedSprite2D.new()
+		anim.sprite_frames = _build_player_frames(sheet)
+		anim.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		anim.scale = Vector2(1.6, 1.6)
+		anim.position = Vector2(0, 2)
+		anim.set_meta("dir", "down")
+		anim.play("idle_down")
+		root.add_child(anim)
+		vis = anim
+		root.set_meta("anim", anim)
+	elif tex != null:
 		var spr := Sprite2D.new()
 		spr.texture = tex
 		spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -281,12 +298,13 @@ func _make_piece(p: Player) -> Node2D:
 		root.add_child(body)
 		vis = body
 	root.set_meta("spr", vis)
-	# 숨쉬듯한 idle 모션 — 위상 랜덤 스태거 (v0.8.31)
-	var idle := create_tween()
-	idle.set_loops()
-	idle.tween_interval(randf_range(0.0, 0.9))
-	idle.tween_property(vis, "scale:y", 1.045, 0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	idle.tween_property(vis, "scale:y", 1.0, 0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	# 숨쉬듯한 idle — 시트 프레임 애니(idle_down/up/side) 담당, 폴백만 스케일 펄스 (v0.8.44)
+	if anim == null:
+		var idle := create_tween()
+		idle.set_loops()
+		idle.tween_interval(randf_range(0.0, 0.9))
+		idle.tween_property(vis, "scale:y", 1.045, 0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		idle.tween_property(vis, "scale:y", 1.0, 0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	var stat_lbl := Label.new()
 	_no_mouse(stat_lbl)
 	stat_lbl.text = "%d/%d" % [p.atk, p.def_]
@@ -1197,7 +1215,9 @@ func _fly_ball(from_px: Vector2, to_px: Vector2, on_done: Callable) -> void:
 	var _kcell := Vector2i(int((from_px.x - ORIGIN.x) / CELL), int((from_px.y - ORIGIN.y) / CELL))
 	var _kp: Player = _occupant_at(_kcell)
 	if _kp != null:
-		_kick_motion(_kp)
+		var _tcell := Vector2i(roundi((to_px.x - ORIGIN.x) / CELL - 0.5), roundi((to_px.y - ORIGIN.y) / CELL - 0.5))
+		var _is_goal := _tcell.y < 0 or _tcell.y >= Board.HEIGHT
+		_kick_motion(_kp, "shoot" if _is_goal else "pass")
 	ball_flying = true
 	ball_node.visible = true
 	ball_node.z_index = 26
@@ -1271,9 +1291,25 @@ func _dribble_fail_turn_switch(defender: Player) -> void:
 ## 두 말의 위치를 교환하며 슬라이드 모션 (드리블 성공 §6)
 func _animate_swap(a: Player, b: Player, dur := 0.3) -> void:
 	swapping = true
-	# 슬라이딩 태클 모션 — 공격자 회전·전진 후 복귀 (v0.8.31)
+	# 슬라이딩 태클 모션 — 시트 프레임 애니 우선, 폴백 회전·전진 (v0.8.44)
 	var _sa: Node2D = piece_nodes.get(a.id)
-	if _sa != null and _sa.has_meta("spr"):
+	if _sa != null and _sa.has_meta("anim"):
+		var _an: AnimatedSprite2D = _sa.get_meta("anim")
+		var _delta: Vector2 = _cell_to_px(b.pos) - _cell_to_px(a.pos)
+		var _dir := "side"
+		var _flip := false
+		if absf(_delta.y) >= absf(_delta.x):
+			_dir = "down" if _delta.y > 0.0 else "up"
+		else:
+			_dir = "side"
+			_flip = _delta.x < 0.0
+		_an.flip_h = _flip
+		_an.set_meta("dir", _dir)
+		_an.play("tackle_" + _dir)
+		var _back := create_tween()
+		_back.tween_interval(dur + 0.1)
+		_back.tween_callback(func() -> void: _an.play("idle_" + _dir))
+	elif _sa != null and _sa.has_meta("spr"):
 		var _ss = _sa.get_meta("spr")
 		var _tw := create_tween()
 		_tw.tween_property(_ss, "rotation", -1.15, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
@@ -1335,9 +1371,26 @@ func _move_piece_visual(p: Player) -> void:
 		tw.tween_property(node, "position", _cell_to_px(p.pos), 0.15) \
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		tw.tween_callback(func() -> void: _row_z(node))
-		if node.has_meta("spr"):
+		if node.has_meta("anim"):
+			var an: AnimatedSprite2D = node.get_meta("anim")
+			var delta: Vector2 = _cell_to_px(p.pos) - node.position
+			if delta.length() > 2.0:
+				var dir := "side"
+				var flip := false
+				if absf(delta.y) >= absf(delta.x):
+					dir = "down" if delta.y > 0.0 else "up"
+				else:
+					dir = "side"
+					flip = delta.x < 0.0
+				an.flip_h = flip
+				an.set_meta("dir", dir)
+				an.play("run_" + dir)
+				tw.tween_callback(func() -> void:
+					an.flip_h = false
+					an.play("idle_" + dir))
+		elif node.has_meta("spr"):
 			var rs = node.get_meta("spr")
-			# 팔·다리를 흔들며 뛰어가는 모션 — 좌우 기울임 + 2바운스 (v0.8.32)
+			# 팔·다리를 흔들며 뛰어가는 모션 — 좌우 기울임 + 2바운스 (v0.8.32, 폴백)
 			var run := create_tween()
 			run.tween_property(rs, "rotation", 0.16, 0.045).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 			run.parallel().tween_property(rs, "position:y", -5.0, 0.045).set_trans(Tween.TRANS_SINE)
@@ -1837,9 +1890,15 @@ func _hide_player_card() -> void:
 
 
 ## 발차기 모션 — 스쿼시 & 런지, 패스·슛 공 출발 직전 (v0.8.31)
-func _kick_motion(p: Player) -> void:
+func _kick_motion(p: Player, action: String = "pass") -> void:
 	var node: Node2D = piece_nodes.get(p.id)
-	if node == null or not node.has_meta("spr"):
+	if node == null:
+		return
+	if node.has_meta("anim"):
+		var an: AnimatedSprite2D = node.get_meta("anim")
+		an.play(action + "_" + str(an.get_meta("dir", "down")))
+		return
+	if not node.has_meta("spr"):
 		return
 	var s = node.get_meta("spr")
 	var tw := create_tween()
@@ -2049,3 +2108,30 @@ func _on_viewport_resized() -> void:
 	_place_player_card()
 	if hand_open and card_hand_root != null and card_hand_root.visible:
 		_layout_card_hand(false)
+
+
+## 모션 스프라이트 시트(32x32, 8열, 행=동작x3방향) -> SpriteFrames 변환 (v0.8.44)
+const SHEET_ACTIONS := [
+	["idle", 0, 5, true, 4.0],
+	["run", 3, 8, true, 13.0],
+	["pass", 6, 6, false, 8.0],
+	["shoot", 9, 8, false, 7.0],
+	["tackle", 12, 8, false, 9.0],
+]
+const SHEET_DIRS := ["down", "up", "side"]
+
+func _build_player_frames(sheet: Texture2D) -> SpriteFrames:
+	var sf := SpriteFrames.new()
+	sf.remove_animation("default")
+	for a: Array in SHEET_ACTIONS:
+		for di in SHEET_DIRS.size():
+			var aname: String = "%s_%s" % [a[0], SHEET_DIRS[di]]
+			sf.add_animation(aname)
+			sf.set_animation_speed(aname, a[4])
+			sf.set_animation_loop(aname, a[3])
+			for i in range(int(a[2])):
+				var at := AtlasTexture.new()
+				at.atlas = sheet
+				at.region = Rect2(i * 32, (int(a[1]) + di) * 32, 32, 32)
+				sf.add_frame(aname, at)
+	return sf
