@@ -47,9 +47,9 @@ var dice_rows: VBoxContainer
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.13 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.14 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.13 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.14 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -654,7 +654,17 @@ func _do_shot() -> void:
 	var outside: bool = not board.in_shoot_zone(shooter.pos, attacking_y)
 	resolving = true
 	var res: Dictionary = tm.do_shot()
-	if outside:\n		# 슛존 밖 슛 — ①연출용 주사위 모션 → ②골대 빗겨나가기 → 상대 GK 골킥 (v0.8.13)\n		_show_result("슛", { "message": "슛존 밖 슛 — 공이 골대를 빗겨 나갑니다" })\n		Dice.roll_d10()\n		_dice_then(Dice.last_eye, false, func() -> void:\n			_animate_shot_wide(from_px, attacking_y, func() -> void:\n				resolving = false\n				_on_action_resolved(res)\n				_update_ball_marker()\n				_update_info()))\n		return		return
+	if outside:
+		# 슛존 밖 슛 — ①연출용 주사위 모션 → ②골대 빗겨나가기 → 상대 GK 골킥 (v0.8.13)
+		_show_result("슛", { "message": "슛존 밖 슛 — 공이 골대를 빗겨 나갑니다" })
+		Dice.roll_d10()
+		_dice_then(Dice.last_eye, false, func() -> void:
+			_animate_shot_wide(from_px, attacking_y, func() -> void:
+				resolving = false
+				_on_action_resolved(res)
+				_update_ball_marker()
+				_update_info()))
+		return
 	# ① 거리 주사위 모션 확정 → ② 결과 목적지로 공 비행 → ③ 결과 연출 (v0.8.6)
 	_dice_then(Dice.last_eye, Dice.last_is_sum, func() -> void:
 		resolving = false
