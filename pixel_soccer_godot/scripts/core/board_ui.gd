@@ -70,9 +70,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.61 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.62 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.61 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.62 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -2119,12 +2119,20 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 
 	card.mouse_entered.connect(func() -> void:
 		_raise_hand()
+		if not card.has_meta("home_y"):
+			card.set_meta("home_y", card.position.y)
 		var z := create_tween()
-		z.tween_property(card, "scale", Vector2(1.28, 1.28), 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT))
+		z.tween_property(card, "scale", Vector2(1.6, 1.6), 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		var sh := _hover_shift(card, 1.6)   # 확대로 화면 아래로 나가는 만큼 위로 보정 — 잘림 방지 (v0.8.62)
+		z.parallel().tween_property(card, "position:y", (card.get_meta("home_y") as float) - sh, 0.12)
+		card.z_index = 5)
 	card.mouse_exited.connect(func() -> void:
 		_settle_hand_deferred()
 		var z := create_tween()
-		z.tween_property(card, "scale", Vector2.ONE, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN))
+		z.tween_property(card, "scale", Vector2.ONE, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		if card.has_meta("home_y"):
+			z.parallel().tween_property(card, "position:y", card.get_meta("home_y"), 0.12)
+		card.z_index = 0)
 	card.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			_play_card_from_hand(t))
@@ -2293,6 +2301,16 @@ func _spawn_dust(at: Vector2) -> void:
 	if ft != null:
 		_spawn_fx(ft, 32, 32, at + Vector2(0, 14), 0.9)
 
+
+## 호버 확대 시 화면 아래 넘침량 — 넘치면 카드를 위로 올릴 보정값 (v0.8.62)
+func _hover_shift(c: Control, target: float) -> float:
+	var vsz := get_viewport_rect().size
+	var top_g: float = c.global_position.y
+	var bottom_scaled: float = top_g + c.size.y * (1.0 + target) / 2.0   # 중앙 피벗 확대 시 아래 끝
+	var over: float = bottom_scaled - (vsz.y - 8.0)
+	if over <= 0.0:
+		return 0.0
+	return minf(over, top_g - 8.0)   # 위쪽이 화장 밖으로 나가지 않는 한도 내에서만 보정
 
 ## 손패 펼침/집어넣기 — 하단 감지 영역·카드에 마우스 올리면 경기장 세로 중앙까지 상승 (v0.8.46)
 func _update_hand_zone() -> void:
