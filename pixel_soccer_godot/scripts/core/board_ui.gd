@@ -62,14 +62,16 @@ var card_hand_root: Control
 var card_hand_box: HBoxContainer
 var _hand_zone: Control
 var _hand_raised := false
+var _hand_team: int = -1
+var _hand_bx: float = 0.0
 var hand_open := false
 
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.46 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.47 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.46 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.47 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -92,6 +94,7 @@ func _ready() -> void:
 	tm.start_turn()
 	_begin_kickoff()
 	_update_info()
+	_show_hand_for_team()  # 게임 시작부터 손패 상시 표시 (v0.8.47)
 	get_window().size_changed.connect(_apply_fit)
 	_apply_fit()
 	if OS.get_environment("FC_SHOT") != "":
@@ -649,7 +652,7 @@ func _input(event: InputEvent) -> void:
 	# ── 마우스 클릭: 빈 칸 이동 / 태클 / 드리블 (§6, §9) ──
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		# 정보 패널(우하단 버튼들) 위 클릭은 보드 조작으로 처리하지 않음 (v0.8.8)
-		if info_panel != null and info_panel.get_global_rect().has_point(get_viewport().get_mouse_position()):
+		if info_panel != null and info_panel.visible and info_panel.get_global_rect().has_point(get_viewport().get_mouse_position()):
 			return
 		var cell: Vector2i = _px_to_cell(get_global_mouse_position())
 		print("[클릭] cell=", cell, " selected=", selected_player.id if selected_player != null else -1, " moves_left=", tm.moves_left)
@@ -1330,7 +1333,7 @@ func _animate_swap(a: Player, b: Player, dur := 0.3) -> void:
 		_tw.tween_interval(maxf(dur - 0.24, 0.05))
 		_tw.tween_property(_ss, "position:y", 0.0, 0.1)
 		_tw.tween_property(_ss, "rotation", 0.0, 0.1)
-	get_tree().create_timer(dur + 0.05).timeout.connect(func() -> void: swapping = false)
+	get_tree().create_timer(dur * 1.4 + 0.05).timeout.connect(func() -> void: swapping = false)
 	var na: Node2D = piece_nodes.get(a.id)
 	var nb: Node2D = piece_nodes.get(b.id)
 	if na == null or nb == null:
@@ -1339,10 +1342,13 @@ func _animate_swap(a: Player, b: Player, dur := 0.3) -> void:
 	var pb := nb.position
 	na.z_index = 25
 	nb.z_index = 24
+	# 겹침 방지 — 수비수가 먼저 비켜서고, 그 뒤 공격자가 제자리로 슬라이드 (v0.8.47)
 	var t1 := create_tween()
 	var t2 := create_tween()
-	t1.tween_property(na, "position", pb, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	t2.tween_property(nb, "position", pa, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	t2.tween_interval(dur * 0.45)
+	t2.tween_property(nb, "position", pa, dur * 0.8).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	t1.tween_interval(dur * 0.3)
+	t1.tween_property(na, "position", pb, dur * 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	t1.tween_callback(func() -> void: _row_z(na))
 	t2.tween_callback(func() -> void: _row_z(nb))
 	if tm.ball.owner == a:
@@ -1492,7 +1498,7 @@ func _on_turn_started(team: int, half: int, turn_in_half: int) -> void:
 	selection_ring.visible = false
 	selected_player = null
 	_clear_hints()
-	_tuck_card_hand()  # 차례가 넘어가면 손패를 자연스럽게 집어 넣기 (v0.8.37)
+	_swap_hand_if_team_changed()  # 턴 종료 시 현재 카드 숙이고 상대 카드 올리기 (v0.8.47)
 	_update_info()
 
 ## ── UI 텍스트 ──
@@ -1715,14 +1721,20 @@ func _on_chip_pressed(key: String) -> void:
 				info_detail_lbl.text = "드리블 — 공을 가진 채 인접 상대 칸 클릭"
 
 ## d10 눈 1~10을 네모 주사위로 나열 — 성공 눈은 초록 (v0.8.9)
-func _dice_eye_row(title: String, succ: Dictionary) -> HBoxContainer:
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 3)
+func _dice_eye_row(title: String, succ: Dictionary) -> VBoxContainer:
+	# 카드 안 판정 행 — 설명 위 / 주사위 눈 아래로 축소 (v0.8.47)
+	var hb := VBoxContainer.new()
+	hb.add_theme_constant_override("separation", 2)
 	var cap := Label.new()
 	cap.text = title
-	cap.add_theme_font_size_override("font_size", 15)
-	cap.custom_minimum_size = Vector2(200, 0)
+	cap.add_theme_font_size_override("font_size", 10)
+	cap.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cap.custom_minimum_size = Vector2(196, 0)
+	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(cap)
+	var eyeline := HBoxContainer.new()
+	eyeline.add_theme_constant_override("separation", 2)
+	hb.add_child(eyeline)
 	for eye in range(1, 11):
 		var pc := PanelContainer.new()
 		var sb := StyleBoxFlat.new()
@@ -1731,14 +1743,14 @@ func _dice_eye_row(title: String, succ: Dictionary) -> HBoxContainer:
 		sb.set_border_width_all(2)
 		sb.set_corner_radius_all(5)
 		pc.add_theme_stylebox_override("panel", sb)
-		pc.custom_minimum_size = Vector2(26, 26)
+		pc.custom_minimum_size = Vector2(18, 18)
 		var lb := Label.new()
 		lb.text = str(eye)
 		lb.add_theme_font_size_override("font_size", 14)
 		lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lb.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		pc.add_child(lb)
-		hb.add_child(pc)
+		eyeline.add_child(pc)
 	return hb
 
 func _clear_dice_rows() -> void:
@@ -1818,12 +1830,12 @@ func _build_player_card() -> void:
 	player_card = Control.new()
 	_no_mouse(player_card)
 	player_card.position = Vector2(16, 150)
-	player_card.size = Vector2(240, 336)
+	player_card.size = Vector2(240, 480)
 	player_card.visible = false
 	ui_layer.add_child(player_card)
 	_card_bg_root = Control.new()
 	_no_mouse(_card_bg_root)
-	_card_bg_root.size = Vector2(240, 336)
+	_card_bg_root.size = Vector2(240, 480)
 	player_card.add_child(_card_bg_root)
 	# 노드 조합 프레임 — PNG 로드 실패 시에도 카드 형태 유지
 	_card_panel(Vector2(0, 0), Vector2(240, 336), 16, Color(0.11, 0.1, 0.13))
@@ -1835,6 +1847,7 @@ func _build_player_card() -> void:
 	_card_panel(Vector2(36, 220), Vector2(68, 46), 8, Color(0.12, 0.11, 0.14))
 	_card_panel(Vector2(136, 220), Vector2(68, 46), 8, Color(0.12, 0.11, 0.14))
 	_card_panel(Vector2(20, 278), Vector2(200, 43), 8, Color(0.12, 0.11, 0.14))
+	_card_panel(Vector2(0, 336), Vector2(240, 144), 16, Color(0.11, 0.1, 0.13))  # 정보 패널 확장 영역 (v0.8.47)
 	_card_tex = TextureRect.new()
 	_no_mouse(_card_tex)
 	_card_tex.position = Vector2.ZERO
@@ -1846,6 +1859,26 @@ func _build_player_card() -> void:
 	_card_atk_lbl = _card_label(Rect2(36, 220, 68, 46), 18, Color(1, 0.85, 0.35))
 	_card_def_lbl = _card_label(Rect2(136, 220, 68, 46), 18, Color(0.55, 0.8, 1))
 	_card_stats_lbl = _card_label(Rect2(20, 276, 200, 46), 13, Color(0.94, 0.94, 0.97))
+	_card_stats_lbl.visible = false
+	# 우하단 정보 패널(행동 칩·판정 눈)을 카드 하단으로 통째로 이동 (v0.8.47)
+	if info_panel != null:
+		var pvx := info_panel.get_child(0) as VBoxContainer
+		info_panel.remove_child(pvx)
+		pvx.remove_child(info_title_lbl)
+		pvx.remove_child(info_stats_lbl)
+		pvx.position = Vector2(14, 342)
+		pvx.size = Vector2(212, 132)
+		pvx.clip_contents = true
+		player_card.add_child(pvx)
+		for k in chips:
+			chips[k].custom_minimum_size = Vector2(64, 22)
+			chips[k].add_theme_font_size_override("font_size", 11)
+		var gridx := chips["S"].get_parent() as GridContainer
+		gridx.add_theme_constant_override("h_separation", 3)
+		gridx.add_theme_constant_override("v_separation", 3)
+		info_detail_lbl.add_theme_font_size_override("font_size", 10)
+		info_detail_lbl.custom_minimum_size = Vector2(0, 12)
+		info_panel.visible = false
 
 func _card_panel(pos: Vector2, sz: Vector2, radius: int, col: Color) -> Panel:
 	var pn := Panel.new()
@@ -2108,7 +2141,7 @@ func _place_player_card() -> void:
 		return
 	var mid_l := to_global(Vector2(ORIGIN.x, ORIGIN.y + Board.HEIGHT * CELL / 2.0))
 	var vsz := get_viewport_rect().size
-	var s3: float = minf(minf(3.0, (vsz.y - 24.0) / 336.0), maxf(1.4, mid_l.x / 240.0))
+	var s3: float = minf(minf(3.0, (vsz.y - 24.0) / 480.0), maxf(1.4, mid_l.x / 240.0))
 	player_card.scale = Vector2(s3, s3)
 	var cw: float = player_card.size.x * s3
 	var ch: float = player_card.size.y * s3
@@ -2121,8 +2154,10 @@ func _layout_card_hand(animate_rise: bool = false, count: int = -1) -> void:
 	card_hand_root.size = vs
 	var n: int = count if count >= 0 else card_hand_box.get_child_count()
 	var bw: float = 230.0 * n + 10.0 * maxi(0, n - 1)
-	# 우하단 정보 패널(약 560px)과 겹치지 않게 좌측 영역 중앙 정렬
-	var bx: float = clampf((vs.x - bw) / 2.0, 8.0, maxf(8.0, vs.x - 640.0 - bw))
+	# 손패 중심을 경기장 가로 중앙에 맞춤 (v0.8.47)
+	var pcx: float = to_global(Vector2(ORIGIN.x + Board.WIDTH * CELL / 2.0, 0.0)).x
+	var bx: float = clampf(pcx - bw / 2.0, 8.0, maxf(8.0, vs.x - bw - 8.0))
+	_hand_bx = bx
 	card_hand_box.size = Vector2(bw, 238)
 	if animate_rise:
 		card_hand_box.position = Vector2(bx, vs.y + 20.0)   # 화면 아래에서 시작
@@ -2209,8 +2244,8 @@ func _update_hand_zone() -> void:
 	if _hand_zone == null or card_hand_root == null or not card_hand_root.visible:
 		return
 	var vs := get_viewport_rect().size
-	_hand_zone.position = Vector2(0, vs.y - 110.0)
-	_hand_zone.size = Vector2(maxf(200.0, vs.x - 560.0), 110.0)
+	_hand_zone.position = Vector2(_hand_bx - 40.0, vs.y - 110.0)
+	_hand_zone.size = Vector2(590.0, 110.0)
 
 func _raise_hand() -> void:
 	if card_hand_root == null or not card_hand_root.visible or _hand_raised:
@@ -2237,3 +2272,48 @@ func _settle_hand_deferred() -> void:
 		var vs := get_viewport_rect().size
 		var tw := create_tween()
 		tw.tween_property(card_hand_box, "position:y", vs.y - 74.0, 0.24).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN))
+
+
+## 손패 상시 표시 — 시작부터 현재 팀 손패가 이름만 내올려 보이고, 턴 종료 시 카드 숙이고 상대 카드 상승 (v0.8.47)
+func _show_hand_for_team() -> void:
+	if card_hand_root == null:
+		return
+	_hand_raised = false
+	_populate_hand()
+
+func _populate_hand() -> void:
+	for c in card_hand_box.get_children():
+		c.queue_free()
+	var hand: Array = tm.deck.hands[tm.current_team]
+	if hand.is_empty():
+		card_hand_root.visible = false
+		_hand_team = -1
+		hand_open = false
+		return
+	var n: int = hand.size()
+	for i in n:
+		card_hand_box.add_child(_make_hand_card(hand[i], i, n))
+	_hand_team = tm.current_team
+	hand_open = true
+	card_hand_root.visible = true
+	_layout_card_hand(false, n)
+
+func _swap_hand_if_team_changed() -> void:
+	if card_hand_root == null:
+		return
+	if _hand_team == tm.current_team and card_hand_root.visible:
+		return
+	if not card_hand_root.visible:
+		_show_hand_for_team()
+		return
+	_hand_raised = false
+	var vs := get_viewport_rect().size
+	var tw := create_tween()
+	tw.tween_property(card_hand_box, "position:y", vs.y + 24.0, 0.22).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func() -> void:
+		_populate_hand()
+		if card_hand_root.visible:
+			var vs2 := get_viewport_rect().size
+			card_hand_box.position.y = vs2.y + 24.0
+			var up := create_tween()
+			up.tween_property(card_hand_box, "position:y", vs2.y - 74.0, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT))
