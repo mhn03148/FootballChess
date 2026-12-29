@@ -47,9 +47,9 @@ var dice_rows: VBoxContainer
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.9 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.10 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.9 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.10 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1322,20 +1322,20 @@ func _on_chip_pressed(key: String) -> void:
 				for eye in range(dfn.def_ + 1, sel.atk + 1):
 					if eye >= 1 and eye <= 10:
 						blk[eye] = true
-				dice_rows.add_child(_dice_eye_row("수비(%s DEF %d) 차단" % [dfn.label(), dfn.def_], blk))
+				dice_rows.add_child(_dice_eye_row("수비 %s (DEF %d) — 초록 = 커트 안 당하고 통과" % [dfn.label(), dfn.def_], blk))
 			var gk: Player = tm._find_goalkeeper_of(1 - sel.team)
 			if gk != null:
 				var sv := {}
-				for eye in range(1, gk.def_ + 1):
+				for eye in range(gk.def_ + 1, 11):  # 초록 = GK 선방 실패 = 내 슛 성공 (v0.8.10)
 					sv[eye] = true
-				dice_rows.add_child(_dice_eye_row("GK(%s DEF %d) 세이브" % [gk.label(), gk.def_], sv))
+				dice_rows.add_child(_dice_eye_row("GK %s (DEF %d) — 초록 = GK를 뚫는 눈" % [gk.label(), gk.def_], sv))
 		"P":
 			info_detail_lbl.text = "패스 — 사거리: ATK−DEF+1칸 · 경로에 수비수 없으면 무판정 성공 (초록 = 성공 눈)"
 			if opp != null:
 				var pb := {}
 				for eye in range(opp.def_, 11):
 					pb[eye] = true
-				dice_rows.add_child(_dice_eye_row("차단(%s DEF %d) — 이 눈 이상" % [opp.label(), opp.def_], pb))
+				dice_rows.add_child(_dice_eye_row("수비 %s (DEF %d) — 초록 = 패스 성공" % [opp.label(), opp.def_], pb))
 		"C":
 			info_detail_lbl.text = "카드 — 턴당 1장, 같은 종류는 경기당 1회 (주사위 판정 없음)"
 		"E":
@@ -1349,7 +1349,7 @@ func _on_chip_pressed(key: String) -> void:
 				for eye in range(lo, hi + 1):
 					if eye >= 1 and eye <= 10:
 						tb[eye] = true
-				dice_rows.add_child(_dice_eye_row("성공 눈 %d ~ %d (d10)" % [lo, hi], tb))
+				dice_rows.add_child(_dice_eye_row("태클 성공 눈 %d ~ %d (d10)" % [lo, hi], tb))
 			else:
 				info_detail_lbl.text = "태클 — 공 소유 상대와 인접한 뒤 그 칸 클릭"
 		"D":
@@ -1359,7 +1359,7 @@ func _on_chip_pressed(key: String) -> void:
 				for eye in range(opp.def_, sel.atk + 1):
 					if eye >= 1 and eye <= 10:
 						db[eye] = true
-				dice_rows.add_child(_dice_eye_row("성공 눈 %d ~ %d (d10)" % [opp.def_, sel.atk], db))
+				dice_rows.add_child(_dice_eye_row("드리블 성공 눈 %d ~ %d (d10)" % [opp.def_, sel.atk], db))
 			elif opp != null:
 				info_detail_lbl.text = "드리블 불가 — 내 ATK(%d) ≤ 상대 DEF(%d)" % [sel.atk, opp.def_]
 			else:
