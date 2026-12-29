@@ -101,8 +101,7 @@ func _auto_screenshot() -> void:
 	selection_ring.position = _cell_to_px(selected_player.pos)
 	selection_ring.visible = true
 	_update_info()
-	_show_player_card(selected_player)
-	_toggle_card_hand(true)
+	_toggle_card_hand(true)  # 손패 단독 검증 — 선수 카드와 겹침 왜곡 방지
 	await get_tree().create_timer(0.6).timeout
 	get_viewport().get_texture().get_image().save_png(OS.get_environment("FC_SHOT"))
 	print("[SHOT] saved: ", OS.get_environment("FC_SHOT"))
