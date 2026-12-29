@@ -70,9 +70,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.52 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.53 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.52 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.53 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -648,8 +648,7 @@ func _input(event: InputEvent) -> void:
 		if click_debug != null:
 			click_debug.text = "클릭 %d @ %s" % [click_count, _px_to_cell(get_global_mouse_position())]
 		print("[마우스] 클릭 감지 pos=", get_global_mouse_position())
-		if _over_card_ui():   # 손패 카드·선수 카드 위 클릭 — 카드 능력만 쓰고 보드는 무시 (v0.8.50)
-			get_viewport().set_input_as_handled()
+		if _over_card_ui():   # 카드 위 클릭 — 보드 처리만 건너뛰고 이벤트는 GUI(칩·카드)로 정상 전달 (v0.8.53)
 			return
 	if game_over:
 		return
@@ -1742,7 +1741,7 @@ func _dice_eye_row(title: String, succ: Dictionary) -> VBoxContainer:
 	cap.text = title
 	cap.add_theme_font_size_override("font_size", 10)
 	cap.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	cap.custom_minimum_size = Vector2(196, 0)
+	cap.custom_minimum_size = Vector2(192, 0)
 	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(cap)
 	var eyeline := HBoxContainer.new()
@@ -1756,7 +1755,7 @@ func _dice_eye_row(title: String, succ: Dictionary) -> VBoxContainer:
 		sb.set_border_width_all(2)
 		sb.set_corner_radius_all(5)
 		pc.add_theme_stylebox_override("panel", sb)
-		pc.custom_minimum_size = Vector2(18, 18)
+		pc.custom_minimum_size = Vector2(16, 16)
 		var lb := Label.new()
 		lb.text = str(eye)
 		lb.add_theme_font_size_override("font_size", 14)
@@ -1881,8 +1880,8 @@ func _build_player_card() -> void:
 		info_panel.remove_child(pvx)
 		pvx.remove_child(info_title_lbl)
 		pvx.remove_child(info_stats_lbl)
-		pvx.position = Vector2(20, 224)   # 검은 정보 칸 안에 여백 두고 배치 (v0.8.51)
-		pvx.size = Vector2(200, 100)
+		pvx.position = Vector2(22, 214)   # 검은 정보 칸 안에 여백 두고 배치 (v0.8.53)
+		pvx.size = Vector2(196, 104)
 		pvx.clip_contents = true
 		var wrap := Panel.new()
 		_no_mouse(wrap)
@@ -1890,12 +1889,12 @@ func _build_player_card() -> void:
 		wsb.bg_color = Color(0.12, 0.11, 0.14)
 		wsb.set_corner_radius_all(8)
 		wrap.add_theme_stylebox_override("panel", wsb)
-		wrap.position = Vector2(14, 214)
-		wrap.size = Vector2(212, 118)
+		wrap.position = Vector2(16, 210)
+		wrap.size = Vector2(208, 112)
 		player_card.add_child(wrap)   # PNG 위 — PNG에 구워진 배지·설명 스트립을 덮고 항목을 감쌈 (v0.8.52)
 		player_card.add_child(pvx)
 		for k in chips:
-			chips[k].custom_minimum_size = Vector2(64, 22)
+			chips[k].custom_minimum_size = Vector2(62, 20)
 			chips[k].add_theme_font_size_override("font_size", 11)
 		var gridx := chips["S"].get_parent() as GridContainer
 		gridx.add_theme_constant_override("h_separation", 3)
