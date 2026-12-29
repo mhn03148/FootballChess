@@ -180,7 +180,7 @@ func do_shot() -> Dictionary:
 	var gk: Player = _find_goalkeeper_of(1 - current_team)
 	var gk_in_goal := false
 	if gk != null:
-		# v0.8.18: GK가 자기 페널티 박스(골대 앞 3x3) 안에만 있으면 세이브 판정 성립
+		# v0.8.18: GK가 자기 페널티 박스(1x3) 안에만 있으면 세이브 판정 성립
 		gk_in_goal = board.in_gk_zone(gk.pos, 1 - current_team)
 	var res: Dictionary = Rules.try_shot(board, ball, shooter, gk, gk_in_goal, players, _extra_shot_dice)
 	_extra_shot_dice = 0  # 중거리 슛 보너스 소비 (v0.8.15)

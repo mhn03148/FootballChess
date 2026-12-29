@@ -8,7 +8,7 @@ const WIDTH := 9
 const HEIGHT := 15
 const GOAL_WIDTH_MIN := 3   # 골대 칸의 x 범위 (3..5)
 const GOAL_WIDTH_MAX := 5
-const BOX_DEPTH := 3        # 슛 존(페널티 박스) 깊이 — 위 0..2줄, 아래 12..14줄
+const BOX_DEPTH := 1        # 슛 존(페널티 박스) 깊이 — 1x3 (가로 3칸 × 1줄): 위 0줄, 아래 14줄 (v0.8.19)
 
 const DIRS_8: Array[Vector2i] = [
 	Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0),
