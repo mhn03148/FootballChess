@@ -42,13 +42,14 @@ var info_detail_lbl: Label
 var chips := {}
 var ui_layer: CanvasLayer
 var _panel_sel_id: int = -2
+var dice_rows: VBoxContainer
 
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.8 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.9 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.8 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.9 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -280,12 +281,12 @@ func _build_ui() -> void:
 	ips.border_color = Color(0.85, 0.86, 0.92, 1.0)
 	ips.set_border_width_all(2)
 	ips.set_corner_radius_all(6)
-	ips.content_margin_left = 14
-	ips.content_margin_right = 14
-	ips.content_margin_top = 12
-	ips.content_margin_bottom = 12
+	ips.content_margin_left = 18
+	ips.content_margin_right = 18
+	ips.content_margin_top = 14
+	ips.content_margin_bottom = 14
 	info_panel.add_theme_stylebox_override("panel", ips)
-	info_panel.custom_minimum_size = Vector2(360, 0)
+	info_panel.custom_minimum_size = Vector2(520, 0)
 	# CanvasLayer(화면 좌표)에 담아 _apply_fit 스케일 영향 없이 항상 우하단 표시 (v0.8.6)
 	ui_layer = CanvasLayer.new()
 	ui_layer.layer = 10
@@ -298,11 +299,11 @@ func _build_ui() -> void:
 	pv.add_theme_constant_override("separation", 4)
 	info_panel.add_child(pv)
 	info_title_lbl = Label.new()
-	info_title_lbl.add_theme_font_size_override("font_size", 19)
+	info_title_lbl.add_theme_font_size_override("font_size", 23)
 	info_title_lbl.add_theme_color_override("font_color", Color(1, 0.9, 0.3))
 	pv.add_child(info_title_lbl)
 	info_stats_lbl = Label.new()
-	info_stats_lbl.add_theme_font_size_override("font_size", 17)
+	info_stats_lbl.add_theme_font_size_override("font_size", 20)
 	pv.add_child(info_stats_lbl)
 	var grid := GridContainer.new()
 	grid.columns = 3
@@ -318,11 +319,14 @@ func _build_ui() -> void:
 	for k in ["S", "P", "C", "E", "T", "D"]:
 		grid.add_child(chips[k])
 	info_detail_lbl = Label.new()
-	info_detail_lbl.add_theme_font_size_override("font_size", 15)
+	info_detail_lbl.add_theme_font_size_override("font_size", 17)
 	info_detail_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info_detail_lbl.custom_minimum_size = Vector2(330, 132)
+	info_detail_lbl.custom_minimum_size = Vector2(480, 30)
 	info_detail_lbl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	pv.add_child(info_detail_lbl)
+	dice_rows = VBoxContainer.new()
+	dice_rows.add_theme_constant_override("separation", 6)
+	pv.add_child(dice_rows)
 
 	dice_label = Label.new()
 	dice_label.position = panel.position + Vector2(14, 220)
@@ -1250,7 +1254,7 @@ func _animate_shot_wide(from_px: Vector2, attacking_y: int, on_done: Callable) -
 func _make_key_chip(txt: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = txt
-	b.custom_minimum_size = Vector2(104, 40)
+	b.custom_minimum_size = Vector2(112, 46)
 	b.focus_mode = Control.FOCUS_NONE
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.12, 0.13, 0.16, 1.0)
@@ -1264,7 +1268,7 @@ func _make_key_chip(txt: String, cb: Callable) -> Button:
 	b.add_theme_stylebox_override("pressed", sbp)
 	b.add_theme_color_override("font_color", Color(0.95, 0.95, 1.0))
 	b.add_theme_color_override("font_disabled_color", Color(0.45, 0.46, 0.52))
-	b.add_theme_font_size_override("font_size", 16)
+	b.add_theme_font_size_override("font_size", 18)
 	b.pressed.connect(cb)
 	return b
 
@@ -1278,7 +1282,7 @@ func _update_player_panel() -> void:
 	var vs: Vector2 = get_viewport_rect().size
 	var msg_x: float = info_label.get_global_rect().position.x
 	var pw: float = info_panel.size.x
-	info_panel.position = Vector2(clampf(msg_x, 16.0, maxf(16.0, vs.x - pw - 16.0)), vs.y - info_panel.size.y - 16.0)
+	info_panel.position = Vector2(clampf(msg_x, 16.0, maxf(16.0, vs.x - pw - 16.0)), vs.y - info_panel.size.y - 120.0)
 	var sel: Player = selected_player
 	var my_turn: bool = sel != null and sel.team == tm.current_team
 	var has_ball: bool = sel != null and tm.ball.owner == sel
@@ -1288,13 +1292,15 @@ func _update_player_panel() -> void:
 	var prev_id: int = _panel_sel_id
 	_panel_sel_id = sel.id if sel != null else -1
 	if sel == null:
-		if prev_id != -1:  # 선택 해제 — 칩으로 본 설명은 유지, 기본 안내만 갱신
+		if prev_id != -1:  # 선택 해제 시 기본 안내로 갱신
 			info_title_lbl.text = "선수 정보"
 			info_stats_lbl.text = "내 말을 클릭하면 능력치와\n행동 판정이 표시됩니다"
 			info_detail_lbl.text = ""
+			_clear_dice_rows()
 		return
 	if sel.id != prev_id:
-		info_detail_lbl.text = ""  # 다른 선수 선택 시에만 설명 초기화
+		info_detail_lbl.text = ""
+		_clear_dice_rows()  # 다른 선수 선택 시에만 초기화
 	var tname: String = "A팀(빨강)" if sel.team == Board.Team.A else "B팀(파랑)"
 	info_title_lbl.text = "%s — %s%s" % [sel.label(), tname, " (공 소유)" if has_ball else ""]
 	info_stats_lbl.text = "공격력(ATK): %d    수비력(DEF): %d" % [sel.atk, sel.def_]
@@ -1304,29 +1310,103 @@ func _on_chip_pressed(key: String) -> void:
 	var sel: Player = selected_player
 	if sel == null:
 		return
+	_clear_dice_rows()
 	var opp: Player = _adjacent_opponent(sel)
 	match key:
 		"S":
 			var dc: int = ceili(sel.atk / 2.0)
-			info_detail_lbl.text = "슛 판정\n· 거리: d10 %d개 합 ≥ 골까지 거리\n· 수비 차단 성공 눈: (수비 DEF+1) ~ 내 ATK(%d)\n· GK 세이브 눈: 1 ~ GK DEF+거리 보정" % [dc, sel.atk]
+			info_detail_lbl.text = "슛 — 거리 주사위 d10 %d개의 합 ≥ 골까지 거리 (초록 = 성공 눈)" % dc
+			var dfn: Player = opp if opp != null else _nearest_opponent(sel)
+			if dfn != null:
+				var blk := {}
+				for eye in range(dfn.def_ + 1, sel.atk + 1):
+					if eye >= 1 and eye <= 10:
+						blk[eye] = true
+				dice_rows.add_child(_dice_eye_row("수비(%s DEF %d) 차단" % [dfn.label(), dfn.def_], blk))
+			var gk: Player = tm._find_goalkeeper_of(1 - sel.team)
+			if gk != null:
+				var sv := {}
+				for eye in range(1, gk.def_ + 1):
+					sv[eye] = true
+				dice_rows.add_child(_dice_eye_row("GK(%s DEF %d) 세이브" % [gk.label(), gk.def_], sv))
 		"P":
-			info_detail_lbl.text = "패스 판정\n· 사거리: ATK(%d) − 내 DEF(%d) + 1칸\n· 차단 성공 눈: d10 ≥ 차단 수비 DEF\n· 경로에 수비수 없으면 무판정 성공" % [sel.atk, sel.def_]
+			info_detail_lbl.text = "패스 — 사거리: ATK−DEF+1칸 · 경로에 수비수 없으면 무판정 성공 (초록 = 성공 눈)"
+			if opp != null:
+				var pb := {}
+				for eye in range(opp.def_, 11):
+					pb[eye] = true
+				dice_rows.add_child(_dice_eye_row("차단(%s DEF %d) — 이 눈 이상" % [opp.label(), opp.def_], pb))
 		"C":
-			info_detail_lbl.text = "카드: 턴당 1장, 같은 종류는 경기당 1회 (주사위 판정 없음)"
+			info_detail_lbl.text = "카드 — 턴당 1장, 같은 종류는 경기당 1회 (주사위 판정 없음)"
 		"E":
-			info_detail_lbl.text = "턴 종료: 남은 행동을 버리고 즉시 상대 턴으로"
+			info_detail_lbl.text = "턴 종료 — 남은 행동을 버리고 즉시 상대 턴으로"
 		"T":
 			if opp != null:
 				var lo: int = mini(sel.def_, opp.def_) + 1
 				var hi: int = maxi(sel.def_, opp.def_)
-				info_detail_lbl.text = "태클 판정 (상대 %s DEF %d)\n· 성공 눈: %d ~ %d (d10)\n· 실패: 수비력 열위면 프리킥, 동등 이상이면 옐로" % [opp.label(), opp.def_, lo, hi]
+				info_detail_lbl.text = "태클 — 상대 %s (DEF %d) · 실패 시 프리킥/옐로 (초록 = 성공 눈)" % [opp.label(), opp.def_]
+				var tb := {}
+				for eye in range(lo, hi + 1):
+					if eye >= 1 and eye <= 10:
+						tb[eye] = true
+				dice_rows.add_child(_dice_eye_row("성공 눈 %d ~ %d (d10)" % [lo, hi], tb))
 			else:
-				info_detail_lbl.text = "태클: 공 소유 상대와 인접했을 때 그 칸 클릭\n· 성공 눈: (낮은 DEF+1) ~ 높은 DEF (d10)"
+				info_detail_lbl.text = "태클 — 공 소유 상대와 인접한 뒤 그 칸 클릭"
 		"D":
-			if opp != null:
-				info_detail_lbl.text = "드리블 판정 (상대 %s DEF %d)\n· 성공 눈: %d ~ %d (d10) — 내 ATK(%d) > 상대 DEF 필수" % [opp.label(), opp.def_, opp.def_, sel.atk, sel.atk]
+			if opp != null and sel.atk > opp.def_:
+				info_detail_lbl.text = "드리블 — 상대 %s (DEF %d) (초록 = 성공 눈)" % [opp.label(), opp.def_]
+				var db := {}
+				for eye in range(opp.def_, sel.atk + 1):
+					if eye >= 1 and eye <= 10:
+						db[eye] = true
+				dice_rows.add_child(_dice_eye_row("성공 눈 %d ~ %d (d10)" % [opp.def_, sel.atk], db))
+			elif opp != null:
+				info_detail_lbl.text = "드리블 불가 — 내 ATK(%d) ≤ 상대 DEF(%d)" % [sel.atk, opp.def_]
 			else:
-				info_detail_lbl.text = "드리블: 공을 가진 채 인접 상대 칸 클릭\n· 성공 눈: 상대 DEF ~ 내 ATK (d10)"
+				info_detail_lbl.text = "드리블 — 공을 가진 채 인접 상대 칸 클릭"
+
+## d10 눈 1~10을 네모 주사위로 나열 — 성공 눈은 초록 (v0.8.9)
+func _dice_eye_row(title: String, succ: Dictionary) -> HBoxContainer:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 3)
+	var cap := Label.new()
+	cap.text = title
+	cap.add_theme_font_size_override("font_size", 15)
+	cap.custom_minimum_size = Vector2(200, 0)
+	hb.add_child(cap)
+	for eye in range(1, 11):
+		var pc := PanelContainer.new()
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.25, 0.8, 0.4, 1.0) if succ.has(eye) else Color(0.14, 0.15, 0.18, 1.0)
+		sb.border_color = Color(0.92, 0.92, 0.97) if succ.has(eye) else Color(0.34, 0.35, 0.4)
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(5)
+		pc.add_theme_stylebox_override("panel", sb)
+		pc.custom_minimum_size = Vector2(26, 26)
+		var lb := Label.new()
+		lb.text = str(eye)
+		lb.add_theme_font_size_override("font_size", 14)
+		lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lb.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		pc.add_child(lb)
+		hb.add_child(pc)
+	return hb
+
+func _clear_dice_rows() -> void:
+	if dice_rows != null:
+		for c in dice_rows.get_children():
+			c.queue_free()
+
+func _nearest_opponent(p: Player) -> Player:
+	var best: Player = null
+	var bd: int = 999
+	for q: Player in tm.players:
+		if q.is_on_field() and q.team != p.team:
+			var d: int = board.manhattan_like_distance(p.pos, q.pos)
+			if d < bd:
+				bd = d
+				best = q
+	return best
 
 func _adjacent_opponent(p: Player) -> Player:
 	for q: Player in tm.players:
