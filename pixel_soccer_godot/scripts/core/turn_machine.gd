@@ -63,7 +63,7 @@ func start_turn() -> void:
 	turn_started.emit(current_team, half, turn_in_half)
 
 func can_move_player(p: Player) -> bool:
-	## 이동 가능 검사: 이동 카운트 잔량 + GK 이동은 자기 하프 이내 (§6)
+	## 이동 가능 검사: 이동 카운트 잔량 (v0.8.21: GK 이동 제한 폐지)
 	if moves_left <= 0:
 		return false
 	if p.moved_this_turn:
@@ -91,12 +91,8 @@ func move_player(p: Player, to: Vector2i, via: Vector2i = Vector2i(999, 999)) ->
 	var occupied: Dictionary = _occupied_cells(p)
 	if occupied.has(to):
 		return { "ok": false, "reason": "occupied" }
-	if p.is_goalkeeper():
-		# GK는 자기 하프(자기 진영) 이내에서만 이동 가능 (§6 잠정)
-		var def_y: int = board.defend_goal_y[p.team]
-		var target_half: bool = (to.y >= 7) if def_y == Board.HEIGHT else (to.y <= 7)
-		if not target_half:
-			return { "ok": false, "reason": "gk_out_of_half" }
+	# v0.8.21: GK 이동 제한 제거 — 골킥이 아닌 한 일반 선수와 동일하게 이동 가능
+	# (골킥 중에는 gk_no_move 가드가 패스 전용으로 유지)
 	p.pos = to
 	if ball.owner == p:
 		ball.pos = to  # 드리블 중 공 동반
