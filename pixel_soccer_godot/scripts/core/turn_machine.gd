@@ -23,7 +23,7 @@ enum State {
 	MATCH_END       # 경기 종료
 }
 
-const TURNS_PER_HALF := 12
+const TURNS_PER_HALF := 20  # v0.8.23: 12 → 20턴으로 증가 (총 40턴)
 const MOVES_PER_TURN := 4      # 턴당 이동 4명 — 확정 (§5)
 
 var state: int = State.SETUP
@@ -291,6 +291,7 @@ func _end_half() -> void:
 				pl.home_pos = pl.pos  # 포메이션 기준점도 미러 위치로 갱신
 		ball.set_free(Vector2i(4, 7))  # 중앙 킥오프
 		state = State.KICKOFF
+		start_turn()  # v0.8.23: 후반 첫 턴 정식 시작 — moved_this_turn·카드·패스 카운트 리셋 필수
 		half_ended.emit(half)
 	else:
 		# 정규 종료 — 동점이면 승부차기 (§13)

@@ -50,9 +50,9 @@ var _path_dot_cells: Array[Vector2i] = []
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.22 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.23 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.22 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.23 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -905,11 +905,15 @@ func _on_ball_pickup(p: Player) -> void:
 ## ── 킥오프: 중앙 점 기준 3x3 안의 자기 팀 선수 선택 → 공 이동·점유 후 시작 ──
 const CENTER := Vector2i(4, 7)
 
+var kickoff_fallback: Player = null  # 3x3 내 아군 없을 때 최근접 아군 대체 (v0.8.23)
+
 func _begin_kickoff() -> void:
 	kickoff_mode = true
 	ball_node.visible = true
 	_clear_selection()
 	_clear_hints()
+	kickoff_fallback = null
+	var has_inner := false
 	for dx in range(-1, 2):
 		for dy in range(-1, 2):
 			var c: Vector2i = CENTER + Vector2i(dx, dy)
@@ -917,17 +921,35 @@ func _begin_kickoff() -> void:
 				continue
 			var occ: Player = _occupant_at(c)
 			if occ != null and occ.team == tm.current_team:
+				has_inner = true
 				_set_hint(c, Color(0.2, 0.9, 0.45, 0.55))
 			else:
 				_set_hint(c, Color(0.25, 0.55, 1.0, 0.35))
+	if not has_inner:
+		# 중앙 3x3 안에 아군이 없으면 가장 가까운 아군으로 대체 (§10) — 진행 멈춤 방지 (v0.8.23)
+		var best: Player = null
+		var bd: int = 999
+		for p: Player in tm.players:
+			if p.is_on_field() and p.team == tm.current_team:
+				var d: int = board.manhattan_like_distance(p.pos, CENTER)
+				if d < bd:
+					bd = d
+					best = p
+		if best != null:
+			kickoff_fallback = best
+			_set_hint(best.pos, Color(0.2, 0.9, 0.45, 0.55))
+			_show_result("킥오프", { "message": "중앙 3x3에 아군이 없어 최근접 %s(이)가 킥오프합니다 — 초록 칸 클릭" % best.label() })
+			_update_info()
+			return
 	_show_result("킥오프", { "message": "중앙 3x3 안의 우리 팀 선수를 클릭해 킥오프하세요 (초록 칸)" })
 
 func _handle_kickoff_click(cell: Vector2i) -> bool:
 	if not kickoff_mode:
 		return false
 	var hit: Player = _occupant_at(cell)
-	if hit != null and hit.team == tm.current_team \
-			and absi(cell.x - CENTER.x) <= 1 and absi(cell.y - CENTER.y) <= 1:
+	var ok_kick: bool = hit != null and hit.team == tm.current_team \
+			and ((absi(cell.x - CENTER.x) <= 1 and absi(cell.y - CENTER.y) <= 1) or hit == kickoff_fallback)
+	if ok_kick:
 		tm.ball.with_owner(hit)
 		kickoff_mode = false
 		_clear_hints()
@@ -1281,7 +1303,8 @@ func _update_info() -> void:
 	var exhausted: bool = tm.moves_left <= 0 and tm.pass_used and tm.card_used
 	if exhausted:
 		_clear_selection()  # 행동 소진 시 선택 자동 해제 (v1.4)
-	info_label.text = "[%s] %d턴  %s%s\n남은 이동: %d\n패스: %s | 카드: %s\n공: %s" % [
+	var remain_turns: int = tm.TURNS_PER_HALF - tm.turn_in_half + 1
+	info_label.text = "[%s] %d턴  %s%s\n남은 턴: %d (이번 반)\n남은 이동: %d\n패스: %s | 카드: %s\n공: %s" % [
 		half_text(tm.half), tm.turn_in_half, team_name, "\n(행동 소진 — 턴 종료 중…)" if exhausted else "",
 		tm.moves_left,
 		"사용" if tm.pass_used else "가능",
