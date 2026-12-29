@@ -70,9 +70,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.55 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.56 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.55 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.56 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -108,6 +108,7 @@ func _auto_screenshot() -> void:
 	selection_ring.visible = true
 	_update_info()
 	_toggle_card_hand(true)  # 손패 단독 검증 — 선수 카드와 겹침 왜곡 방지
+	_on_chip_pressed("S")  # 판정 표시 검증 — S 칩 클릭 상태까지 렌더 (v0.8.56)
 	await get_tree().create_timer(0.6).timeout
 	get_viewport().get_texture().get_image().save_png(OS.get_environment("FC_SHOT"))
 	print("[SHOT] saved: ", OS.get_environment("FC_SHOT"))
@@ -1682,7 +1683,7 @@ func _on_chip_pressed(key: String) -> void:
 	var opp: Player = _adjacent_opponent(sel)
 	match key:
 		"S":
-			info_detail_lbl.text = "슛 — 유효 사거리: ATK(%d)칸 (골대 칸 포함 거리) · 사거리 이내일 때 슛 가능 (초록 = 성공 눈)" % sel.atk
+			info_detail_lbl.text = "슛 성공 주사위 — 위: 수비 · 아래: GK\n(초록 = 성공 눈)"
 			var dfn: Player = opp if opp != null else _nearest_opponent(sel)
 			if dfn != null:
 				var blk := {}
@@ -1698,7 +1699,7 @@ func _on_chip_pressed(key: String) -> void:
 				dice_rows.add_child(_dice_eye_row("GK %s (DEF %d) — 초록 = GK를 뚫는 눈" % [gk.label(), gk.def_], sv))
 			_toggle_shot_path(sel)
 		"P":
-			info_detail_lbl.text = "패스 — 사거리: |ATK−DEF|+1칸\n· 경로: 직선 또는 직선+대각 1칸 꺾임\n· 차단 성공 눈: d10 ≥ 차단 수비 DEF (수비수 없으면 무판정 성공 · 초록 = 성공 눈)"
+			info_detail_lbl.text = "패스 성공 주사위\n(초록 = 성공 눈)"
 			if opp != null:
 				var pb := {}
 				for eye in range(opp.def_, 11):
@@ -1712,7 +1713,7 @@ func _on_chip_pressed(key: String) -> void:
 			if opp != null:
 				var lo: int = mini(sel.def_, opp.def_) + 1
 				var hi: int = maxi(sel.def_, opp.def_)
-				info_detail_lbl.text = "태클 — 상대 %s (DEF %d) · 실패 시 프리킥/옐로 (초록 = 성공 눈)" % [opp.label(), opp.def_]
+				info_detail_lbl.text = "태클 성공 주사위\n(초록 = 성공 눈)"
 				var tb := {}
 				for eye in range(lo, hi + 1):
 					if eye >= 1 and eye <= 10:
@@ -1722,7 +1723,7 @@ func _on_chip_pressed(key: String) -> void:
 				info_detail_lbl.text = "태클 — 공 소유 상대와 인접한 뒤 그 칸 클릭"
 		"D":
 			if opp != null and sel.atk > opp.def_:
-				info_detail_lbl.text = "드리블 — 상대 %s (DEF %d) (초록 = 성공 눈)" % [opp.label(), opp.def_]
+				info_detail_lbl.text = "드리블 성공 주사위\n(초록 = 성공 눈)"
 				var db := {}
 				for eye in range(opp.def_, sel.atk + 1):
 					if eye >= 1 and eye <= 10:
@@ -1738,16 +1739,9 @@ func _dice_eye_row(title: String, succ: Dictionary) -> VBoxContainer:
 	# 카드 안 판정 행 — 설명 위 / 주사위 눈 아래로 축소 (v0.8.47)
 	var hb := VBoxContainer.new()
 	hb.add_theme_constant_override("separation", 2)
-	var cap := Label.new()
-	cap.text = title
-	cap.add_theme_font_size_override("font_size", 10)
-	cap.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	cap.custom_minimum_size = Vector2(192, 0)
-	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hb.add_child(cap)
 	var eyeline := HBoxContainer.new()
 	eyeline.add_theme_constant_override("separation", 2)
-	hb.add_child(eyeline)
+	hb.add_child(eyeline)   # 도움말 캡션 줄 제거 — 눈만 표시, 설명은 위 항목 하나로 통일 (v0.8.56)
 	for eye in range(1, 11):
 		var pc := PanelContainer.new()
 		var sb := StyleBoxFlat.new()
@@ -1756,7 +1750,7 @@ func _dice_eye_row(title: String, succ: Dictionary) -> VBoxContainer:
 		sb.set_border_width_all(2)
 		sb.set_corner_radius_all(5)
 		pc.add_theme_stylebox_override("panel", sb)
-		pc.custom_minimum_size = Vector2(16, 16)
+		pc.custom_minimum_size = Vector2(19, 19)
 		var lb := Label.new()
 		lb.text = str(eye)
 		lb.add_theme_font_size_override("font_size", 14)
@@ -1900,8 +1894,8 @@ func _build_player_card() -> void:
 		var gridx := chips["S"].get_parent() as GridContainer
 		gridx.add_theme_constant_override("h_separation", 3)
 		gridx.add_theme_constant_override("v_separation", 3)
-		info_detail_lbl.add_theme_font_size_override("font_size", 10)
-		info_detail_lbl.custom_minimum_size = Vector2(0, 12)
+		info_detail_lbl.add_theme_font_size_override("font_size", 12)
+		info_detail_lbl.custom_minimum_size = Vector2(0, 26)
 		info_panel.visible = false
 
 func _card_panel(pos: Vector2, sz: Vector2, radius: int, col: Color) -> Panel:
