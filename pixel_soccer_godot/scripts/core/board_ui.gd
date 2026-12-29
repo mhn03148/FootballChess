@@ -39,9 +39,9 @@ var game_over := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.2 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.3 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.2 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.3 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -502,6 +502,7 @@ func _input(event: InputEvent) -> void:
 						resolving = false
 						_show_result("태클", r2)
 						_on_action_resolved(r2)
+						_end_turn_if_ball_stolen()  # 태클 성공 = 공 뺏김 → 즉시 상대 턴 (v0.8.3)
 						var oc: String = str(r2.get("outcome", ""))
 						if oc == "yellow" or oc == "red":
 							var att2: Player = selected_player
@@ -715,6 +716,7 @@ func _execute_pass(pt: Player) -> void:
 		_fly_ball(from_px, _cell_to_px(to_p.pos), func() -> void:
 			_on_action_resolved(r)
 			_update_ball_marker()
+			_end_turn_if_ball_stolen()  # 차단 성공 = 공 뺏김 → 즉시 상대 턴 (v0.8.3)
 			_update_info())
 	if has_blocker:
 		# ① 차단 주사위 확정 → ② 공 비행 (단일 모션 체인)
@@ -929,6 +931,15 @@ func _fly_ball(from_px: Vector2, to_px: Vector2, on_done: Callable) -> void:
 		ball_node.z_index = 13
 		ball_node.visible = false
 		on_done.call())
+
+## 공 소실 체크 — 공이 상대 팀에게 넘어갔으면 즉시 턴 전환 (v0.8.3: §9 태클·§7 차단)
+func _end_turn_if_ball_stolen() -> void:
+	if tm.ball.owner != null and tm.ball.owner.team != tm.current_team \
+			and tm.state != tm.State.KICKOFF and tm.state != tm.State.GOAL_KICK \
+			and tm.state != tm.State.MATCH_END and tm.state != tm.State.SHOOTOUT:
+		tm._end_turn_if_done()
+		_show_result("턴 전환", { "message": "공을 뺏겼습니다 — 상대 턴" })
+		_update_info()
 
 ## 드리블 판정 적용 — 주사위 모션이 끝난 뒤 성공/실패 동작 실행 (v0.6.3)
 func _apply_dribble_result(att: Player, dfn: Player, eye: int, success: bool) -> void:
