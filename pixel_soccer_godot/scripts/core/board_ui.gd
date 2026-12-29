@@ -65,9 +65,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.34 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.35 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.34 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.35 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1907,20 +1907,21 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	# 프레임 구조를 선수 카드와 통일: 검은 외곽 → 골드 인레이 → 크림 바탕 (v0.8.34)
 	_sub_panel(card, Vector2(3, 3), Vector2(224, 316), 8, Color(1, 0.84, 0.35))
-	_sub_panel(card, Vector2(7, 7), Vector2(216, 308), 6, Color(0.97, 0.95, 0.9))
+	_sub_panel(card, Vector2(7, 7), Vector2(216, 308), 6, Color(0.11, 0.16, 0.30))  # 주문서풍 딥 블루 — 선수 카드(크림)와 구분 (v0.8.35)
 	# 이름 배너 — 검은 바탕 + 골드 테두리 (선수 카드 동일)
 	_sub_panel(card, Vector2(18, 18), Vector2(194, 34), 6, Color(0.12, 0.11, 0.14), Color(1, 0.84, 0.35))
-	# 초상화(아이콘) 창 — 흰 바탕 (선수 카드의 초상화 창과 동일 역할)
-	_sub_panel(card, Vector2(24, 64), Vector2(182, 158), 6, Color(0.99, 0.98, 0.96))
+	# 초상화(아이콘) 창 — 밝은 블루그레이 바탕 + clip_contents: 아이콘이 창 밖으로 못 나감 (v0.8.35)
+	var win := _sub_panel(card, Vector2(24, 64), Vector2(182, 158), 6, Color(0.80, 0.85, 0.95))
+	win.clip_contents = true
 	var art := TextureRect.new()
 	art.texture = _load_tex("assets/%s.png" % CARD_ART.get(t, "cardart_stamina"))
-	art.position = Vector2(50, 84)
+	art.position = Vector2(26, 20)   # 창(182x158) 안 중앙 — 130x118
 	art.size = Vector2(130, 118)
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED  # 창 안에 비율 유지 축소
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	art.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(art)
+	win.add_child(art)
 	var nm := Label.new()
 	nm.text = tm.deck.card_name(t)
 	nm.position = Vector2(18, 18)
@@ -1932,7 +1933,7 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(nm)
 	# 기능 설명 스트립 — 검은 바탕 + 골드 테두리 (선수 카드 하단 스트립 동일)
-	_sub_panel(card, Vector2(18, 234), Vector2(194, 72), 6, Color(0.12, 0.11, 0.14), Color(1, 0.84, 0.35))
+	_sub_panel(card, Vector2(18, 234), Vector2(194, 72), 6, Color(0.08, 0.11, 0.20), Color(1, 0.84, 0.35))
 	var ds := Label.new()
 	ds.text = CARD_DESCS.get(t, "")
 	ds.position = Vector2(24, 238)
