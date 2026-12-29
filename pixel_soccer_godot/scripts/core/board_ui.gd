@@ -46,13 +46,19 @@ var dice_rows: VBoxContainer
 var path_dots: Node2D
 var path_dots_on := false
 var _path_dot_cells: Array[Vector2i] = []
+var player_card: Control
+var _card_tex: TextureRect
+var _card_name_lbl: Label
+var _card_atk_lbl: Label
+var _card_def_lbl: Label
+var _card_stats_lbl: Label
 
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.25 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.26 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.25 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.26 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -65,6 +71,7 @@ func _ready() -> void:
 	_build_pieces()
 	_build_ball()
 	_build_ui()
+	_build_player_card()
 	tm.action_resolved.connect(_on_action_resolved)
 	tm.pickup_resolved.connect(_on_ball_pickup)
 	Dice.rolled.connect(_on_dice_rolled)
@@ -154,6 +161,30 @@ func _build_board_visual() -> void:
 			goal_rect.size = Vector2(CELL, CELL)
 			goal_rect.color = Color(0.95, 0.72, 0.24)
 			board_root.add_child(goal_rect)
+		# 골대 그물 — 세로·가로줄이 모두 이어진 완전 연결 그리드 (v0.8.26)
+		var gfx := ORIGIN.x + Board.GOAL_WIDTH_MIN * CELL
+		var gfy := ORIGIN.y + gy * CELL
+		var gfw := (Board.GOAL_WIDTH_MAX - Board.GOAL_WIDTH_MIN + 1) * CELL
+		var net_step := 12
+		var net_col := Color(1, 1, 1, 0.55)
+		var ny := gfy
+		while ny <= gfy + CELL:
+			var hline := ColorRect.new()
+			_no_mouse(hline)
+			hline.position = Vector2(gfx, ny)
+			hline.size = Vector2(gfw, 1)
+			hline.color = net_col
+			board_root.add_child(hline)
+			ny += net_step
+		var nx := gfx
+		while nx <= gfx + gfw:
+			var vline := ColorRect.new()
+			_no_mouse(vline)
+			vline.position = Vector2(nx, gfy)
+			vline.size = Vector2(1, CELL)
+			vline.color = net_col
+			board_root.add_child(vline)
+			nx += net_step
 		# 흰 골대 프레임: 경기장 쪽 면은 열려 있음(골문이 안쪽을 향함)
 		var fx := ORIGIN.x + Board.GOAL_WIDTH_MIN * CELL
 		var fy := ORIGIN.y + gy * CELL
@@ -1388,6 +1419,7 @@ func _update_player_panel() -> void:
 	var prev_id: int = _panel_sel_id
 	_panel_sel_id = sel.id if sel != null else -1
 	if sel == null:
+		_hide_player_card()
 		if prev_id != -1:  # 선택 해제 시 기본 안내로 갱신
 			info_title_lbl.text = "선수 정보"
 			info_stats_lbl.text = "내 말을 클릭하면 능력치와\n행동 판정이 표시됩니다"
@@ -1401,6 +1433,8 @@ func _update_player_panel() -> void:
 	var tname: String = "A팀(빨강)" if sel.team == Board.Team.A else "B팀(파랑)"
 	info_title_lbl.text = "%s — %s%s" % [sel.label(), tname, " (공 소유)" if has_ball else ""]
 	info_stats_lbl.text = "공격력(ATK): %d    수비력(DEF): %d" % [sel.atk, sel.def_]
+	if sel.id != prev_id:
+		_show_player_card(sel)
 
 ## 슛 경로 미리보기 — 검은 점으로 공이 날아가는 경로 표시, 다시 누르면 숨김 (v0.8.15)
 func _toggle_shot_path(sel: Player) -> void:
@@ -1576,3 +1610,59 @@ func _show_goal_banner() -> void:
 		banner.queue_free()
 		lbl.queue_free()
 	)
+
+
+## ── 선수 정보 카드 — 트레이딩 카드(포켓몬/유희왕) 스타일 팝업 (v0.8.26) ──
+func _build_player_card() -> void:
+	player_card = Control.new()
+	_no_mouse(player_card)
+	player_card.position = Vector2(16, 150)
+	player_card.size = Vector2(240, 336)
+	player_card.visible = false
+	ui_layer.add_child(player_card)
+	_card_tex = TextureRect.new()
+	_no_mouse(_card_tex)
+	_card_tex.position = Vector2.ZERO
+	_card_tex.size = Vector2(240, 336)
+	_card_tex.stretch_mode = TextureRect.STRETCH_SCALE
+	player_card.add_child(_card_tex)
+	_card_name_lbl = _card_label(Rect2(20, 19, 200, 33), 19, Color(1, 0.96, 0.82))
+	_card_atk_lbl = _card_label(Rect2(36, 240, 68, 24), 18, Color(1, 0.85, 0.35))
+	_card_def_lbl = _card_label(Rect2(136, 240, 68, 24), 18, Color(0.55, 0.8, 1))
+	_card_stats_lbl = _card_label(Rect2(20, 276, 200, 46), 13, Color(0.94, 0.94, 0.97))
+
+func _card_label(r: Rect2, fs: int, col: Color) -> Label:
+	var l := Label.new()
+	_no_mouse(l)
+	l.position = r.position
+	l.size = r.size
+	l.add_theme_font_size_override("font_size", fs)
+	l.add_theme_color_override("font_color", col)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	player_card.add_child(l)
+	return l
+
+func _show_player_card(p: Player) -> void:
+	if player_card == null:
+		return
+	var key := "card_a"
+	if p.is_goalkeeper():
+		key = "card_gk_a" if p.team == Board.Team.A else "card_gk_b"
+	elif p.team == Board.Team.B:
+		key = "card_b"
+	_card_tex.texture = load("res://assets/%s.png" % key)
+	_card_name_lbl.text = p.label()
+	_card_atk_lbl.text = str(p.atk)
+	_card_def_lbl.text = str(p.def_)
+	var role_txt: String = "GK" if p.is_goalkeeper() else ["DF", "MF", "FW"][p.role - 1]
+	var tname: String = "A팀(빨강)" if p.team == Board.Team.A else "B팀(파랑)"
+	var lines: String = role_txt + " · " + tname
+	if tm.ball.owner == p:
+		lines += "\n공 소유!"
+	_card_stats_lbl.text = lines
+	player_card.visible = true
+
+func _hide_player_card() -> void:
+	if player_card != null:
+		player_card.visible = false
