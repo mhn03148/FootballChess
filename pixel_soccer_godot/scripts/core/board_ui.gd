@@ -70,9 +70,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.50 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.51 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.50 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.51 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1856,10 +1856,12 @@ func _build_player_card() -> void:
 	_card_panel(Vector2(8, 8), Vector2(224, 320), 10, Color(1, 0.84, 0.35))
 	_card_panel(Vector2(12, 12), Vector2(216, 312), 8, Color(0.97, 0.95, 0.9))
 	_card_panel(Vector2(20, 20), Vector2(200, 33), 9, Color(0.12, 0.11, 0.14))
+	_card_badge(Vector2(138, 24), Vector2(38, 25), Color(1, 0.85, 0.35))   # ATK 배지 — 하단 박스 UI 그대로 (v0.8.51)
+	_card_badge(Vector2(179, 24), Vector2(38, 25), Color(0.55, 0.8, 1))    # DEF 배지 (v0.8.51)
 	_card_panel(Vector2(34, 64), Vector2(171, 142), 8, Color(0.99, 0.98, 0.96))
 	_card_panel(Vector2(36, 220), Vector2(68, 46), 8, Color(0.12, 0.11, 0.14))
 	_card_panel(Vector2(136, 220), Vector2(68, 46), 8, Color(0.12, 0.11, 0.14))
-	_card_panel(Vector2(20, 278), Vector2(200, 43), 8, Color(0.12, 0.11, 0.14))
+	_card_panel(Vector2(14, 216), Vector2(212, 116), 8, Color(0.12, 0.11, 0.14))   # 정보 칸 — 항목 전체를 감쌈 (v0.8.51)
 	_card_tex = TextureRect.new()
 	_no_mouse(_card_tex)
 	_card_tex.position = Vector2.ZERO
@@ -1867,9 +1869,9 @@ func _build_player_card() -> void:
 	_card_tex.stretch_mode = TextureRect.STRETCH_SCALE
 	_card_tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	player_card.add_child(_card_tex)   # PNG가 임포트되어 있으면 노드 프레임 위를 그대로 덮음
-	_card_name_lbl = _card_label(Rect2(20, 19, 200, 33), 19, Color(1, 0.96, 0.82))
-	_card_atk_lbl = _card_label(Rect2(36, 220, 68, 46), 18, Color(1, 0.85, 0.35))
-	_card_def_lbl = _card_label(Rect2(136, 220, 68, 46), 18, Color(0.55, 0.8, 1))
+	_card_name_lbl = _card_label(Rect2(24, 19, 110, 33), 17, Color(1, 0.96, 0.82))   # 포지션만 표기 (v0.8.51)
+	_card_atk_lbl = _card_label(Rect2(138, 24, 38, 25), 13, Color(1, 0.85, 0.35))   # 제목줄 배지로 이동 (v0.8.51)
+	_card_def_lbl = _card_label(Rect2(179, 24, 38, 25), 13, Color(0.55, 0.8, 1))   # 제목줄 배지로 이동 (v0.8.51)
 	_card_stats_lbl = _card_label(Rect2(20, 276, 200, 46), 13, Color(0.94, 0.94, 0.97))
 	_card_stats_lbl.visible = false
 	# 우하단 정보 패널(행동 칩·판정 눈)을 카드 하단으로 통째로 이동 (v0.8.47)
@@ -1878,8 +1880,8 @@ func _build_player_card() -> void:
 		info_panel.remove_child(pvx)
 		pvx.remove_child(info_title_lbl)
 		pvx.remove_child(info_stats_lbl)
-		pvx.position = Vector2(16, 222)   # 원래 선수 정보(ATK/DEF·설명) 영역 위에 겹침 (v0.8.50)
-		pvx.size = Vector2(208, 102)
+		pvx.position = Vector2(20, 224)   # 검은 정보 칸 안에 여백 두고 배치 (v0.8.51)
+		pvx.size = Vector2(200, 100)
 		pvx.clip_contents = true
 		player_card.add_child(pvx)
 		for k in chips:
@@ -1902,6 +1904,14 @@ func _card_panel(pos: Vector2, sz: Vector2, radius: int, col: Color) -> Panel:
 	pn.position = pos
 	pn.size = sz
 	_card_bg_root.add_child(pn)
+	return pn
+
+## 제목줄 능력치 배지 — 하단 ATK/DEF 박스와 동일 스타일(검은 바탕 + 능력색 테두리) (v0.8.51)
+func _card_badge(pos: Vector2, sz: Vector2, border: Color) -> Panel:
+	var pn := _card_panel(pos, sz, 5, Color(0.12, 0.11, 0.14))
+	var sb: StyleBoxFlat = pn.get_theme_stylebox("panel")
+	sb.border_color = border
+	sb.set_border_width_all(2)
 	return pn
 
 func _card_label(r: Rect2, fs: int, col: Color) -> Label:
@@ -1934,7 +1944,8 @@ func _show_player_card(p: Player) -> void:
 	if _card_frame_panel != null:
 		var sb: StyleBoxFlat = _card_frame_panel.get_theme_stylebox("panel")
 		sb.bg_color = colors[key]
-	_card_name_lbl.text = p.label()
+	var role_only: String = "GK" if p.is_goalkeeper() else ["DF", "MF", "FW"][p.role - 1]
+	_card_name_lbl.text = role_only
 	_card_atk_lbl.text = str(p.atk)
 	_card_def_lbl.text = str(p.def_)
 	# 우측 정보 창 내용을 카드 하단 설명 영역으로 이동, 기존 설명은 제거 (v0.8.46)
