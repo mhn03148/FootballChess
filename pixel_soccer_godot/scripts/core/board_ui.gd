@@ -62,9 +62,9 @@ var _card_frame_panel: Panel
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.30 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.31 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.30 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.31 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -112,7 +112,15 @@ func _build_penalty_box() -> void:
 		var top: Rect2 = Rect2(ORIGIN + Vector2(Board.GOAL_WIDTH_MIN * CELL, 0), Vector2(w, Board.BOX_DEPTH * CELL))
 		var bot: Rect2 = Rect2(ORIGIN + Vector2(Board.GOAL_WIDTH_MIN * CELL, (Board.HEIGHT - Board.BOX_DEPTH) * CELL), Vector2(w, Board.BOX_DEPTH * CELL))
 		box.draw_rect(top, Color(1, 1, 1, 0.85), false, 3)
-		box.draw_rect(bot, Color(1, 1, 1, 0.85), false, 3))
+		box.draw_rect(bot, Color(1, 1, 1, 0.85), false, 3)
+		# 중앙 원 — 반경 1.5칸(3x3) + 중앙 점 (v0.8.31)
+		var cc := Vector2(ORIGIN.x + 4.5 * CELL, ORIGIN.y + (Board.HEIGHT / 2.0) * CELL)
+		box.draw_arc(cc, 1.5 * CELL, 0.0, TAU, 72, Color(1, 1, 1, 0.85), 3)
+		box.draw_circle(cc, 5, Color(1, 1, 1, 0.9))
+		# 페널티 아크 — 박스 앞라인 중심의 바깥 반원 (v0.8.31)
+		var gcx: float = ORIGIN.x + 4.5 * CELL
+		box.draw_arc(Vector2(gcx, ORIGIN.y + Board.BOX_DEPTH * CELL), 1.1 * CELL, 0.0, PI, 48, Color(1, 1, 1, 0.85), 3)
+		box.draw_arc(Vector2(gcx, ORIGIN.y + (Board.HEIGHT - Board.BOX_DEPTH) * CELL), 1.1 * CELL, PI, TAU, 48, Color(1, 1, 1, 0.85), 3))
 	add_child(box)
 
 ## ── 팀 생성 (세팅 §4 데모: d10 굴림, 재굴림은 추후 UI) ──
@@ -253,11 +261,13 @@ func _make_piece(p: Player) -> Node2D:
 	elif p.team == Board.Team.B:
 		key = "player_b"
 	var tex: Texture2D = _load_tex("assets/%s.png" % key)
+	var vis
 	if tex != null:
 		var spr := Sprite2D.new()
 		spr.texture = tex
 		spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		root.add_child(spr)
+		vis = spr
 	else:
 		var body := ColorRect.new()
 		_no_mouse(body)
@@ -265,21 +275,20 @@ func _make_piece(p: Player) -> Node2D:
 		body.size = Vector2(40, 40)
 		body.color = Color(0.84, 0.23, 0.23) if p.team == Board.Team.A else Color(0.23, 0.44, 0.84)
 		root.add_child(body)
-	var role_lbl := Label.new()
-	_no_mouse(role_lbl)
-	role_lbl.text = "GK" if p.is_goalkeeper() else ["DF", "MF", "FW"][p.role - 1]
-	role_lbl.add_theme_font_size_override("font_size", 15)
-	role_lbl.add_theme_color_override("font_color", Color.WHITE)
-	role_lbl.position = Vector2(-20, -25)
-	role_lbl.size = Vector2(40, 17)
-	role_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	root.add_child(role_lbl)
+		vis = body
+	root.set_meta("spr", vis)
+	# 숨쉬듯한 idle 모션 — 위상 랜덤 스태거 (v0.8.31)
+	var idle := create_tween()
+	idle.set_loops()
+	idle.tween_interval(randf_range(0.0, 0.9))
+	idle.tween_property(vis, "scale:y", 1.045, 0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	idle.tween_property(vis, "scale:y", 1.0, 0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	var stat_lbl := Label.new()
 	_no_mouse(stat_lbl)
 	stat_lbl.text = "%d/%d" % [p.atk, p.def_]
 	stat_lbl.add_theme_font_size_override("font_size", 11)
 	stat_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
-	stat_lbl.position = Vector2(-20, 12)
+	stat_lbl.position = Vector2(-20, 20)
 	stat_lbl.size = Vector2(40, 13)
 	stat_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(stat_lbl)
@@ -921,6 +930,7 @@ func _execute_pass(pt: Player) -> void:
 	if passer == null:
 		return
 	var from_px := _cell_to_px(passer.pos)
+	_kick_motion(passer)
 	_clear_selection()
 	_update_info()
 	# 경로상 상대 수비수가 있는지 미리 계산 (§7: 있을 때만 차단 주사위)
@@ -1176,6 +1186,11 @@ func _dice_then(eye: int, is_sum: bool, on_done: Callable, wait := 1.8) -> void:
 
 ## 공 비행 모션 공용 — from→to 날아간 뒤 콜백
 func _fly_ball(from_px: Vector2, to_px: Vector2, on_done: Callable) -> void:
+	# 발차기 모션 — 공 비행 출발 칸의 선수가 차는 연출 (v0.8.31)
+	var _kcell := Vector2i(int((from_px.x - ORIGIN.x) / CELL), int((from_px.y - ORIGIN.y) / CELL))
+	var _kp: Player = _occupant_at(_kcell)
+	if _kp != null:
+		_kick_motion(_kp)
 	ball_flying = true
 	ball_node.visible = true
 	ball_node.z_index = 26
@@ -1241,6 +1256,16 @@ func _dribble_fail_turn_switch(defender: Player) -> void:
 ## 두 말의 위치를 교환하며 슬라이드 모션 (드리블 성공 §6)
 func _animate_swap(a: Player, b: Player, dur := 0.3) -> void:
 	swapping = true
+	# 슬라이딩 태클 모션 — 공격자 회전·전진 후 복귀 (v0.8.31)
+	var _sa: Node2D = piece_nodes.get(a.id)
+	if _sa != null and _sa.has_meta("spr"):
+		var _ss = _sa.get_meta("spr")
+		var _tw := create_tween()
+		_tw.tween_property(_ss, "rotation", -1.15, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_tw.tween_property(_ss, "position:y", 7.0, 0.12)
+		_tw.tween_interval(maxf(dur - 0.24, 0.05))
+		_tw.tween_property(_ss, "position:y", 0.0, 0.1)
+		_tw.tween_property(_ss, "rotation", 0.0, 0.1)
 	get_tree().create_timer(dur + 0.05).timeout.connect(func() -> void: swapping = false)
 	var na: Node2D = piece_nodes.get(a.id)
 	var nb: Node2D = piece_nodes.get(b.id)
@@ -1295,6 +1320,11 @@ func _move_piece_visual(p: Player) -> void:
 		tw.tween_property(node, "position", _cell_to_px(p.pos), 0.15) \
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		tw.tween_callback(func() -> void: _row_z(node))
+		if node.has_meta("spr"):
+			var rs = node.get_meta("spr")
+			var run := create_tween()
+			run.tween_property(rs, "position:y", -7.0, 0.07).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+			run.tween_property(rs, "position:y", 0.0, 0.08).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	if tm.ball.owner != null:
 		ball_node.visible = false  # 소유 시 필드 공 숨김 — 마커로만 표시
 	elif tm.ball.is_free():
@@ -1775,3 +1805,14 @@ func _show_player_card(p: Player) -> void:
 func _hide_player_card() -> void:
 	if player_card != null:
 		player_card.visible = false
+
+
+## 발차기 모션 — 스쿼시 & 런지, 패스·슛 공 출발 직전 (v0.8.31)
+func _kick_motion(p: Player) -> void:
+	var node: Node2D = piece_nodes.get(p.id)
+	if node == null or not node.has_meta("spr"):
+		return
+	var s = node.get_meta("spr")
+	var tw := create_tween()
+	tw.tween_property(s, "scale", Vector2(1.2, 0.82), 0.08).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(s, "scale", Vector2(1.0, 1.0), 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
