@@ -65,9 +65,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.36 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.37 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.36 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.37 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1423,6 +1423,7 @@ func _on_turn_started(team: int, half: int, turn_in_half: int) -> void:
 	selection_ring.visible = false
 	selected_player = null
 	_clear_hints()
+	_tuck_card_hand()  # 차례가 넘어가면 손패를 자연스럽게 집어 넣기 (v0.8.37)
 	_update_info()
 
 ## ── UI 텍스트 ──
@@ -1999,3 +2000,16 @@ func _sub_panel(parent: Control, pos: Vector2, sz: Vector2, radius: int, col: Co
 	pn.size = sz
 	parent.add_child(pn)
 	return pn
+
+
+## 손패 집어 넣기 — 화면 아래로 슬라이드아웃 후 숨김 (v0.8.37)
+func _tuck_card_hand() -> void:
+	if card_hand_root == null or not card_hand_root.visible:
+		hand_open = false
+		return
+	hand_open = false
+	var vs := get_viewport_rect().size
+	var t := create_tween()
+	t.tween_property(card_hand_box, "position:y", vs.y + 24.0, 0.22) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	t.tween_callback(func() -> void: card_hand_root.visible = false)
