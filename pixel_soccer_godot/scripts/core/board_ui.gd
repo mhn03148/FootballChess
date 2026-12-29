@@ -1323,7 +1323,7 @@ func _on_chip_pressed(key: String) -> void:
 					sv[eye] = true
 				dice_rows.add_child(_dice_eye_row("GK %s (DEF %d) — 초록 = GK를 뚫는 눈" % [gk.label(), gk.def_], sv))
 		"P":
-			info_detail_lbl.text = "패스 — 사거리: ATK−DEF+1칸 · 경로에 수비수 없으면 무판정 성공 (초록 = 성공 눈)"
+			info_detail_lbl.text = "패스 — 사거리: |ATK−DEF|+1칸\n· 경로: 직선 또는 직선+대각 1칸 꺾임\n· 차단 성공 눈: d10 ≥ 차단 수비 DEF (수비수 없으면 무판정 성공 · 초록 = 성공 눈)"
 			if opp != null:
 				var pb := {}
 				for eye in range(opp.def_, 11):
