@@ -70,9 +70,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.57 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.58 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.57 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.58 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1685,7 +1685,8 @@ func _on_chip_pressed(key: String) -> void:
 	var opp: Player = _adjacent_opponent(sel)
 	match key:
 		"S":
-			info_detail_lbl.text = "슛 성공 주사위 — 위: 수비 · 아래: GK\n(초록 = 성공 눈)"
+			_toggle_shot_path(sel)   # 경로 표시가 설명 문구를 덮지 않게 먼저 실행 (v0.8.58)
+			info_detail_lbl.text = "슛 성공 주사위\n위:수비 · 아래:GK · 초록=성공"
 			var dfn: Player = opp if opp != null else _nearest_opponent(sel)
 			if dfn != null:
 				var blk := {}
@@ -1699,9 +1700,8 @@ func _on_chip_pressed(key: String) -> void:
 				for eye in range(gk.def_ + 1, 11):  # 초록 = GK 선방 실패 = 내 슛 성공 (v0.8.10)
 					sv[eye] = true
 				dice_rows.add_child(_dice_eye_row("GK %s (DEF %d) — 초록 = GK를 뚫는 눈" % [gk.label(), gk.def_], sv))
-			_toggle_shot_path(sel)
 		"P":
-			info_detail_lbl.text = "패스 성공 주사위\n(초록 = 성공 눈)"
+			info_detail_lbl.text = "패스 성공 주사위\n초록=성공"
 			if opp != null:
 				var pb := {}
 				for eye in range(opp.def_, 11):
@@ -1715,7 +1715,7 @@ func _on_chip_pressed(key: String) -> void:
 			if opp != null:
 				var lo: int = mini(sel.def_, opp.def_) + 1
 				var hi: int = maxi(sel.def_, opp.def_)
-				info_detail_lbl.text = "태클 성공 주사위\n(초록 = 성공 눈)"
+				info_detail_lbl.text = "태클 성공 주사위\n초록=성공"
 				var tb := {}
 				for eye in range(lo, hi + 1):
 					if eye >= 1 and eye <= 10:
@@ -1725,7 +1725,7 @@ func _on_chip_pressed(key: String) -> void:
 				info_detail_lbl.text = "태클 — 공 소유 상대와 인접한 뒤 그 칸 클릭"
 		"D":
 			if opp != null and sel.atk > opp.def_:
-				info_detail_lbl.text = "드리블 성공 주사위\n(초록 = 성공 눈)"
+				info_detail_lbl.text = "드리블 성공 주사위\n초록=성공"
 				var db := {}
 				for eye in range(opp.def_, sel.atk + 1):
 					if eye >= 1 and eye <= 10:
@@ -1752,7 +1752,7 @@ func _dice_eye_row(title: String, succ: Dictionary) -> VBoxContainer:
 		sb.set_border_width_all(2)
 		sb.set_corner_radius_all(5)
 		pc.add_theme_stylebox_override("panel", sb)
-		pc.custom_minimum_size = Vector2(19, 19)
+		pc.custom_minimum_size = Vector2(17, 17)
 		var lb := Label.new()
 		lb.text = str(eye)
 		lb.add_theme_font_size_override("font_size", 14)
@@ -1877,9 +1877,9 @@ func _build_player_card() -> void:
 		info_panel.remove_child(pvx)
 		pvx.remove_child(info_title_lbl)
 		pvx.remove_child(info_stats_lbl)
-		pvx.position = Vector2(22, 214)   # 검은 정보 칸 안에 여백 두고 배치 (v0.8.53)
-		pvx.size = Vector2(196, 104)
-		pvx.clip_contents = true
+		pvx.position = Vector2(22, 212)   # 검은 정보 칸 안에 여백 두고 배치 (v0.8.58)
+		pvx.size = Vector2(196, 110)
+		pvx.clip_contents = false   # 미세한 넘침도 카드 안에서 보이게 (v0.8.58)
 		var wrap := Panel.new()
 		_no_mouse(wrap)
 		var wsb := StyleBoxFlat.new()
@@ -1906,7 +1906,7 @@ func _build_player_card() -> void:
 		var gridx := chips["S"].get_parent() as GridContainer
 		gridx.add_theme_constant_override("h_separation", 3)
 		gridx.add_theme_constant_override("v_separation", 3)
-		info_detail_lbl.add_theme_font_size_override("font_size", 12)
+		info_detail_lbl.add_theme_font_size_override("font_size", 11)
 		info_detail_lbl.custom_minimum_size = Vector2(0, 26)
 		info_panel.visible = false
 
