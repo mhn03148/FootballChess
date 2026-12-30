@@ -138,7 +138,7 @@ func _ready() -> void:
 	place_bar.visible = false
 	root.add_child(place_bar)
 
-	# 진행 버튼 바 — 상단 배너 우측 정렬 (창 모서리에 붙으면 macOS 라운드 코너에 물려 클릭 불가, v0.8.71)
+	# 진행 버튼 바 — 상단 배너 우측 정렬 (창 모서리에 붙으면 macOS 라운드 코너에 물려 클릭 불가, v0.8.72)
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 10)
 	bar.alignment = BoxContainer.ALIGNMENT_END
@@ -360,12 +360,24 @@ func _on_root_input(event: InputEvent) -> void:
 	var mb := event as InputEventMouseButton
 	if mb == null or not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
 		return
-	# 진행 버튼 안전판 라우팅 — 자식 버튼으로 이벤트가 도달하지 않는 환경 대비 (v0.8.71)
+	_handle_press(mb)
+
+## 클릭 공용 처리 — GUI(root.gui_input)와 저수준(_input) 양쪽 경로에서 호출 (v0.8.72)
+func _handle_press(mb: InputEventMouseButton) -> void:
+	# 진행 버튼 우선 라우팅
 	if btn_next != null and btn_next.is_visible_in_tree() and btn_next.get_global_rect().has_point(mb.position):
+		print("[DBG] press routed: btn_next")
 		_on_next()
 		return
 	if btn_auto != null and btn_auto.is_visible_in_tree() and btn_auto.get_global_rect().has_point(mb.position):
+		print("[DBG] press routed: btn_auto")
 		_on_auto_assign()
+		return
+	# GUI pressed 시그널이 소실되는 환경(에디터 4.8) 대비 — 클릭 좌표로 버튼을 직접 찾아 실행
+	var hit: Button = _find_button_at(mb.position)
+	if hit != null:
+		print("[DBG] press routed: coord button ", hit.text)
+		hit.pressed.emit()
 		return
 	if step != STEP_PLACE or sel_player == null:
 		return
@@ -385,6 +397,36 @@ func _on_root_input(event: InputEvent) -> void:
 	if nd != null:
 		nd.position = ui._cell_to_px(c)
 	top_sub.text = "%s → (%d, %d) 배치 — 다른 선수를 선택하거나 경기 시작을 누르세요." % [_step_name(), c.x, c.y]
+
+func _find_button_at(pos: Vector2) -> Button:
+	var found: Button = null
+	var btns: Array = root.find_children("*", "Button", true, false)
+	for n: Node in btns:
+		var b := n as Button
+		if b != null and b.is_visible_in_tree() and b.get_global_rect().has_point(pos):
+			found = b
+	return found
+
+## ── 저수준 입력 경로 (v0.8.72) — 에디터(4.8)에서 GUI 클릭 전달이 소실되어도 동작 ──
+## Enter/Space = 다음, A = 자동 배정, 클릭 = 좌표 직접 판정 (GUI 완전 우회)
+func _input(event: InputEvent) -> void:
+	if not visible or btn_next == null:
+		return
+	var mb := event as InputEventMouseButton
+	if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+		_handle_press(mb)
+		get_viewport().set_input_as_handled()
+		return
+	var key := event as InputEventKey
+	if key != null and key.pressed and not key.echo:
+		if key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER or key.keycode == KEY_SPACE:
+			print("[DBG] key advance (Enter/Space)")
+			_on_next()
+			get_viewport().set_input_as_handled()
+		elif key.keycode == KEY_A and btn_auto != null and btn_auto.visible and step == STEP_ASSIGN:
+			print("[DBG] key auto-assign (A)")
+			_on_auto_assign()
+			get_viewport().set_input_as_handled()
 
 ## ── 진행 ──
 func _on_next() -> void:
