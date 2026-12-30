@@ -174,9 +174,42 @@ func _auto_screenshot() -> void:
 	if OS.get_environment("FC_SHOT_SETUP") == "":
 		setup_screen.visible = false
 	else:
-		await get_tree().create_timer(0.6).timeout
+		await get_tree().process_frame
+		await get_tree().process_frame
+		print("[DBG] btn rect=", setup_screen.btn_next.get_global_rect(), " in_tree=", setup_screen.btn_next.is_visible_in_tree(), " disabled=", setup_screen.btn_next.disabled)
+		# ① 직접 호출 — 판정 로직 자체 검증
+		setup_screen._on_next()
+		print("[DBG] direct step=", setup_screen.step, " title=", setup_screen.top_title.text)
+		await get_tree().create_timer(0.4).timeout
 		get_viewport().get_texture().get_image().save_png(OS.get_environment("FC_SHOT"))
-		print("[SHOT] saved (setup): ", OS.get_environment("FC_SHOT"))
+		print("[SHOT] saved direct: ", OS.get_environment("FC_SHOT"))
+		# ② 실제 클릭 이벤트 주입 — 전달 경로 검증 (추첨 단계로 되돌린 뒤)
+		setup_screen.step = 0
+		setup_screen._show_step()
+		await get_tree().create_timer(0.3).timeout
+		var cr: Rect2 = setup_screen.btn_next.get_global_rect()
+		var mv := InputEventMouseMotion.new()
+		mv.position = cr.get_center()
+		get_viewport().push_input(mv)
+		await get_tree().process_frame
+		var hc := get_viewport().gui_get_hovered_control()
+		print("[DBG] hovered at btn center=", cr.get_center(), " -> ", hc, " cls=", hc.get_class() if hc != null else "null", " parent=", hc.get_parent().get_class() if hc != null else "null", " gp=", hc.get_parent().get_parent().get_class() if hc != null else "null")
+		var press := InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+		press.button_mask = MOUSE_BUTTON_MASK_LEFT
+		press.pressed = true
+		press.position = cr.get_center()
+		get_viewport().push_input(press)
+		await get_tree().process_frame
+		var rel := InputEventMouseButton.new()
+		rel.button_index = MOUSE_BUTTON_LEFT
+		rel.pressed = false
+		rel.position = cr.get_center()
+		get_viewport().push_input(rel)
+		await get_tree().create_timer(0.4).timeout
+		print("[DBG] click-sim(push_input) step=", setup_screen.step, " title=", setup_screen.top_title.text)
+		get_viewport().get_texture().get_image().save_png(OS.get_environment("FC_SHOT") + ".click.png")
+		print("[SHOT] saved click: ", OS.get_environment("FC_SHOT") + ".click.png")
 		get_tree().quit()
 		return
 	var dbg: Player = null

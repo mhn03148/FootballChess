@@ -102,11 +102,11 @@ func _ready() -> void:
 	root.add_child(bg)
 
 	var top := PanelContainer.new()
-	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.mouse_filter = Control.MOUSE_FILTER_STOP
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	root.add_child(top)
 	var tv := VBoxContainer.new()
-	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tv.mouse_filter = Control.MOUSE_FILTER_STOP
 	top.add_child(tv)
 	top_title = Label.new()
 	top_title.add_theme_font_size_override("font_size", 22)
@@ -357,10 +357,17 @@ func _select_place(p: Player) -> void:
 	_build_place_bar()
 
 func _on_root_input(event: InputEvent) -> void:
-	if step != STEP_PLACE or sel_player == null:
-		return
 	var mb := event as InputEventMouseButton
 	if mb == null or not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
+		return
+	# 진행 버튼 안전판 라우팅 — 자식 버튼으로 이벤트가 도달하지 않는 환경 대비 (v0.8.71)
+	if btn_next != null and btn_next.is_visible_in_tree() and btn_next.get_global_rect().has_point(mb.position):
+		_on_next()
+		return
+	if btn_auto != null and btn_auto.is_visible_in_tree() and btn_auto.get_global_rect().has_point(mb.position):
+		_on_auto_assign()
+		return
+	if step != STEP_PLACE or sel_player == null:
 		return
 	var px: Vector2 = mb.position
 	var c := Vector2i(int(floor((px.x - float(ui.ORIGIN.x)) / float(ui.CELL))), int(floor((px.y - float(ui.ORIGIN.y)) / float(ui.CELL))))
