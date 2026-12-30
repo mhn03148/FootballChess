@@ -1763,7 +1763,7 @@ func _on_chip_pressed(key: String) -> void:
 						db[eye] = true
 				dice_rows.add_child(_dice_eye_row("드리블 성공 눈 %d ~ %d (d10)" % [opp.def_, sel.atk], db))
 			elif opp != null:
-				info_detail_lbl.text = "드리블 — 통합 판정 적용 (동수 50%% / ATK 미달 시 수비자 굴림)" % [] if false else "드리블 대상 — 내 ATK %d vs 상대 DEF %d (통합 판정)" % [sel.atk, opp.def_]
+				info_detail_lbl.text = "드리블 대상 — 내 ATK %d vs 상대 DEF %d (통합 판정: 동수 50%% / ATK 미달 시 수비자 굴림)" % [sel.atk, opp.def_]
 			else:
 				info_detail_lbl.text = "드리블 — 공을 가진 채 인접 상대 칸 클릭"
 
