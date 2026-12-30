@@ -204,6 +204,9 @@ func _auto_screenshot() -> void:
 		get_tree().quit()
 		return
 	if OS.get_environment("FC_SHOT_CARD") == "2":
+		hand_open = false   # 손패 하네스 오염 제거 — 실제 경기 상태와 동일하게 (v0.8.75 검증)
+		if card_hand_root != null:
+			card_hand_root.visible = false
 		await get_tree().create_timer(0.5).timeout
 		var opp: Player = null
 		for pp: Player in tm.players:
