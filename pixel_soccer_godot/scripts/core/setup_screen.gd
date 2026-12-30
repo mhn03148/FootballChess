@@ -138,20 +138,22 @@ func _ready() -> void:
 	place_bar.visible = false
 	root.add_child(place_bar)
 
+	# 진행 버튼 바 — 상단 배너 우측 정렬 (창 모서리에 붙으면 macOS 라운드 코너에 물려 클릭 불가, v0.8.71)
 	var bar := HBoxContainer.new()
-	bar.add_theme_constant_override("separation", 8)
-	root.add_child(bar)
+	bar.add_theme_constant_override("separation", 10)
+	bar.alignment = BoxContainer.ALIGNMENT_END
+	tv.add_child(bar)
 	btn_auto = Button.new()
 	btn_auto.text = "자동 배정"
 	btn_auto.visible = false
+	btn_auto.custom_minimum_size = Vector2(150, 44)
 	btn_auto.pressed.connect(_on_auto_assign)
 	bar.add_child(btn_auto)
 	btn_next = Button.new()
 	btn_next.text = "다음 ▶"
+	btn_next.custom_minimum_size = Vector2(150, 44)
 	btn_next.pressed.connect(_on_next)
 	bar.add_child(btn_next)
-	# 앵커 프리셋은 자식 추가 후 호출 — 최소 크기 반영해 우하단 배치
-	bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
 
 func _step_name() -> String:
 	if step == STEP_ROLL:
