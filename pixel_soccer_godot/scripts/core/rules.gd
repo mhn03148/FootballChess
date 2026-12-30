@@ -65,7 +65,7 @@ func try_pass(board: Board, ball: Ball, passer: Player, receiver: Player, player
 
 ## ──────────────────────────── 2. 슛 (§8) ────────────────────────────
 
-## 슛 실행 전체 흐름: 거리 주사위 → 경로 선택 → 수비 돌파 → GK 저지
+## 슛 실행 전체 흐름: 유효 사거리 체크 → 경로 선택(수비 DEF 총합 최소) → 경로상 전체 수비수 순차 돌파 (v1.11) → GK 저지
 ## shooter_shoots_from: 슛터 현재 위치. gk_in_goal: 슛 순간 GK가 페널티 박스(1x3) 안에 있는지 — 있으면 경로와 무관하게 반드시 GK 저지 주사위 (v0.8.20)
 ## 반환 예: { "goal": true } / { "goal": false, "reason": "intercepted", "ball_owner": Player }
 func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal: bool, players: Array, range_bonus: int = 0) -> Dictionary:
@@ -74,46 +74,49 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 	# 슛 가능 = 골대까지 거리(골대 안쪽 칸도 1칸으로 셈, 체스 거리) <= 유효 사거리
 	var max_dist: int = shooter.atk + range_bonus
 
-	# 2) 도달 가능한 경로 후보 중, 경로상 수비가 가장 약한 경로 자동 선택 (구현 단순화)
+	# 2) 도달 가능한 경로 후보 중, 경로상 수비가 가장 약한 경로 자동 선택
+	# (v1.11: 경로상 전체 수비수 DEF 총합 기준 — 순차 판정으로 누적 수비가 의미를 갖게 됨에 정합)
 	var best_path: Dictionary = {}
 	var best_score: int = 999
 	for p_info: Dictionary in board.shot_paths(shooter.pos, attacking_y):
 		var dist: int = p_info["distance"]
 		if dist > max_dist:
 			continue
-		# 경로상 최초 수비수의 DEF가 판정 난이도 → 낮을수록 유리
-		var first_def: int = 0
+		var total_def: int = 0
 		for cell: Vector2i in p_info["cells"]:
 			for p: Player in players:
 				if p.is_on_field() and p.team != shooter.team and p.pos == cell:
-					if first_def == 0 or p.def_ < first_def:
-						first_def = p.def_
-					break  # 최초 수비수만
-			if first_def > 0:
-				break
-		if first_def < best_score:
-			best_score = first_def
+					total_def += p.def_
+					break  # 한 칸에 수비수 1명
+		if total_def < best_score:
+			best_score = total_def
 			best_path = p_info
 
 	if best_path.is_empty():
 		# 유효 사거리 밖 — 슛 불가 (공 이동·턴 소모 없음) (v0.8.15)
 		return { "goal": false, "reason": "out_of_range" }
 
-	# 3) 경로상 최초 수비수 판정: 성공 눈 = (수비 DEF+1) ~ 슛터 ATK (§3)
-	var first_defender: Player = null
+	# 3) 경로 수비 판정 (규칙집 v1.11): 경로상 전체 수비수와 순서대로 판정 — 성공 눈 = (수비 DEF+1) ~ 슛터 ATK (§3)
+	# 슛터에서 골대 방향으로 만나는 순서대로 각 수비수마다 d10을 굴리고, 한 명이라도 실패하면 공은 그 수비수 소유로 즉시 종료.
+	# 전원 통과 시 GK 저지 판정으로 진행 — 수비 누적 효과: 통과 확률은 각 판정 성공 확률의 곱.
+	var defenders: Array = []
 	for cell: Vector2i in best_path["cells"]:
 		for p: Player in players:
 			if p.is_on_field() and p.team != shooter.team and p.pos == cell:
-				first_defender = p
-				break
-		if first_defender != null:
-			break
+				defenders.append(p)
+				break  # 한 칸에 수비수 1명
 
-	if first_defender != null:
-		var blocked: Dictionary = _attack_vs_def_roll(shooter.atk, first_defender.def_)
+	var roll_log: Array[String] = []
+	for d: Player in defenders:
+		var blocked: Dictionary = _attack_vs_def_roll(shooter.atk, d.def_)
 		if not blocked["success"]:
-			ball.with_owner(first_defender)
-			return { "goal": false, "reason": "intercepted", "ball_owner": first_defender }
+			ball.with_owner(d)
+			var msg := ""
+			if roll_log.size() > 0:
+				msg = " / ".join(roll_log) + " → "
+			msg += "DEF%d에게 차단 (눈 %d / 성공 범위 %d~%d)" % [d.def_, int(blocked["eye"]), d.def_ + 1, shooter.atk]
+			return { "goal": false, "reason": "intercepted", "ball_owner": d, "message": "경로 수비 %d명 판정 — %s" % [defenders.size(), msg] }
+		roll_log.append("DEF%d 눈%d 통과" % [d.def_, int(blocked["eye"])])
 
 	# 4) GK 저지 판정 — 슛 순간 GK가 골대 칸 안에 있을 때만 성립 (§8)
 	if gk_in_goal and gk != null and gk.is_on_field():
@@ -121,9 +124,14 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 		var save_cap: int = _gk_save_cap(gk.def_, dist_to_goal)
 		if Dice.roll_at_most(save_cap):
 			ball.with_owner(gk)  # 세이브 — 공은 GK 소유 (v1.4)
-			return { "goal": false, "reason": "gk_save", "goal_kick": true, "ball_owner": gk }
+			var gk_msg := "GK 세이브 (골킥)"
+			if defenders.size() > 0:
+				gk_msg = "경로 수비 %d명 통과 (%s) → GK 세이브 (골킥)" % [defenders.size(), " / ".join(roll_log)]
+			return { "goal": false, "reason": "gk_save", "goal_kick": true, "ball_owner": gk, "message": gk_msg }
 
-	# 골!
+	# 골! — 경로 수비 로그 첨부 (v1.11)
+	if defenders.size() > 0:
+		return { "goal": true, "message": "경로 수비 %d명 모두 통과 (%s) → 골!" % [defenders.size(), " / ".join(roll_log)] }
 	return { "goal": true }
 
 ## 슛 수비 돌파 판정 — 성공 눈 (수비 DEF+1) ~ 공격 ATK (§3)
@@ -148,17 +156,14 @@ func shot_preview_cells(board: Board, shooter: Player, players: Array, range_bon
 	for p_info: Dictionary in board.shot_paths(shooter.pos, attacking_y):
 		if int(p_info["distance"]) > eff:
 			continue
-		var first_def: int = 0
+		var total_def: int = 0
 		for cell: Vector2i in p_info["cells"]:
 			for p: Player in players:
 				if p.is_on_field() and p.team != shooter.team and p.pos == cell:
-					if first_def == 0 or p.def_ < first_def:
-						first_def = p.def_
-					break
-			if first_def > 0:
-				break
-		if first_def < best_score:
-			best_score = first_def
+					total_def += p.def_
+					break  # 한 칸에 수비수 1명
+		if total_def < best_score:
+			best_score = total_def
 			best = p_info
 	if best.is_empty():
 		return []
