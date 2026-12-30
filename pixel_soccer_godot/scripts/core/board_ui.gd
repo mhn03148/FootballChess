@@ -5,6 +5,53 @@ extends Node2D
 const CELL := 60            # 칸 픽셀 크기 (픽셀 도트 스타일) — v0.3.7: 1280x720 창에 여유 있게 맞춤
 const ORIGIN := Vector2(60, 50)
 
+class StatCircle extends Node2D:
+	## 능력치 원 — 칸 안 좌/우 하단에 붙는 채운 원 (v0.8.71)
+	var col := Color(1, 1, 1)
+	func _draw() -> void:
+		draw_circle(Vector2.ZERO, 13.0, col)
+		draw_arc(Vector2.ZERO, 13.0, 0.0, TAU, 32, col.darkened(0.4), 2.0, true)
+
+class DonutRing extends Node2D:
+	## 골대 도넛 — 공격력 색 링, 슛 가능 표시 (v0.8.71)
+	func _draw() -> void:
+		var col := Color(0.95, 0.83, 0.42, 0.95)
+		draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 48, col, 6.0, true)
+		draw_arc(Vector2.ZERO, 13.0, 0.0, TAU, 40, Color(col, 0.35), 2.5, true)
+
+class ShotPreview extends Node2D:
+	## 슛 경로 프리뷰 — 반투명 타일 + 점선 그리드 + 하스스톤식 점선 화살표 (v0.8.71)
+	var cells: Array = []      # 중간 칸 + 골대 칸 (Vector2i)
+	var from_pt := Vector2.ZERO
+	var cell_size := 60.0
+	func _draw() -> void:
+		var col := Color(0.95, 0.83, 0.42)
+		for c: Vector2i in cells:
+			var tl := Vector2(c.x * cell_size + 3.0, c.y * cell_size + 3.0)
+			var sz := cell_size - 6.0
+			draw_rect(Rect2(tl, Vector2(sz, sz)), Color(col, 0.16), true)
+			var q1 := tl
+			var q2 := tl + Vector2(sz, 0)
+			var q3 := tl + Vector2(sz, sz)
+			var q4 := tl + Vector2(0, sz)
+			draw_dashed_line(q1, q2, Color(col, 0.85), 2.0, 6.0)
+			draw_dashed_line(q2, q3, Color(col, 0.85), 2.0, 6.0)
+			draw_dashed_line(q3, q4, Color(col, 0.85), 2.0, 6.0)
+			draw_dashed_line(q4, q1, Color(col, 0.85), 2.0, 6.0)
+		var pts: Array = [from_pt]
+		for c: Vector2i in cells:
+			pts.append(Vector2(c.x * cell_size + cell_size / 2.0, c.y * cell_size + cell_size / 2.0))
+		for i: int in range(1, pts.size()):
+			draw_dashed_line(pts[i - 1], pts[i], col, 3.5, 7.0)
+		if pts.size() >= 2:
+			var tail: Vector2 = pts[pts.size() - 2]
+			var tip: Vector2 = pts[pts.size() - 1]
+			var dir := (tip - tail).normalized()
+			if dir.length() > 0.01:
+				var perp := Vector2(-dir.y, dir.x)
+				var tri := PackedVector2Array([tip, tip - dir * 16.0 + perp * 9.0, tip - dir * 16.0 - perp * 9.0])
+				draw_colored_polygon(tri, col)
+
 var tm: TurnMachine
 var board: Board
 var piece_nodes := {}       # Player.id -> Node2D (말)
@@ -67,14 +114,19 @@ var _hand_team: int = -1
 var _hand_bx: float = 0.0
 var _hand_sep := -46.0  # 기본: 겹침 / 펼칠 때: 부채꼴 벌어짐 (v0.8.49)
 var setup_screen: SetupScreen = null   # 셋업 오버레이 (v0.8.70)
+var _donut_cells: Array[Vector2i] = []   # 활성 골대 도넛 칸 (v0.8.71)
+var _donut_nodes: Array = []
+var _preview_on := false
+var _preview_goal := Vector2i(999, 999)
+var _shot_preview: Node2D = null
 var hand_open := false
 
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.70 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.71 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.70 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.71 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -117,14 +169,25 @@ func _ready() -> void:
 
 func _auto_screenshot() -> void:
 	await get_tree().create_timer(1.2).timeout
-	selected_player = tm.players[5]
+	# 도넛·경로 프리뷰 검증 — 최고 ATK 선수에게 공 부여 후 선택 (v0.8.71)
+	setup_screen.visible = false
+	var dbg: Player = null
+	for pp: Player in tm.players:
+		if pp.team == Board.Team.A and not pp.is_goalkeeper() and (dbg == null or pp.atk > dbg.atk):
+			dbg = pp
+	dbg.pos = Vector2i(4, 3)
+	(piece_nodes.get(dbg.id) as Node2D).position = _cell_to_px(dbg.pos)
+	tm.ball.with_owner(dbg)
+	selected_player = dbg
 	selection_ring.position = _cell_to_px(selected_player.pos)
 	selection_ring.visible = true
 	_update_info()
-	await get_tree().process_frame  # _update_player_panel 내부 await 완료 대기 — 경주로 지워짐 방지 (v0.8.57)
+	await get_tree().process_frame  # _update_info 내부 await 완료 대기
 	await get_tree().process_frame
-	_toggle_card_hand(true)  # 손패 단독 검증 — 선수 카드와 겹침 왜곡 방지
-	_on_chip_pressed("S")  # 판정 표시 검증 — S 칩 클릭 상태까지 렌더 (v0.8.56)
+	_update_shot_donuts(true)
+	_show_shot_preview(board.attack_goal_y_keys() if false else Vector2i(4, board.attack_goal_y[Board.Team.A]))
+	print("[DBG] donuts=", _donut_nodes.size(), " cells=", _donut_cells, " preview_on=", _preview_on, " goal=", _preview_goal)
+	_toggle_card_hand(true)  # 손패 단독 검증
 	await get_tree().create_timer(0.6).timeout
 	get_viewport().get_texture().get_image().save_png(OS.get_environment("FC_SHOT"))
 	print("[SHOT] saved: ", OS.get_environment("FC_SHOT"))
@@ -328,15 +391,35 @@ func _make_piece(p: Player) -> Node2D:
 		idle.tween_interval(randf_range(0.0, 0.9))
 		idle.tween_property(vis, "scale:y", 1.045, 0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		idle.tween_property(vis, "scale:y", 1.0, 0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	var stat_lbl := Label.new()
-	_no_mouse(stat_lbl)
-	stat_lbl.text = "%d/%d" % [p.atk, p.def_]
-	stat_lbl.add_theme_font_size_override("font_size", 11)
-	stat_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
-	stat_lbl.position = Vector2(-20, 20)
-	stat_lbl.size = Vector2(40, 13)
-	stat_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	root.add_child(stat_lbl)
+	# 능력치 원 2개 — 좌하단 ATK(금색), 우하단 DEF(파랑), 칸 안에 살짝 띄워 배치 (v0.8.71)
+	var ca := StatCircle.new()
+	ca.col = Color(0.95, 0.83, 0.42)
+	ca.position = Vector2(-16, 14)
+	root.add_child(ca)
+	var la := Label.new()
+	_no_mouse(la)
+	la.text = str(p.atk)
+	la.add_theme_font_size_override("font_size", 11)
+	la.add_theme_color_override("font_color", Color(0.12, 0.09, 0.02))
+	la.position = Vector2(-29, 6)
+	la.size = Vector2(26, 16)
+	la.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ca.add_child(la)
+	var cd := StatCircle.new()
+	cd.col = Color(0.42, 0.6, 0.95)
+	cd.position = Vector2(16, 14)
+	root.add_child(cd)
+	var ld := Label.new()
+	_no_mouse(ld)
+	ld.text = str(p.def_)
+	ld.add_theme_font_size_override("font_size", 11)
+	ld.add_theme_color_override("font_color", Color(0.03, 0.07, 0.16))
+	ld.position = Vector2(3, 6)
+	ld.size = Vector2(26, 16)
+	ld.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cd.add_child(ld)
+	root.set_meta("stat_atk_lbl", la)
+	root.set_meta("stat_def_lbl", ld)
 	# 클릭 영역
 	var area := Area2D.new()
 	var shape := CollisionShape2D.new()
@@ -711,6 +794,17 @@ func _input(event: InputEvent) -> void:
 			_clear_hints()
 			get_viewport().set_input_as_handled()
 			return
+		# ── 골대 도넛: 클릭=경로 프리뷰, 같은 도넛 재클릭=슛 발사 (v0.8.71) ──
+		if _donut_cells.has(cell):
+			if _preview_on and cell == _preview_goal:
+				_clear_shot_donuts()
+				_do_shot()
+			else:
+				_show_shot_preview(cell)
+			get_viewport().set_input_as_handled()
+			return
+		elif _preview_on:
+			_clear_shot_preview()  # 프리뷰 중 다른 곳 클릭 — 숨김 후 일반 처리 계속
 		# ── 말 선택: 클릭 칸에 말이 있으면 직접 선택 (Area2D 우회 — v0.3.2 수정) ──
 		if board.in_play(cell):
 			var hit: Player = _occupant_at(cell)
@@ -718,6 +812,7 @@ func _input(event: InputEvent) -> void:
 				if hit == selected_player:
 					# 같은 말을 다시 클릭 = 선택 취소 (원래 화면으로 복귀)
 					_clear_selection()
+					_clear_shot_donuts()
 					if click_debug != null:
 						click_debug.text = "선택 취소됨"
 				else:
@@ -1528,10 +1623,11 @@ func _on_action_resolved(res: Dictionary) -> void:
 		var node: Node2D = piece_nodes.get(p.id)
 		if node != null:
 			node.position = _cell_to_px(p.pos)
-			# 능력치 라벨 갱신 (고통의 벽 버프 반영)
-			var stat_lbl: Label = node.get_child(2)
-			if stat_lbl != null:
-				stat_lbl.text = "%d/%d" % [p.atk, p.def_]
+			# 능력치 원 갱신 (고통의 벽 버프 반영)
+			if node.has_meta("stat_atk_lbl"):
+				(node.get_meta("stat_atk_lbl") as Label).text = str(p.atk)
+			if node.has_meta("stat_def_lbl"):
+				(node.get_meta("stat_def_lbl") as Label).text = str(p.def_)
 	# 퇴장 말 숨기기
 	for p: Player in tm.players:
 		if not p.is_on_field():
@@ -1654,6 +1750,7 @@ func _update_player_panel() -> void:
 	if can_shoot:
 		# 유효 사거리 안에 골대 경로가 없으면 슛 버튼 비활성화 (v0.8.16)
 		can_shoot = not Rules.shot_preview_cells(board, sel, tm.players, tm._extra_shot_dice).is_empty()
+	_update_shot_donuts(can_shoot)
 	chips["S"].disabled = not can_shoot
 	chips["P"].disabled = not (my_turn and has_ball and not tm.pass_used)
 	chips["C"].disabled = not (my_turn and not tm.card_used)
@@ -1661,6 +1758,7 @@ func _update_player_panel() -> void:
 	_panel_sel_id = sel.id if sel != null else -1
 	if sel == null:
 		_hide_player_card()
+		_clear_shot_donuts()
 		if prev_id != -1:  # 선택 해제 시 기본 안내로 갱신
 			info_title_lbl.text = "선수 정보"
 			info_stats_lbl.text = "내 말을 클릭하면 능력치와\n행동 판정이 표시됩니다"
@@ -1676,6 +1774,66 @@ func _update_player_panel() -> void:
 	info_stats_lbl.text = "공격력(ATK): %d    수비력(DEF): %d" % [sel.atk, sel.def_]
 	if sel.id != prev_id:
 		_show_player_card(sel)
+
+## ── 골대 도넛 + 슛 경로 프리뷰 (v0.8.71): 공 소유 선수 선택 시 활성, 도넛 클릭=프리뷰/재클릭=슛 ──
+func _update_shot_donuts(can_shoot: bool) -> void:
+	if not can_shoot or selected_player == null or tm == null or tm.ball.owner != selected_player:
+		_clear_shot_donuts()
+		return
+	if _donut_nodes.size() > 0:
+		return
+	var ay: int = board.attack_goal_y[selected_player.team]
+	_donut_cells.clear()
+	for g: Vector2i in board.goal_cells(ay):
+		_donut_cells.append(g)
+		var d := DonutRing.new()
+		d.position = _cell_to_px(g)
+		d.z_index = 12
+		add_child(d)
+		_donut_nodes.append(d)
+
+func _clear_shot_donuts() -> void:
+	for n: Node2D in _donut_nodes:
+		n.queue_free()
+	_donut_nodes.clear()
+	_donut_cells.clear()
+	if _preview_on:
+		_clear_shot_preview()
+
+func _show_shot_preview(goal_cell: Vector2i) -> void:
+	if selected_player == null or tm == null:
+		return
+	var ay: int = board.attack_goal_y[selected_player.team]
+	var best: Dictionary = {}
+	for p_info: Dictionary in board.shot_paths(selected_player.pos, ay):
+		if p_info["goal"] == goal_cell and int(p_info["distance"]) <= selected_player.atk + tm._extra_shot_dice:
+			best = p_info
+			break
+	if best.is_empty():
+		info_detail_lbl.text = "이 골대까지 유효 사거리(ATK %d칸) 내 경로가 없습니다" % (selected_player.atk + tm._extra_shot_dice)
+		return
+	_clear_shot_preview()
+	var cells: Array = []
+	for c: Vector2i in best["cells"]:
+		cells.append(c)
+	cells.append(goal_cell)
+	var pv := ShotPreview.new()
+	pv.cells = cells
+	pv.from_pt = Vector2(selected_player.pos.x * float(CELL) + CELL / 2.0, selected_player.pos.y * float(CELL) + CELL / 2.0)
+	pv.position = ORIGIN
+	pv.cell_size = float(CELL)
+	pv.z_index = 15
+	add_child(pv)
+	_shot_preview = pv
+	_preview_on = true
+	_preview_goal = goal_cell
+
+func _clear_shot_preview() -> void:
+	if _shot_preview != null:
+		_shot_preview.queue_free()
+		_shot_preview = null
+	_preview_on = false
+	_preview_goal = Vector2i(999, 999)
 
 ## 슛 경로 미리보기 — 검은 점으로 공이 날아가는 경로 표시, 다시 누르면 숨김 (v0.8.15)
 func _toggle_shot_path(sel: Player) -> void:

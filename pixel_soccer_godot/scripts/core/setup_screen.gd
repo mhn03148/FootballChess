@@ -56,7 +56,7 @@ func roll_team(t: int) -> void:
 	def_rolls = []
 	var used_a: Array[int] = []
 	var used_d: Array[int] = []
-	for i in 10:
+	for i: int in 10:
 		atk_rolls.append(_roll_one(used_a, true))
 		def_rolls.append(_roll_one(used_d, false))
 
@@ -70,17 +70,17 @@ func _roll_one(used: Array[int], upward: bool) -> Dictionary:
 
 func _pick_adjusted(used: Array[int], raw: int, upward: bool) -> int:
 	if upward:
-		for v in range(raw + 1, 11):
+		for v: int in range(raw + 1, 11):
 			if not used.has(v):
 				return v
-		for v in range(1, 11):
+		for v: int in range(1, 11):
 			if not used.has(v):
 				return v
 	else:
-		for v in range(raw - 1, 0, -1):
+		for v: int in range(raw - 1, 0, -1):
 			if not used.has(v):
 				return v
-		for v in range(10, 0, -1):
+		for v: int in range(10, 0, -1):
 			if not used.has(v):
 				return v
 	return raw
@@ -225,7 +225,7 @@ func _pool_free(stat_is_atk: bool) -> Array[int]:
 		else:
 			used.append(int(p.def_))
 	var free: Array[int] = []
-	for v in range(1, 11):
+	for v: int in range(1, 11):
 		if not used.has(v):
 			free.append(v)
 	return free
