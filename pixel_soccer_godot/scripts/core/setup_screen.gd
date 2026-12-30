@@ -139,7 +139,6 @@ func _ready() -> void:
 	root.add_child(place_bar)
 
 	var bar := HBoxContainer.new()
-	bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
 	bar.add_theme_constant_override("separation", 8)
 	root.add_child(bar)
 	btn_auto = Button.new()
@@ -151,6 +150,8 @@ func _ready() -> void:
 	btn_next.text = "다음 ▶"
 	btn_next.pressed.connect(_on_next)
 	bar.add_child(btn_next)
+	# 앵커 프리셋은 자식 추가 후 호출 — 최소 크기 반영해 우하단 배치
+	bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
 
 func _step_name() -> String:
 	if step == STEP_ROLL:
