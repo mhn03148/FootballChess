@@ -6,21 +6,21 @@ const CELL := 60            # 칸 픽셀 크기 (픽셀 도트 스타일) — v0
 const ORIGIN := Vector2(60, 50)
 
 class StatCircle extends Node2D:
-	## 능력치 원 — 칸 안 좌/우 하단에 붙는 채운 원 (v0.8.72)
+	## 능력치 원 — 칸 안 좌/우 하단에 붙는 채운 원 (v0.8.73)
 	var col := Color(1, 1, 1)
 	func _draw() -> void:
 		draw_circle(Vector2.ZERO, 13.0, col)
 		draw_arc(Vector2.ZERO, 13.0, 0.0, TAU, 32, col.darkened(0.4), 2.0, true)
 
 class DonutRing extends Node2D:
-	## 골대 도넛 — 공격력 색 링, 슛 가능 표시 (v0.8.72)
+	## 골대 도넛 — 공격력 색 링, 슛 가능 표시 (v0.8.73)
 	func _draw() -> void:
 		var col := Color(0.95, 0.83, 0.42, 0.95)
 		draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 48, col, 6.0, true)
 		draw_arc(Vector2.ZERO, 13.0, 0.0, TAU, 40, Color(col, 0.35), 2.5, true)
 
 class ShotPreview extends Node2D:
-	## 슛 경로 프리뷰 — 반투명 타일 + 점선 그리드 + 하스스톤식 점선 화살표 (v0.8.72)
+	## 슛 경로 프리뷰 — 반투명 타일 + 점선 그리드 + 하스스톤식 점선 화살표 (v0.8.73)
 	var cells: Array = []      # 중간 칸 + 골대 칸 (Vector2i)
 	var from_pt := Vector2.ZERO
 	var cell_size := 60.0
@@ -114,7 +114,7 @@ var _hand_team: int = -1
 var _hand_bx: float = 0.0
 var _hand_sep := -46.0  # 기본: 겹침 / 펼칠 때: 부채꼴 벌어짐 (v0.8.49)
 var setup_screen: SetupScreen = null   # 셋업 오버레이 (v0.8.70)
-var _donut_cells: Array[Vector2i] = []   # 활성 골대 도넛 칸 (v0.8.72)
+var _donut_cells: Array[Vector2i] = []   # 활성 골대 도넛 칸 (v0.8.73)
 var _donut_nodes: Array = []
 var _preview_on := false
 var _preview_goal := Vector2i(999, 999)
@@ -124,9 +124,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.72 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.73 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.72 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.73 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -169,7 +169,7 @@ func _ready() -> void:
 
 func _auto_screenshot() -> void:
 	await get_tree().create_timer(1.2).timeout
-	# 도넛·경로 프리뷰 검증 — 최고 ATK 선수에게 공 부여 후 선택 (v0.8.72)
+	# 도넛·경로 프리뷰 검증 — 최고 ATK 선수에게 공 부여 후 선택 (v0.8.73)
 	# FC_SHOT_SETUP=1 이면 셋업 화면을 그대로 둔다 (버튼 레이아웃 검증용)
 	if OS.get_environment("FC_SHOT_SETUP") == "":
 		setup_screen.visible = false
@@ -208,6 +208,9 @@ func _auto_screenshot() -> void:
 		get_viewport().push_input(rel)
 		await get_tree().create_timer(0.4).timeout
 		print("[DBG] click-sim(push_input) step=", setup_screen.step, " title=", setup_screen.top_title.text)
+		setup_screen._on_auto_assign()
+		print("[DBG] auto-assign all_done=", setup_screen._assign_all_done())
+		await get_tree().create_timer(0.3).timeout
 		get_viewport().get_texture().get_image().save_png(OS.get_environment("FC_SHOT") + ".click.png")
 		print("[SHOT] saved click: ", OS.get_environment("FC_SHOT") + ".click.png")
 		get_tree().quit()
@@ -432,7 +435,7 @@ func _make_piece(p: Player) -> Node2D:
 		idle.tween_interval(randf_range(0.0, 0.9))
 		idle.tween_property(vis, "scale:y", 1.045, 0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		idle.tween_property(vis, "scale:y", 1.0, 0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	# 능력치 원 2개 — 좌하단 ATK(금색), 우하단 DEF(파랑), 칸 안에 살짝 띄워 배치 (v0.8.72)
+	# 능력치 원 2개 — 좌하단 ATK(금색), 우하단 DEF(파랑), 칸 안에 살짝 띄워 배치 (v0.8.73)
 	var ca := StatCircle.new()
 	ca.col = Color(0.95, 0.83, 0.42)
 	ca.position = Vector2(-16, 14)
@@ -835,7 +838,7 @@ func _input(event: InputEvent) -> void:
 			_clear_hints()
 			get_viewport().set_input_as_handled()
 			return
-		# ── 골대 도넛: 클릭=경로 프리뷰, 같은 도넛 재클릭=슛 발사 (v0.8.72) ──
+		# ── 골대 도넛: 클릭=경로 프리뷰, 같은 도넛 재클릭=슛 발사 (v0.8.73) ──
 		if _donut_cells.has(cell):
 			if _preview_on and cell == _preview_goal:
 				_clear_shot_donuts()
@@ -1816,7 +1819,7 @@ func _update_player_panel() -> void:
 	if sel.id != prev_id:
 		_show_player_card(sel)
 
-## ── 골대 도넛 + 슛 경로 프리뷰 (v0.8.72): 공 소유 선수 선택 시 활성, 도넛 클릭=프리뷰/재클릭=슛 ──
+## ── 골대 도넛 + 슛 경로 프리뷰 (v0.8.73): 공 소유 선수 선택 시 활성, 도넛 클릭=프리뷰/재클릭=슛 ──
 func _update_shot_donuts(can_shoot: bool) -> void:
 	if not can_shoot or selected_player == null or tm == null or tm.ball.owner != selected_player:
 		_clear_shot_donuts()

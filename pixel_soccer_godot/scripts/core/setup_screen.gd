@@ -138,7 +138,7 @@ func _ready() -> void:
 	place_bar.visible = false
 	root.add_child(place_bar)
 
-	# 진행 버튼 바 — 상단 배너 우측 정렬 (창 모서리에 붙으면 macOS 라운드 코너에 물려 클릭 불가, v0.8.72)
+	# 진행 버튼 바 — 상단 배너 우측 정렬 (창 모서리에 붙으면 macOS 라운드 코너에 물려 클릭 불가, v0.8.73)
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 10)
 	bar.alignment = BoxContainer.ALIGNMENT_END
@@ -222,6 +222,8 @@ func _build_roll_body() -> void:
 func _pool_free(stat_is_atk: bool) -> Array[int]:
 	var used: Array[int] = []
 	for p: Player in _outfield(team):
+		if not _is_assigned(p, stat_is_atk):
+			continue  # 미배정 선수의 추첨 임시값은 배정된 값이 아니므로 풀에서 제외 (v0.8.73)
 		if stat_is_atk:
 			used.append(int(p.atk))
 		else:
@@ -362,7 +364,7 @@ func _on_root_input(event: InputEvent) -> void:
 		return
 	_handle_press(mb)
 
-## 클릭 공용 처리 — GUI(root.gui_input)와 저수준(_input) 양쪽 경로에서 호출 (v0.8.72)
+## 클릭 공용 처리 — GUI(root.gui_input)와 저수준(_input) 양쪽 경로에서 호출 (v0.8.73)
 func _handle_press(mb: InputEventMouseButton) -> void:
 	# 진행 버튼 우선 라우팅
 	if btn_next != null and btn_next.is_visible_in_tree() and btn_next.get_global_rect().has_point(mb.position):
@@ -407,7 +409,7 @@ func _find_button_at(pos: Vector2) -> Button:
 			found = b
 	return found
 
-## ── 저수준 입력 경로 (v0.8.72) — 에디터(4.8)에서 GUI 클릭 전달이 소실되어도 동작 ──
+## ── 저수준 입력 경로 (v0.8.73) — 에디터(4.8)에서 GUI 클릭 전달이 소실되어도 동작 ──
 ## Enter/Space = 다음, A = 자동 배정, 클릭 = 좌표 직접 판정 (GUI 완전 우회)
 func _input(event: InputEvent) -> void:
 	if not visible or btn_next == null:
