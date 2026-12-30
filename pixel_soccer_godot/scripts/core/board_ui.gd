@@ -66,14 +66,15 @@ var _hover_card: Control = null   # 현재 확대 중인 카드 — 항상 1장�
 var _hand_team: int = -1
 var _hand_bx: float = 0.0
 var _hand_sep := -46.0  # 기본: 겹침 / 펼칠 때: 부채꼴 벌어짐 (v0.8.49)
+var setup_screen: SetupScreen = null   # 셋업 오버레이 (v0.8.70)
 var hand_open := false
 
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.69 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.70 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.69 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.70 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -98,6 +99,12 @@ func _ready() -> void:
 	_begin_kickoff()
 	_update_info()
 	_show_hand_for_team()  # 게임 시작부터 손패 상시 표시 (v0.8.47)
+	# 셋업 화면 (규칙 v1.12 §4): 추첨 → 배정 → 배치 후 경기 재시작 (v0.8.70)
+	setup_screen = SetupScreen.new()
+	setup_screen.ui = self
+	setup_screen.setup_finished.connect(_on_setup_finished)
+	add_child(setup_screen)
+	setup_screen.open()
 	# 화면 가용 영역보다 크게 열리지 않게 창 크기 클램프 + 화면 중앙 배치 (v0.8.63)
 	var _wn := get_window()
 	var _ur := DisplayServer.screen_get_usable_rect(_wn.current_screen)
@@ -812,7 +819,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	# ── 키보드 단축키: P=패스 S=슛 C=카드 E=턴종료 (킥오프 중엔 차단) ──
-	if event is InputEventKey and event.pressed and not event.echo and not kickoff_mode:
+	if event is InputEventKey and event.pressed and not event.echo and not kickoff_mode and (setup_screen == null or not setup_screen.visible):
 		match event.keycode:
 			KEY_P:
 				_toggle_pass_hints()
@@ -1503,6 +1510,15 @@ func _apply_formation_reset() -> void:
 	ball_marker.visible = tm.ball.owner != null
 	ball_node.visible = tm.ball.is_free()
 	ball_node.position = _cell_to_px(tm.ball.pos)
+
+func _on_setup_finished() -> void:
+	## 셋업 완료 — 능력치·배치 확정 후 경기 (재)시작 (v0.8.70)
+	tm.setup_match(tm.players, Vector2i(4, 7))
+	tm.start_turn()
+	_apply_formation_reset()
+	_begin_kickoff()
+	_update_info()
+	_show_hand_for_team()
 
 func _on_action_resolved(res: Dictionary) -> void:
 	if swapping or resolving:
