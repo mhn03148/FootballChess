@@ -170,7 +170,15 @@ func _ready() -> void:
 func _auto_screenshot() -> void:
 	await get_tree().create_timer(1.2).timeout
 	# 도넛·경로 프리뷰 검증 — 최고 ATK 선수에게 공 부여 후 선택 (v0.8.71)
-	setup_screen.visible = false
+	# FC_SHOT_SETUP=1 이면 셋업 화면을 그대로 둔다 (버튼 레이아웃 검증용)
+	if OS.get_environment("FC_SHOT_SETUP") == "":
+		setup_screen.visible = false
+	else:
+		await get_tree().create_timer(0.6).timeout
+		get_viewport().get_texture().get_image().save_png(OS.get_environment("FC_SHOT"))
+		print("[SHOT] saved (setup): ", OS.get_environment("FC_SHOT"))
+		get_tree().quit()
+		return
 	var dbg: Player = null
 	for pp: Player in tm.players:
 		if pp.team == Board.Team.A and not pp.is_goalkeeper() and (dbg == null or pp.atk > dbg.atk):
