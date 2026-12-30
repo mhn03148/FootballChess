@@ -43,7 +43,7 @@ var used_types: Dictionary = { Board.Team.A: {}, Board.Team.B: {} }   # 경기�
 
 func _init() -> void:
 	for type: int in DECK_COMPOSITION:
-		for i in DECK_COMPOSITION[type]:
+		for i: int in DECK_COMPOSITION[type]:
 			draw_pile.append(type)
 	draw_pile.shuffle()
 

@@ -177,7 +177,7 @@ func _show_step() -> void:
 		btn_next.text = "경기 시작 ▶"
 	else:
 		btn_next.text = "다음 ▶"
-	for c in body.get_children():
+	for c: Node in body.get_children():
 		c.queue_free()
 	if sel_player != null:
 		_clear_highlight()
@@ -197,7 +197,7 @@ func _clear_highlight() -> void:
 ## ── ① 추첨 표시 ──
 func _build_roll_body() -> void:
 	var outs: Array = _outfield(team)
-	for i in outs.size():
+	for i: int in outs.size():
 		var p: Player = outs[i]
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 14)
@@ -243,7 +243,7 @@ func _build_assign_body() -> void:
 	# 선수 목록
 	var grid := GridContainer.new()
 	grid.columns = 2
-	for i in outs.size():
+	for i: int in outs.size():
 		var p: Player = outs[i]
 		var b := Button.new()
 		var atk_txt: String = str(int(p.atk)) if _is_assigned(p, true) else "?"
@@ -259,7 +259,7 @@ func _build_assign_body() -> void:
 	var la := Label.new()
 	la.text = "ATK 남은 값:"
 	ha.add_child(la)
-	for v in _pool_free(true):
+	for v: int in _pool_free(true):
 		var cb := Button.new()
 		cb.text = str(v)
 		cb.pressed.connect(_assign_stat.bind(true, int(v)))
@@ -270,7 +270,7 @@ func _build_assign_body() -> void:
 	var ld := Label.new()
 	ld.text = "DEF 남은 값:"
 	hd.add_child(ld)
-	for v in _pool_free(false):
+	for v: int in _pool_free(false):
 		var cb2 := Button.new()
 		cb2.text = str(v)
 		cb2.pressed.connect(_assign_stat.bind(false, int(v)))
@@ -304,7 +304,7 @@ func _on_auto_assign() -> void:
 	var fd: Array[int] = _pool_free(false)
 	var ia := 0
 	var id := 0
-	for i in outs.size():
+	for i: int in outs.size():
 		var p: Player = outs[i]
 		if not _is_assigned(p, true) and ia < fa.size():
 			p.atk = fa[ia]
@@ -328,13 +328,13 @@ func _assign_all_done() -> bool:
 
 ## ── ③ 배치 ──
 func _build_place_bar() -> void:
-	for c in place_bar.get_children():
+	for c: Node in place_bar.get_children():
 		c.queue_free()
 	var hint := Label.new()
 	hint.text = "배치 선수:"
 	place_bar.add_child(hint)
 	var outs: Array = _outfield(team)
-	for i in outs.size():
+	for i: int in outs.size():
 		var p: Player = outs[i]
 		var b := Button.new()
 		var mark: String = " ◀" if sel_player == p else ""

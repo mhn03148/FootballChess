@@ -32,7 +32,7 @@ func roll_at_most(cap: int) -> bool:
 ## n개의 d10을 굴려 합을 반환 — 슛 거리 주사위 (올림(ATK/2)개의 합)
 func roll_sum(count: int) -> int:
 	var total := 0
-	for i in count:
+	for i: int in count:
 		total += roll_d10()
 	last_eye = total
 	last_is_sum = true

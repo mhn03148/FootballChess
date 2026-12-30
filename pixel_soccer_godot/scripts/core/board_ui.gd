@@ -246,8 +246,8 @@ func _build_board_visual() -> void:
 	var board_root := Node2D.new()
 	board_root.name = "Board"
 	add_child(board_root)
-	for y in Board.HEIGHT:
-		for x in Board.WIDTH:
+	for y: int in Board.HEIGHT:
+		for x: int in Board.WIDTH:
 			var rect := ColorRect.new()
 			_no_mouse(rect)
 			rect.position = ORIGIN + Vector2(x * CELL, y * CELL)
@@ -272,7 +272,7 @@ func _build_board_visual() -> void:
 	board_root.add_child(center_mark)
 	# 골대 3칸 (위/아래) — 잔디 패턴으로 채우고 흰색 골대 프레임(선)만 표시
 	for gy: int in [-1, Board.HEIGHT]:
-		for x in range(Board.GOAL_WIDTH_MIN, Board.GOAL_WIDTH_MAX + 1):
+		for x: int in range(Board.GOAL_WIDTH_MIN, Board.GOAL_WIDTH_MAX + 1):
 			var goal_rect := ColorRect.new()
 			_no_mouse(goal_rect)
 			goal_rect.position = ORIGIN + Vector2(x * CELL, gy * CELL)
@@ -444,13 +444,13 @@ func _build_ball() -> void:
 	# 공 — 모션 프로젝트 시트(64x16, 16px 4프레임) 우선, 없으면 기존 ball_0~2 (v0.8.46)
 	var fxball: Texture2D = _load_tex("assets/soccer_sprites/ball.png")
 	if fxball != null:
-		for i in range(4):
+		for i: int in range(4):
 			var bfr := AtlasTexture.new()
 			bfr.atlas = fxball
 			bfr.region = Rect2(i * 16, 0, 16, 16)
 			_ball_texs.append(bfr)
 	else:
-		for i in range(3):
+		for i: int in range(3):
 			var bt: Texture2D = _load_tex("assets/ball_%d.png" % i)
 			if bt != null:
 				_ball_texs.append(bt)
@@ -563,7 +563,7 @@ func _build_ui() -> void:
 	chips["E"] = _make_key_chip("E 턴종료", _on_chip_pressed.bind("E"))
 	chips["T"] = _make_key_chip("태클", _on_chip_pressed.bind("T"))
 	chips["D"] = _make_key_chip("드리블", _on_chip_pressed.bind("D"))
-	for k in ["S", "P", "C", "E", "T", "D"]:
+	for k: String in ["S", "P", "C", "E", "T", "D"]:
 		grid.add_child(chips[k])
 	info_detail_lbl = Label.new()
 	info_detail_lbl.add_theme_font_size_override("font_size", 17)
@@ -1018,7 +1018,7 @@ func _ensure_hints() -> void:
 func _clear_hints() -> void:
 	pass_mode = false
 	pass_cells.clear()
-	for k in hint_nodes:
+	for k: Vector2i in hint_nodes:
 		hint_nodes[k].queue_free()
 	hint_nodes.clear()
 
@@ -1071,8 +1071,8 @@ func _show_move_hints() -> void:
 		# 골킥 GK — 이동 불가, 패스 전용 (v0.8.2)
 		_show_result("골킥", { "message": "GK는 골킥 시 패스만 가능합니다 (P)" })
 		return
-	for dx in range(-1, 2):
-		for dy in range(-1, 2):
+	for dx: int in range(-1, 2):
+		for dy: int in range(-1, 2):
 			if dx == 0 and dy == 0:
 				continue
 			var c: Vector2i = selected_player.pos + Vector2i(dx, dy)
@@ -1196,8 +1196,8 @@ func _begin_kickoff() -> void:
 	_clear_hints()
 	kickoff_fallback = null
 	var has_inner := false
-	for dx in range(-1, 2):
-		for dy in range(-1, 2):
+	for dx: int in range(-1, 2):
+		for dy: int in range(-1, 2):
 			var c: Vector2i = CENTER + Vector2i(dx, dy)
 			if not board.in_play(c):
 				continue
@@ -1293,7 +1293,7 @@ func _animate_shake(p: Player, times := 6, amp := 10.0) -> void:
 		return
 	var base := node.position
 	var sh := create_tween()
-	for i in times:
+	for i: int in times:
 		var off := amp if i % 2 == 0 else -amp
 		sh.tween_property(node, "position:x", base.x + off, 0.05)
 	sh.tween_property(node, "position:x", base.x, 0.05)
@@ -1334,7 +1334,7 @@ func _on_dice_rolled(eye: int, is_sum: bool) -> void:
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(dice_overlay, "rotation", TAU, 0.5) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	for i in 5:
+	for i: int in 5:
 		tw.tween_callback(func() -> void:
 			dice_num.text = str(randi_range(1, 10)) if not is_sum else "+%d" % randi_range(2, 12))
 		tw.tween_interval(0.09)
@@ -1895,21 +1895,21 @@ func _on_chip_pressed(key: String) -> void:
 			var dfn: Player = opp if opp != null else _nearest_opponent(sel)
 			if dfn != null:
 				var blk := {}
-				for eye in range(dfn.def_ + 1, sel.atk + 1):
+				for eye: int in range(dfn.def_ + 1, sel.atk + 1):
 					if eye >= 1 and eye <= 10:
 						blk[eye] = true
 				dice_rows.add_child(_dice_eye_row("수비 %s (DEF %d) — 초록 = 커트 안 당하고 통과" % [dfn.label(), dfn.def_], blk))
 			var gk: Player = tm._find_goalkeeper_of(1 - sel.team)
 			if gk != null:
 				var sv := {}
-				for eye in range(gk.def_ + 1, 11):  # 초록 = GK 선방 실패 = 내 슛 성공 (v0.8.10)
+				for eye: int in range(gk.def_ + 1, 11):  # 초록 = GK 선방 실패 = 내 슛 성공 (v0.8.10)
 					sv[eye] = true
 				dice_rows.add_child(_dice_eye_row("GK %s (DEF %d) — 초록 = GK를 뚫는 눈" % [gk.label(), gk.def_], sv))
 		"P":
 			info_detail_lbl.text = "패스 성공 주사위 · 초록=성공"
 			if opp != null:
 				var pb := {}
-				for eye in range(opp.def_, 11):
+				for eye: int in range(opp.def_, 11):
 					pb[eye] = true
 				dice_rows.add_child(_dice_eye_row("수비 %s (DEF %d) — 초록 = 패스 성공" % [opp.label(), opp.def_], pb))
 		"C":
@@ -1922,7 +1922,7 @@ func _on_chip_pressed(key: String) -> void:
 				var hi: int = maxi(sel.def_, opp.def_)
 				info_detail_lbl.text = "태클 성공 주사위 · 초록=성공"
 				var tb := {}
-				for eye in range(lo, hi + 1):
+				for eye: int in range(lo, hi + 1):
 					if eye >= 1 and eye <= 10:
 						tb[eye] = true
 				dice_rows.add_child(_dice_eye_row("태클 성공 눈 %d ~ %d (d10)" % [lo, hi], tb))
@@ -1932,7 +1932,7 @@ func _on_chip_pressed(key: String) -> void:
 			if opp != null and sel.atk > opp.def_:
 				info_detail_lbl.text = "드리블 성공 주사위 · 초록=성공"
 				var db := {}
-				for eye in range(opp.def_, sel.atk + 1):
+				for eye: int in range(opp.def_, sel.atk + 1):
 					if eye >= 1 and eye <= 10:
 						db[eye] = true
 				dice_rows.add_child(_dice_eye_row("드리블 성공 눈 %d ~ %d (d10)" % [opp.def_, sel.atk], db))
@@ -1949,7 +1949,7 @@ func _dice_eye_row(title: String, succ: Dictionary) -> VBoxContainer:
 	var eyeline := HBoxContainer.new()
 	eyeline.add_theme_constant_override("separation", 1)
 	hb.add_child(eyeline)   # 도움말 캡션 줄 제거 — 눈만 표시, 설명은 위 항목 하나로 통일 (v0.8.56)
-	for eye in range(1, 11):
+	for eye: int in range(1, 11):
 		var pc := PanelContainer.new()
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Color(0.25, 0.8, 0.4, 1.0) if succ.has(eye) else Color(0.14, 0.15, 0.18, 1.0)
@@ -1969,7 +1969,7 @@ func _dice_eye_row(title: String, succ: Dictionary) -> VBoxContainer:
 
 func _clear_dice_rows() -> void:
 	if dice_rows != null:
-		for c in dice_rows.get_children():
+		for c: Node in dice_rows.get_children():
 			c.queue_free()
 
 func _nearest_opponent(p: Player) -> Player:
@@ -2097,7 +2097,7 @@ func _build_player_card() -> void:
 		wrap.size = Vector2(208, 112)
 		player_card.add_child(wrap)   # PNG 위 — PNG에 구워진 배지·설명 스트립을 덮고 항목을 감쌈 (v0.8.52)
 		player_card.add_child(pvx)
-		for k in chips:
+		for k: String in chips:
 			chips[k].custom_minimum_size = Vector2(58, 16)
 			chips[k].add_theme_font_size_override("font_size", 10)
 			# 버튼 기본 스타일박스 여백이 실제 높이를 늘려 아래 설명·주사위를 밀어냄 — 여백 축소 (v0.8.57)
@@ -2257,10 +2257,10 @@ func _toggle_card_hand(force: Variant = null) -> void:
 		_show_result("카드", { "message": "손패가 없습니다 — 턴이 시작될 때 자동으로 1장씩 뽑습니다" })
 		hand_open = false
 		return
-	for c in card_hand_box.get_children():
+	for c: Node in card_hand_box.get_children():
 		c.queue_free()
 	var n: int = hand.size()
-	for i in n:
+	for i: int in n:
 		card_hand_box.add_child(_make_hand_card(hand[i], i, n))
 	card_hand_root.visible = true
 	_hand_raised = false
@@ -2328,7 +2328,7 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 	card.mouse_entered.connect(func() -> void:
 		_raise_hand()
 		_hover_card = card
-		for c in card_hand_box.get_children():
+		for c: Node in card_hand_box.get_children():
 			if c == card or not (c is Control):
 				continue
 			var oc := c as Control
@@ -2471,12 +2471,12 @@ func _build_player_frames(sheet: Texture2D) -> SpriteFrames:
 	var sf := SpriteFrames.new()
 	sf.remove_animation("default")
 	for a: Array in SHEET_ACTIONS:
-		for di in SHEET_DIRS.size():
+		for di: int in SHEET_DIRS.size():
 			var aname: String = "%s_%s" % [a[0], SHEET_DIRS[di]]
 			sf.add_animation(aname)
 			sf.set_animation_speed(aname, a[4])
 			sf.set_animation_loop(aname, a[3])
-			for i in range(int(a[2])):
+			for i: int in range(int(a[2])):
 				var at := AtlasTexture.new()
 				at.atlas = sheet
 				at.region = Rect2(i * 32, (int(a[1]) + di) * 32, 32, 32)
@@ -2491,7 +2491,7 @@ func _build_fx_frames(tex: Texture2D, fw: int, fh: int) -> SpriteFrames:
 	sf.add_animation("fx")
 	sf.set_animation_speed("fx", 14.0)
 	sf.set_animation_loop("fx", false)
-	for i in range(int(tex.get_width() / fw)):
+	for i: int in range(int(tex.get_width() / fw)):
 		var at := AtlasTexture.new()
 		at.atlas = tex
 		at.region = Rect2(i * fw, 0, fw, fh)
@@ -2552,7 +2552,7 @@ func _settle_hand_deferred() -> void:
 		var mpos := get_viewport().get_mouse_position()
 		if _hand_zone != null and _hand_zone.get_global_rect().has_point(mpos):
 			return
-		for c in card_hand_box.get_children():
+		for c: Node in card_hand_box.get_children():
 			if c is Control and (c as Control).get_global_rect().has_point(mpos):
 				return
 		_hand_raised = false
@@ -2573,7 +2573,7 @@ func _show_hand_for_team() -> void:
 func _populate_hand() -> void:
 	_hand_sep = -46.0
 	_hover_card = null
-	for c in card_hand_box.get_children():
+	for c: Node in card_hand_box.get_children():
 		c.queue_free()
 	var hand: Array = tm.deck.hands[tm.current_team]
 	if hand.is_empty():
@@ -2582,7 +2582,7 @@ func _populate_hand() -> void:
 		hand_open = false
 		return
 	var n: int = hand.size()
-	for i in n:
+	for i: int in n:
 		card_hand_box.add_child(_make_hand_card(hand[i], i, n))
 	_hand_team = tm.current_team
 	hand_open = true
@@ -2616,7 +2616,7 @@ func _over_card_ui() -> bool:
 	if player_card != null and player_card.visible and player_card.get_global_rect().has_point(mp):
 		return true
 	if card_hand_root != null and card_hand_root.visible:
-		for c in card_hand_box.get_children():
+		for c: Node in card_hand_box.get_children():
 			if c is Control and (c as Control).get_global_rect().has_point(mp):
 				return true
 	return false

@@ -55,7 +55,7 @@ func in_gk_zone(cell: Vector2i, defending_team: int) -> bool:
 func goal_cells(attacking_y: int) -> Array[Vector2i]:
 	## 공격 대상 골대 3칸
 	var cells: Array[Vector2i] = []
-	for x in range(GOAL_WIDTH_MIN, GOAL_WIDTH_MAX + 1):
+	for x: int in range(GOAL_WIDTH_MIN, GOAL_WIDTH_MAX + 1):
 		cells.append(Vector2i(x, attacking_y))
 	return cells
 
@@ -140,7 +140,7 @@ func shot_paths(from: Vector2i, attacking_y: int) -> Array:
 	if toward == 0:
 		return []
 	var results: Array = []
-	for goal in goal_cells(attacking_y):
+	for goal: Vector2i in goal_cells(attacking_y):
 		# BFS — 스텝: 직진(0, toward) 또는 대각선. 수평(±1, 0)은 금지.
 		var prev: Dictionary = { from: from }
 		var queue: Array[Vector2i] = [from]

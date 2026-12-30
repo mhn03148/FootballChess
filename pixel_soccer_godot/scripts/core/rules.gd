@@ -343,7 +343,7 @@ func try_free_kick(board: Board, ball: Ball, kicker: Player, players: Array, wal
 	# 아군이 사거리에 없으면: 공이 주사위 값만큼 이동한 지점에 정지 (슛 거리 부족과 동일 처리)
 	var dir2: Vector2i = Vector2i(0, -1 if kicker.team == Board.Team.A else 1)
 	var land: Vector2i = kicker.pos
-	for i in dist:
+	for i: int in dist:
 		var nxt: Vector2i = land + dir2
 		if not board.in_play(nxt):
 			break
@@ -368,7 +368,7 @@ func validate_wall(board: Board, wall_cells: Array[Vector2i]) -> bool:
 		var xs: Array = rows[y]
 		xs.sort()
 		var run := 1
-		for i in range(1, xs.size()):
+		for i: int in range(1, xs.size()):
 			if xs[i] == xs[i - 1] + 1:
 				run += 1
 				if run > 4:
