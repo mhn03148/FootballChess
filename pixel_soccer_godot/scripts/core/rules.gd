@@ -47,8 +47,9 @@ func try_pass(board: Board, ball: Ball, passer: Player, receiver: Player, player
 		strongest_def = maxi(strongest_def, d.def_)
 
 	if strongest_def > 0:
-		# 성공 눈: d10 >= 수비수 DEF (§3)
-		var ok: bool = Dice.roll_at_least(strongest_def)
+		# 수비 판정 통합 체계 (v1.12): 패서 ATK vs 최강 수비수 DEF
+		var pk: Dictionary = _attack_vs_def_roll(passer.atk, strongest_def)
+		var ok: bool = pk["success"]
 		if not ok:
 			var blocker: Player = null
 			for d: Player in defenders:
@@ -119,32 +120,49 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 		roll_log.append("DEF%d 눈%d 통과" % [d.def_, int(blocked["eye"])])
 
 	# 4) GK 저지 판정 — 슛 순간 GK가 골대 칸 안에 있을 때만 성립 (§8)
+	var gk_note := ""
 	if gk_in_goal and gk != null and gk.is_on_field():
 		var dist_to_goal: int = best_path["distance"]
-		var save_cap: int = _gk_save_cap(gk.def_, dist_to_goal)
-		if Dice.roll_at_most(save_cap):
+		# 신규 GK 눈금 체계 (v1.12): GK DEF 5 고정 — 골(공격 성공) 눈 = 5 ~ (ATK − 거리 보정 제거 수)
+		var rem: int = _gk_range_removal(dist_to_goal)
+		var goal_high: int = shooter.atk - rem
+		var gk_eye: int = Dice.roll_d10()
+		if gk_eye >= 5 and gk_eye <= goal_high:
+			gk_note = "GK 판정 눈 %d (골 눈 5~%d)" % [gk_eye, goal_high]
+		else:
 			ball.with_owner(gk)  # 세이브 — 공은 GK 소유 (v1.4)
-			var gk_msg := "GK 세이브 (골킥)"
+			var detail := "눈 %d / 골 눈 5~%d" % [gk_eye, goal_high]
+			if rem > 0:
+				detail += " (거리 보정 %d칸: 제거 눈 %d개)" % [dist_to_goal, rem]
+			var gk_msg := "GK 세이브 — %s (골킥)" % detail
 			if defenders.size() > 0:
-				gk_msg = "경로 수비 %d명 통과 (%s) → GK 세이브 (골킥)" % [defenders.size(), " / ".join(roll_log)]
-			return { "goal": false, "reason": "gk_save", "goal_kick": true, "ball_owner": gk, "message": gk_msg }
+				gk_msg = "경로 수비 %d명 통과 (%s) → %s" % [defenders.size(), " / ".join(roll_log), gk_msg]
+			return { "goal": false, "reason": "gk_save", "goal_kick": true, "ball_owner": gk, "message": gk_msg,
+				"gk_eye": gk_eye, "goal_low": 5, "goal_high": goal_high, "range_removed": rem }
 
-	# 골! — 경로 수비 로그 첨부 (v1.11)
+	# 골! — 판정 로그 첨부 (v1.12: 경로 수비 + GK 눈)
+	var gmsg := ""
 	if defenders.size() > 0:
-		return { "goal": true, "message": "경로 수비 %d명 모두 통과 (%s) → 골!" % [defenders.size(), " / ".join(roll_log)] }
+		gmsg += "경로 수비 %d명 모두 통과 (%s)" % [defenders.size(), " / ".join(roll_log)]
+	if gk_note != "":
+		if gmsg != "":
+			gmsg += " → "
+		gmsg += gk_note
+	if gmsg != "":
+		return { "goal": true, "message": gmsg + " → 골!" }
 	return { "goal": true }
 
-## 슛 수비 돌파 판정 — 성공 눈 (수비 DEF+1) ~ 공격 ATK (§3)
-## ATK <= DEF이면 성공 범위가 0 → 잠정 예외: 눈이 정확히 ATK와 같으면 성공 (1/10) (§8)
+## 수비 판정 통합 체계 (규칙집 v1.12 §3) — 슛 경로 수비·드리블·패스 차단 공용
+## ATK > DEF: 공격자가 굴림 — 성공 눈 DEF ~ ATK (수비 능력 값 눈도 성공에 포함)
+## ATK = DEF: 동수 — 눈 1~5 성공 (50%)
+## ATK < DEF: 수비자가 굴림 — 눈 1~DEF면 수비 성공(=공격 실패), 추가 패널티 없음
 func _attack_vs_def_roll(attacker_atk: int, defender_def: int) -> Dictionary:
-	var low: int = defender_def + 1
-	var high: int = attacker_atk
-	if low > high:
-		# 완전 봉쇄 방지 예외 (잠정)
-		var eye: int = Dice.roll_d10()
-		return { "success": eye == attacker_atk, "eye": eye }
 	var eye: int = Dice.roll_d10()
-	return { "success": eye >= low and eye <= high, "eye": eye }
+	if attacker_atk > defender_def:
+		return { "success": eye >= defender_def and eye <= attacker_atk, "eye": eye, "roller": "attacker" }
+	if attacker_atk == defender_def:
+		return { "success": eye <= 5, "eye": eye, "roller": "even" }
+	return { "success": eye > defender_def, "eye": eye, "roller": "defender" }
 
 ## GK 저지 표 (§8): 거리별 저지 성공 눈 상한
 func shot_preview_cells(board: Board, shooter: Player, players: Array, range_bonus: int = 0) -> Array[Vector2i]:
@@ -173,15 +191,16 @@ func shot_preview_cells(board: Board, shooter: Player, players: Array, range_bon
 			cells.append(c)
 	return cells
 
-func _gk_save_cap(gk_def: int, shot_distance: int) -> int:
+## 거리 보정 제거 눈 개수 (v1.12): 높은 눈부터 제거 — 1~2칸 0개 / 3~5칸 2개 / 6~8칸 3개 / 9칸 이상 4개
+func _gk_range_removal(shot_distance: int) -> int:
 	if shot_distance <= 2:
-		return maxi(0, gk_def - 2)   # 1 ~ GK DEF - 2
+		return 0
 	elif shot_distance <= 5:
-		return gk_def                # 1 ~ GK DEF
+		return 2
 	elif shot_distance <= 8:
-		return gk_def + 2            # 1 ~ GK DEF + 2
+		return 3
 	else:
-		return gk_def + 4            # 1 ~ GK DEF + 4
+		return 4
 
 ## ──────────────────────────── 3. 태클 (§9) ────────────────────────────
 
@@ -264,17 +283,14 @@ func _check_yellow(p: Player) -> void:
 ## 반환: { "success": bool, "ball_owner": Player }
 func try_dribble(board: Board, ball: Ball, dribbler: Player, defender: Player, players: Array) -> Dictionary:
 	var res_eye: int = 0
-	# 자격 조건: ATK > 수비수 DEF (동점·열위 시도 불가) (§6)
-	if dribbler.atk <= defender.def_:
-		return { "success": false, "ball_owner": ball.owner, "reason": "not_eligible" }
-	# GK 존 안의 GK 상대로는 드리블 불가 (§6)
+	# GK 존 안의 GK 상대로는 드리블 불가 (§6) — 자격 조건(ATK>DEF 필수)은 v1.12에서 폐지, 항상 시도 가능
 	if defender.is_goalkeeper() and board.in_gk_zone(defender.pos, defender.team):
 		return { "success": false, "ball_owner": ball.owner, "reason": "gk_zone" }
 
-	# 성공 눈 = 수비수 DEF ~ 드리블러 ATK 포함 — 확정 (§6)
-	# 예: ATK 9 vs DEF 7 → 7·8·9 성공. 확률 = (ATK-DEF+1) × 10%
-	var eye: int = Dice.roll_d10()
-	var success: bool = eye >= defender.def_ and eye <= dribbler.atk
+	# 수비 판정 통합 체계 (v1.12): ATK>DEF → DEF~ATK / 동수 → 50% / ATK<DEF → 수비자 굴림 1~DEF
+	var pk: Dictionary = _attack_vs_def_roll(dribbler.atk, defender.def_)
+	var eye: int = int(pk["eye"])
+	var success: bool = pk["success"]
 	res_eye = eye
 	if success:
 		# 위치 교환 + 공은 드리블러(공격자) 소유 유지 — 확정

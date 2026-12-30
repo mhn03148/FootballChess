@@ -71,9 +71,9 @@ var hand_open := false
 func _ready() -> void:
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.68 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.69 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.68 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.69 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -797,16 +797,17 @@ func _input(event: InputEvent) -> void:
 				elif tm.ball.owner == selected_player:
 					var att: Player = selected_player
 					var dfn: Player = occupant
-					# 자격 확인 — 불가하면 이동 소모 없이 안내만
-					if att.atk <= dfn.def_:
-						_show_result("드리블 불가", { "message": "드리블 불가 — 내 ATK(%d)이 상대 DEF(%d)보다 높아야 합니다" % [att.atk, dfn.def_] })
-					elif dfn.is_goalkeeper() and board.in_gk_zone(dfn.pos, dfn.team):
-						_show_result("드리블 불가", { "message": "GK 존 안의 GK는 드리블할 수 없습니다" })
+					# 수비 판정 통합 체계 (v1.12) — 자격 조건 폐지, 항상 시도 가능
+					# ① 주사위 굴림 → 모션으로 눈 확정 → ② 성공/실패 동작 실행 (v0.6.3)
+					var eye: int = Dice.roll_d10()
+					var success: bool = false
+					if att.atk > dfn.def_:
+						success = eye >= dfn.def_ and eye <= att.atk
+					elif att.atk == dfn.def_:
+						success = eye <= 5
 					else:
-						# ① 주사위 굴림 → 모션으로 눈 확정 → ② 성공/실패 동작 실행 (v0.6.3)
-						var eye: int = Dice.roll_d10()
-						var success: bool = eye >= dfn.def_ and eye <= att.atk
-						_apply_dribble_result(att, dfn, eye, success)
+						success = eye > dfn.def_
+					_apply_dribble_result(att, dfn, eye, success)
 			_update_info()
 		get_viewport().set_input_as_handled()
 		return
@@ -1762,7 +1763,7 @@ func _on_chip_pressed(key: String) -> void:
 						db[eye] = true
 				dice_rows.add_child(_dice_eye_row("드리블 성공 눈 %d ~ %d (d10)" % [opp.def_, sel.atk], db))
 			elif opp != null:
-				info_detail_lbl.text = "드리블 불가 — 내 ATK(%d) ≤ 상대 DEF(%d)" % [sel.atk, opp.def_]
+				info_detail_lbl.text = "드리블 — 통합 판정 적용 (동수 50%% / ATK 미달 시 수비자 굴림)" % [] if false else "드리블 대상 — 내 ATK %d vs 상대 DEF %d (통합 판정)" % [sel.atk, opp.def_]
 			else:
 				info_detail_lbl.text = "드리블 — 공을 가진 채 인접 상대 칸 클릭"
 
