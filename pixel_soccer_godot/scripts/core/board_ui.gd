@@ -2110,7 +2110,7 @@ func _build_player_card() -> void:
 					sbc.content_margin_left = 3.0
 					sbc.content_margin_right = 3.0
 					chips[k].add_theme_stylebox_override(st, sbc)
-		var gridx := chips["S"].get_parent() as GridContainer
+		var gridx: GridContainer = chips["S"].get_parent() as GridContainer
 		gridx.add_theme_constant_override("h_separation", 3)
 		gridx.add_theme_constant_override("v_separation", 3)
 		gridx.size_flags_horizontal = Control.SIZE_SHRINK_CENTER   # 칩 그룹을 정보 칸 가로 중앙에 (v0.8.60)
