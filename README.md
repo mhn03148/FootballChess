@@ -32,7 +32,7 @@ pixel_soccer_godot/
 | 함수 | 규칙 | 성공 조건 |
 |---|---|---|
 | `try_pass()` | §7 패스 | 경로 수비수 최고 DEF 기준 `d10 >= DEF` |
-| `try_shot()` | §8 슛 (v1.11) | 유효 사거리 체크(ATK, 중거리 슛 +2칸) → 경로 수비 `(DEF+1)~ATK` **경로상 전체 수비수 순차 판정** → GK 저지 표 |
+| `try_shot()` | §8 슛 (v1.12) | 유효 사거리 체크 → 경로 수비 `DEF~ATK`(통합 체계, 전체 순차) → GK 저지: 골 눈 `5~ATK−거리보정`(GK DEF 5 고정) |
 | `try_tackle()` | §9 태클 | `(낮은 DEF+1)~높은 DEF`, 동점=소지자 승, 뒤 태클=즉시 레드 |
 | `try_dribble()` | §6 드리블 | 자격 `ATK > DEF` + 성공 눈 `DEF~ATK` (확정) |
 | `try_free_kick()` | §10 프리킥 | `d10<=ATK` 재굴림 거리, 벽 너머 +1, 벽 검증 `validate_wall()` |
