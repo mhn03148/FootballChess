@@ -24,6 +24,14 @@ var body: VBoxContainer = null
 var place_bar: HBoxContainer = null
 var btn_next: Button = null
 var btn_auto: Button = null
+var btn_roll: Button = null
+var btn_reroll: Button = null
+var roll_done := false          # ① 추첨: 주사위 굴림 완료 (v0.8.78)
+var roll_rerolls := 3           # 재굴림 3회 — 경기 전체 (설계안 setup_roll, v0.8.78)
+var roll_pick: Player = null    # 재굴림 대상으로 고른 선수 (v0.8.78)
+var roll_spinning := false      # 주사위 회전 연출 중 (v0.8.78)
+var spin_root: Control = null
+var spin_die_lbl: Label = null
 var sel_player: Player = null
 var _hl_node: Node2D = null
 
@@ -138,7 +146,7 @@ func _ready() -> void:
 	place_bar.visible = false
 	root.add_child(place_bar)
 
-	# 진행 버튼 바 — 상단 배너 우측 정렬 (창 모서리에 붙으면 macOS 라운드 코너에 물려 클릭 불가, v0.8.77)
+	# 진행 버튼 바 — 상단 배너 우측 정렬 (창 모서리에 붙으면 macOS 라운드 코너에 물려 클릭 불가, v0.8.78)
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 10)
 	bar.alignment = BoxContainer.ALIGNMENT_END
@@ -154,6 +162,46 @@ func _ready() -> void:
 	btn_next.custom_minimum_size = Vector2(150, 44)
 	btn_next.pressed.connect(_on_next)
 	bar.add_child(btn_next)
+	# 설계안(setup_roll): 주사위 굴리기(골드) + 재굴림 (v0.8.78)
+	btn_roll = Button.new()
+	btn_roll.text = "주사위 굴리기"
+	btn_roll.custom_minimum_size = Vector2(190, 44)
+	var gsb := StyleBoxFlat.new()
+	gsb.bg_color = Color("f4c43c")
+	gsb.border_color = Color("141016")
+	gsb.set_border_width_all(2)
+	gsb.set_corner_radius_all(6)
+	btn_roll.add_theme_stylebox_override("normal", gsb)
+	btn_roll.add_theme_color_override("font_color", Color("141016"))
+	btn_roll.pressed.connect(_on_roll_pressed)
+	bar.add_child(btn_roll)
+	btn_reroll = Button.new()
+	btn_reroll.text = "재굴림"
+	btn_reroll.custom_minimum_size = Vector2(150, 44)
+	btn_reroll.pressed.connect(_on_reroll_pressed)
+	bar.add_child(btn_reroll)
+	# 중앙 d10 회전 연출 — 굴리는 동안 큰 눈이 빠르게 바뀜 (설계 13틱 × 70ms)
+	spin_root = CenterContainer.new()
+	spin_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	spin_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spin_root.visible = false
+	root.add_child(spin_root)
+	var spin_panel := PanelContainer.new()
+	spin_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spin_root.add_child(spin_panel)
+	var ssb := StyleBoxFlat.new()
+	ssb.bg_color = Color("131a30")
+	ssb.border_color = Color("f4c43c")
+	ssb.set_border_width_all(3)
+	ssb.set_corner_radius_all(12)
+	spin_panel.add_theme_stylebox_override("panel", ssb)
+	spin_die_lbl = Label.new()
+	spin_die_lbl.custom_minimum_size = Vector2(120, 120)
+	spin_die_lbl.add_theme_font_size_override("font_size", 56)
+	spin_die_lbl.add_theme_color_override("font_color", Color("141016"))
+	spin_die_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	spin_die_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	spin_panel.add_child(spin_die_lbl)
 
 func _step_name() -> String:
 	if step == STEP_ROLL:
@@ -164,7 +212,9 @@ func _step_name() -> String:
 
 func _step_sub() -> String:
 	if step == STEP_ROLL:
-		return "선수마다 d10을 2회 굴렸습니다 — 첫 눈이 ATK, 둘째 눈이 DEF. 중복 눈은 ATK는 큰 값 위로, DEF는 낮은 값 아래로 보정됩니다 (v1.12). 다음 → 배정"
+		if not roll_done:
+			return "주사위를 굴려 선수들의 공격력·수비력을 정합니다 (d10 × 2, 중복 눈은 ATK 위·DEF 아래로 보정)."
+		return "선수 카드를 눌러 고르고 재굴림할 수 있습니다 — 남은 재굴림 %d/3 (경기 전체). 다음 → 배정" % roll_rerolls
 	if step == STEP_ASSIGN:
 		return "선수를 클릭해 선택한 뒤, 남은 ATK/DEF 값을 클릭해 배정하세요. 1~10 각 값은 팀에서 한 번만 쓰입니다."
 	return "선수를 클릭해 선택한 뒤, 자기 진영 반(중앙선 포함)의 칸을 클릭해 배치하세요. GK는 고정입니다."
@@ -175,6 +225,11 @@ func _show_step() -> void:
 	body_panel.visible = step != STEP_PLACE
 	place_bar.visible = step == STEP_PLACE
 	btn_auto.visible = step == STEP_ASSIGN
+	btn_roll.visible = step == STEP_ROLL and not roll_done
+	btn_roll.disabled = roll_spinning
+	btn_reroll.visible = step == STEP_ROLL and roll_done and roll_rerolls > 0
+	btn_reroll.disabled = roll_pick == null or roll_spinning
+	btn_next.visible = not (step == STEP_ROLL and not roll_done)
 	if team == 1 and step == STEP_PLACE:
 		btn_next.text = "경기 시작 ▶"
 	else:
@@ -198,32 +253,140 @@ func _clear_highlight() -> void:
 
 ## ── ① 추첨 표시 ──
 func _build_roll_body() -> void:
+	# 설계 화면(flow-screens-setup 능력치 굴림) 이관: 3열 선수 카드, 굴리기 전 "?", 후 d10 눈 2개 (v0.8.78)
 	var outs: Array = _outfield(team)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
 	for i: int in outs.size():
 		var p: Player = outs[i]
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 14)
-		var nm := Label.new()
-		nm.text = _role_name(p, i)
-		nm.custom_minimum_size = Vector2(64, 0)
-		row.add_child(nm)
-		var la := Label.new()
-		var atk_note: String = " (중복 보정)" if bool(atk_rolls[i]["adjusted"]) else ""
-		la.text = "ATK 굴림 %d → %d%s" % [int(atk_rolls[i]["raw"]), int(atk_rolls[i]["final"]), atk_note]
-		la.custom_minimum_size = Vector2(210, 0)
-		row.add_child(la)
-		var ld := Label.new()
-		var def_note: String = " (중복 보정)" if bool(def_rolls[i]["adjusted"]) else ""
-		ld.text = "DEF 굴림 %d → %d%s" % [int(def_rolls[i]["raw"]), int(def_rolls[i]["final"]), def_note]
-		row.add_child(ld)
-		body.add_child(row)
+		var card := Button.new()
+		card.custom_minimum_size = Vector2(98, 76)
+		var cs := StyleBoxFlat.new()
+		cs.bg_color = Color("26305a") if p == roll_pick else Color("0e1426")
+		cs.border_color = Color("f8ee4e") if p == roll_pick else Color("343b55")
+		cs.set_border_width_all(2)
+		cs.set_corner_radius_all(6)
+		card.add_theme_stylebox_override("normal", cs)
+		var hs := cs.duplicate() as StyleBoxFlat
+		hs.bg_color = Color("26305a")
+		card.add_theme_stylebox_override("hover", hs)
+		card.add_theme_stylebox_override("pressed", hs)
+		card.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		card.pressed.connect(_toggle_roll_pick.bind(p))
+		var vb := VBoxContainer.new()
+		vb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		vb.alignment = BoxContainer.ALIGNMENT_CENTER
+		vb.add_theme_constant_override("separation", 3)
+		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(vb)
+		var rl := Label.new()
+		rl.text = _role_name(p, i)
+		rl.add_theme_font_size_override("font_size", 11)
+		rl.add_theme_color_override("font_color", Color("8f97b0"))
+		rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.add_child(rl)
+		var hb := HBoxContainer.new()
+		hb.alignment = BoxContainer.ALIGNMENT_CENTER
+		hb.add_theme_constant_override("separation", 5)
+		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.add_child(hb)
+		if roll_done:
+			hb.add_child(_make_die(int(atk_rolls[i]["final"])))
+			hb.add_child(_make_die(int(def_rolls[i]["final"])))
+		else:
+			var q := Label.new()
+			q.text = "? / ?"
+			q.add_theme_font_size_override("font_size", 15)
+			q.add_theme_color_override("font_color", Color("6f7790"))
+			q.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			q.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			hb.add_child(q)
+		grid.add_child(card)
+	body.add_child(grid)
 
-## ── ② 배정 ──
+func _make_die(v: int) -> Panel:
+	# d10 눈 칩 — 남색 외곽 + 크림 면 + 검은 숫자 (설계 d10 토큰, v0.8.78)
+	var d := Panel.new()
+	d.custom_minimum_size = Vector2(32, 32)
+	var ds := StyleBoxFlat.new()
+	ds.bg_color = Color("f7f3e5")
+	ds.border_color = Color("141016")
+	ds.set_border_width_all(2)
+	ds.set_corner_radius_all(7)
+	d.add_theme_stylebox_override("panel", ds)
+	var l := Label.new()
+	l.text = str(v)
+	l.add_theme_font_size_override("font_size", 16)
+	l.add_theme_color_override("font_color", Color("141016"))
+	l.set_anchors_preset(Control.PRESET_FULL_RECT)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	d.add_child(l)
+	return d
+
+func _toggle_roll_pick(p: Player) -> void:
+	if roll_spinning or not roll_done:
+		return
+	roll_pick = null if roll_pick == p else p
+	_show_step()
+
+func _on_roll_pressed() -> void:
+	if roll_spinning or roll_done:
+		return
+	_do_spin(null)
+
+func _on_reroll_pressed() -> void:
+	if roll_spinning or not roll_done or roll_pick == null or roll_rerolls <= 0:
+		return
+	roll_rerolls -= 1
+	_do_spin(roll_pick)
+
+func _do_spin(pick: Player) -> void:
+	roll_spinning = true
+	_show_step()
+	spin_root.visible = true
+	for tick: int in 13:
+		spin_die_lbl.text = str(1 + (randi() % 10))
+		await get_tree().create_timer(0.07).timeout
+	spin_root.visible = false
+	roll_spinning = false
+	if pick != null:
+		_apply_reroll(pick)
+	else:
+		roll_done = true
+	roll_pick = null
+	_show_step()
+
+func _apply_reroll(p: Player) -> void:
+	# 고른 선수의 두 눈을 다시 굴림 — 다른 선수가 쓰는 눈 제외, 중복은 ATK 위·DEF 아래로 보정 (v1.12, v0.8.78)
+	var outs: Array = _outfield(team)
+	var i: int = outs.find(p)
+	if i < 0:
+		return
+	var used_a: Array[int] = []
+	var used_d: Array[int] = []
+	for j: int in outs.size():
+		if j != i:
+			used_a.append(int(atk_rolls[j]["final"]))
+			used_d.append(int(def_rolls[j]["final"]))
+	var ra: int = 1 + (randi() % 10)
+	while used_a.has(ra):
+		ra = ra % 10 + 1   # ATK 중복 — 큰 값 위로
+	var rd: int = 1 + (randi() % 10)
+	while used_d.has(rd):
+		rd = 10 if rd == 1 else rd - 1   # DEF 중복 — 낮은 값 아래로
+	atk_rolls[i] = { "raw": ra, "final": ra, "adjusted": false }
+	def_rolls[i] = { "raw": rd, "final": rd, "adjusted": false }
+
 func _pool_free(stat_is_atk: bool) -> Array[int]:
 	var used: Array[int] = []
 	for p: Player in _outfield(team):
 		if not _is_assigned(p, stat_is_atk):
-			continue  # 미배정 선수의 추첨 임시값은 배정된 값이 아니므로 풀에서 제외 (v0.8.77)
+			continue  # 미배정 선수의 추첨 임시값은 배정된 값이 아니므로 풀에서 제외 (v0.8.78)
 		if stat_is_atk:
 			used.append(int(p.atk))
 		else:
@@ -364,7 +527,7 @@ func _on_root_input(event: InputEvent) -> void:
 		return
 	_handle_press(mb)
 
-## 클릭 공용 처리 — GUI(root.gui_input)와 저수준(_input) 양쪽 경로에서 호출 (v0.8.77)
+## 클릭 공용 처리 — GUI(root.gui_input)와 저수준(_input) 양쪽 경로에서 호출 (v0.8.78)
 func _handle_press(mb: InputEventMouseButton) -> void:
 	# 진행 버튼 우선 라우팅
 	if btn_next != null and btn_next.is_visible_in_tree() and btn_next.get_global_rect().has_point(mb.position):
@@ -409,7 +572,7 @@ func _find_button_at(pos: Vector2) -> Button:
 			found = b
 	return found
 
-## ── 저수준 입력 경로 (v0.8.77) — 에디터(4.8)에서 GUI 클릭 전달이 소실되어도 동작 ──
+## ── 저수준 입력 경로 (v0.8.78) — 에디터(4.8)에서 GUI 클릭 전달이 소실되어도 동작 ──
 ## Enter/Space = 다음, A = 자동 배정, 클릭 = 좌표 직접 판정 (GUI 완전 우회)
 func _input(event: InputEvent) -> void:
 	if not visible or btn_next == null:
@@ -435,6 +598,9 @@ func _on_next() -> void:
 	if step == STEP_ASSIGN and not _assign_all_done():
 		top_sub.text = "모든 선수에게 ATK·DEF를 배정해야 다음 단계로 넘어갑니다 (자동 배정 사용 가능)."
 		return
+	if step == STEP_ROLL and (not roll_done or roll_spinning):
+		top_sub.text = "먼저 주사위를 굴리세요."
+		return
 	if step == STEP_ROLL:
 		step = STEP_ASSIGN
 	elif step == STEP_ASSIGN:
@@ -447,6 +613,9 @@ func _on_next() -> void:
 			assigned = {}
 			sel_player = null
 			roll_team(team)
+			roll_done = false
+			roll_rerolls = 3
+			roll_pick = null
 		else:
 			_finish()
 			return
