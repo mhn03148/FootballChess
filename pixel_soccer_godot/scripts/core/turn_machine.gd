@@ -214,9 +214,28 @@ func use_card(card: CardDeck.CardType) -> Dictionary:
 		elif card == CardDeck.CardType.LONG_SHOT:
 			# 중거리 슛: 다음 슛의 유효 사거리 +2칸 (do_shot에서 소비 — v0.8.15)
 			_extra_shot_dice = 2
+			_add_active_card(current_team, "중거리 슛", "이번 턴 유효 사거리 +2")
 		elif card == CardDeck.CardType.WALL_OF_PAIN:
 			_apply_wall_of_pain()
 	return res
+
+var active_cards: Dictionary = {}   # 팀 → 적용 중 카드 [{name, note}] (v0.8.74)
+
+func _add_active_card(team: int, cname: String, note: String) -> void:
+	var arr: Array = []
+	if active_cards.has(team):
+		arr = active_cards[team] as Array
+	for a: Dictionary in arr:
+		if str(a["name"]) == cname:
+			return
+	arr.append({ "name": cname, "note": note })
+	active_cards[team] = arr
+
+func _remove_active_card_named(cname: String) -> void:
+	for team: int in active_cards.keys():
+		var arr: Array = active_cards[team] as Array
+		var keep: Array = arr.filter(func(a: Dictionary) -> bool: return str(a["name"]) != cname)
+		active_cards[team] = keep
 
 var _extra_shot_dice: int = 0
 
@@ -225,6 +244,7 @@ func _apply_wall_of_pain() -> void:
 	for p: Player in players:
 		if p.team == current_team and p.is_on_field():
 			p.def_ = mini(10, p.def_ + 2)
+			_add_active_card(current_team, "고통의 벽", "자기 팀 전원 수비력 +2 (2턴)")
 			_buffed_players.append(p)
 
 var _buffed_players: Array = []
@@ -237,6 +257,7 @@ func expire_buffs() -> void:
 		if _buff_turns_left == 0:
 			for p: Player in _buffed_players:
 				p.def_ = maxi(1, p.def_ - 2)
+				_remove_active_card_named("고통의 벽")
 			_buffed_players.clear()
 
 ## ── 턴 종료 흐름 ──
