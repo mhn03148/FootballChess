@@ -116,17 +116,20 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 			if roll_log.size() > 0:
 				msg = " / ".join(roll_log) + " → "
 			msg += "DEF%d에게 차단 (눈 %d / 성공 범위 %d~%d)" % [d.def_, int(blocked["eye"]), d.def_ + 1, shooter.atk]
-			return { "goal": false, "reason": "intercepted", "ball_owner": d, "message": "경로 수비 %d명 판정 — %s" % [defenders.size(), msg] }
+			return { "goal": false, "reason": "intercepted", "ball_owner": d, "message": "경로 수비 %d명 판정 — %s" % [defenders.size(), msg],
+				"eye": int(blocked["eye"]), "lo": int(blocked["lo"]), "hi": int(blocked["hi"]), "basis": str(blocked["basis"]) }
 		roll_log.append("DEF%d 눈%d 통과" % [d.def_, int(blocked["eye"])])
 
 	# 4) GK 저지 판정 — 슛 순간 GK가 골대 칸 안에 있을 때만 성립 (§8)
 	var gk_note := ""
+	var gk_eye: int = 0
+	var goal_high: int = 0
 	if gk_in_goal and gk != null and gk.is_on_field():
 		var dist_to_goal: int = best_path["distance"]
 		# 신규 GK 눈금 체계 (v1.12): GK DEF 5 고정 — 골(공격 성공) 눈 = 5 ~ (ATK − 거리 보정 제거 수)
 		var rem: int = _gk_range_removal(dist_to_goal)
-		var goal_high: int = shooter.atk - rem
-		var gk_eye: int = Dice.roll_d10()
+		goal_high = shooter.atk - rem
+		gk_eye = Dice.roll_d10()
 		if gk_eye >= 5 and gk_eye <= goal_high:
 			gk_note = "GK 판정 눈 %d (골 눈 5~%d)" % [gk_eye, goal_high]
 		else:
@@ -149,7 +152,12 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 			gmsg += " → "
 		gmsg += gk_note
 	if gmsg != "":
-		return { "goal": true, "message": gmsg + " → 골!" }
+		var gres := { "goal": true, "message": gmsg + " → 골!" }
+		if gk_note != "":
+			gres["gk_eye"] = gk_eye
+			gres["goal_low"] = 5
+			gres["goal_high"] = goal_high
+		return gres
 	return { "goal": true }
 
 ## 수비 판정 통합 체계 (규칙집 v1.12 §3) — 슛 경로 수비·드리블·패스 차단 공용
@@ -159,10 +167,11 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 func _attack_vs_def_roll(attacker_atk: int, defender_def: int) -> Dictionary:
 	var eye: int = Dice.roll_d10()
 	if attacker_atk > defender_def:
-		return { "success": eye >= defender_def and eye <= attacker_atk, "eye": eye, "roller": "attacker" }
+		return { "success": eye >= defender_def and eye <= attacker_atk, "eye": eye, "roller": "attacker",
+			"lo": defender_def, "hi": attacker_atk, "basis": "atk" }
 	if attacker_atk == defender_def:
-		return { "success": eye <= 5, "eye": eye, "roller": "even" }
-	return { "success": eye > defender_def, "eye": eye, "roller": "defender" }
+		return { "success": eye <= 5, "eye": eye, "roller": "even", "lo": 1, "hi": 5, "basis": "atk" }
+	return { "success": eye > defender_def, "eye": eye, "roller": "defender", "lo": 1, "hi": defender_def, "basis": "def" }
 
 ## GK 저지 표 (§8): 거리별 저지 성공 눈 상한
 func shot_preview_cells(board: Board, shooter: Player, players: Array, range_bonus: int = 0) -> Array[Vector2i]:
@@ -222,7 +231,9 @@ func try_tackle(board: Board, ball: Ball, tackler: Player, carrier: Player, play
 		return { "outcome": "yellow", "ball_owner": carrier }
 
 	# 성공 눈 = (낮은 DEF + 1) ~ 높은 DEF (§3)
-	var success: bool = Dice.roll_in_range(low + 1, high)
+	var eye_t: int = Dice.roll_d10()
+	var success: bool = eye_t >= low + 1 and eye_t <= high
+	var tmeta := { "eye": eye_t, "lo": low + 1, "hi": high, "basis": "atk" }
 	if success:
 		# 태클러 ↔ 소지자 위치 교환 (v0.8.17) — 태클러가 소지자 칸으로 가며 공 획득,
 		# 소지자는 태클러의 원래 칸으로. 밀려나거나 다른 칸으로 이동하지 않는다.
@@ -230,13 +241,13 @@ func try_tackle(board: Board, ball: Ball, tackler: Player, carrier: Player, play
 		var tackler_cell: Vector2i = tackler.pos
 		tackler.pos = carrier.pos
 		carrier.pos = tackler_cell
-		return { "outcome": "success", "ball_owner": tackler, "retreat_ok": true, "swapped": true }
+		return { "outcome": "success", "ball_owner": tackler, "retreat_ok": true, "swapped": true }.merged(tmeta)
 
 	# 실패 처리 — 수비력 열위면 프리킥, 동등 이상이면 옐로 (§9)
 	if tackler.def_ < carrier.def_:
-		return { "outcome": "free_kick", "ball_owner": carrier }
+		return { "outcome": "free_kick", "ball_owner": carrier }.merged(tmeta)
 	_check_yellow(tackler)
-	return { "outcome": "yellow", "ball_owner": carrier }
+	return { "outcome": "yellow", "ball_owner": carrier }.merged(tmeta)
 
 ## 패인 선수 후퇴: 직선/대각선 방향으로 1칸 (옆 이동 불가, 보드 밖·점유 칸이면 제자리)
 func _retreat_one(board: Board, carrier: Player, tackler: Player, players: Array) -> bool:
@@ -298,11 +309,13 @@ func try_dribble(board: Board, ball: Ball, dribbler: Player, defender: Player, p
 		dribbler.pos = defender.pos
 		defender.pos = tmp
 		ball.with_owner(dribbler)
-		return { "success": true, "ball_owner": dribbler, "eye": res_eye }
+		return { "success": true, "ball_owner": dribbler, "eye": res_eye,
+			"lo": int(pk["lo"]), "hi": int(pk["hi"]), "basis": str(pk["basis"]) }
 
 	# 실패 — 공은 그 수비수의 소유 (§6)
 	ball.with_owner(defender)
-	return { "success": false, "ball_owner": defender, "eye": res_eye }
+	return { "success": false, "ball_owner": defender, "eye": res_eye,
+		"lo": int(pk["lo"]), "hi": int(pk["hi"]), "basis": str(pk["basis"]) }
 
 ## ──────────────────────────── 5. 프리킥 (§10) ────────────────────────────
 
