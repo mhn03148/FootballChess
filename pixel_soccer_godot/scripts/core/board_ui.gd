@@ -239,9 +239,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.127 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.129 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.127 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.129 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1153,44 +1153,47 @@ func _input(event: InputEvent) -> void:
 			if occupant == null:
 				if selected_player.moved_this_turn:
 					# 체스 기물처럼 — 이동 기회는 선수당 1회 (v0.8.17)
-					_show_result("이동", { "ok": false, "message": "이번 턴에 이미 이동한 선수입니다" })
+					_show_result("이동", { "ok": false, "message": "이번 턴에 이미 이동한 선수입니다" }, false)
 				elif board.manhattan_like_distance(selected_player.pos, cell) == 1:
 					var res: Dictionary = tm.move_player(selected_player, cell)
 					if res.get("ok") == true:
 						_move_piece_visual(selected_player)
+						# v0.8.129: 실제 실행된 이동만 경기 기록에 (방송 타임라인)
+						_show_result("이동", { "success": true, "message": "%s — 1칸 이동" % selected_player.label() }, true)
 					else:
-						_show_result("이동", res)
+						_show_result("이동", res, res.get("ok") == true)
 				elif board.manhattan_like_distance(selected_player.pos, cell) == 2 and tm.ball.owner != selected_player:
 					var mid: Vector2i = _two_step_mid(selected_player.pos, cell)
 					if mid == Vector2i(999, 999):
-						_show_result("이동", { "ok": false, "message": "중간 칸이 막혀 2칸 이동 불가" })
+						_show_result("이동", { "ok": false, "message": "중간 칸이 막혀 2칸 이동 불가" }, false)
 					else:
 						var res2: Dictionary = tm.move_player(selected_player, cell, mid)
 						if res2.get("ok") == true:
 							_move_piece_visual(selected_player)
+							_show_result("이동", { "success": true, "message": "%s — 2칸 이동" % selected_player.label() }, true)
 						else:
-							_show_result("이동", res2)
+							_show_result("이동", res2, res2.get("ok") == true)
 				elif tm.ball.owner == selected_player:
-					_show_result("이동", { "ok": false, "message": "공 소유 선수는 1칸만 이동 가능" })
+					_show_result("이동", { "ok": false, "message": "공 소유 선수는 1칸만 이동 가능" }, false)
 				else:
-					_show_result("이동", { "ok": false, "message": "2칸 이동 경로가 아닙니다 — 2칸 내 빈 칸을 클릭하세요" })
+					_show_result("이동", { "ok": false, "message": "2칸 이동 경로가 아닙니다 — 2칸 내 빈 칸을 클릭하세요" }, false)
 			elif occupant.team != selected_player.team and board.manhattan_like_distance(selected_player.pos, cell) == 1:
 				if tm.moves_left <= 0:
 					# 이동 소진 — 태클·드리블 시도 불가 (§5)
-					_show_result("이동 소진", { "message": "이동 횟수가 남아있지 않습니다 — 태클·드리블 불가" })
+					_show_result("이동 소진", { "message": "이동 횟수가 남아있지 않습니다 — 태클·드리블 불가" }, false)
 					_update_info()
 					get_viewport().set_input_as_handled()
 					return
 				if tm.state == tm.State.GOAL_KICK and tm.ball.owner == selected_player:
 					# 골킥 GK — 태클·드리블 불가, 패스만 (v0.8.2)
-					_show_result("골킥", { "message": "GK는 골킥 시 패스만 가능합니다" })
+					_show_result("골킥", { "message": "GK는 골킥 시 패스만 가능합니다" }, false)
 					_update_info()
 					get_viewport().set_input_as_handled()
 					return
 				if tm.ball.owner == occupant:
 					if selected_player.moved_this_turn:
 						# v0.8.119: 이동한 선수는 태클 불가 (힌트·눈 배지도 안 뜨는 상태와 일치)
-						_show_result("이동", { "message": "이번 턴에 이미 이동한 선수입니다 — 태클·드리블 불가 (패스는 가능)" })
+						_show_result("이동", { "message": "이번 턴에 이미 이동한 선수입니다 — 태클·드리블 불가 (패스는 가능)" }, false)
 						_update_info()
 						get_viewport().set_input_as_handled()
 						return
@@ -1243,13 +1246,13 @@ func _input(event: InputEvent) -> void:
 					var dfn: Player = occupant
 					# v0.8.113: 드리블은 턴당 1회
 					if tm.dribble_used:
-						_show_result("드리블", { "message": "드리블은 한 턴에 한 번만 사용할 수 있습니다" })
+						_show_result("드리블", { "message": "드리블은 한 턴에 한 번만 사용할 수 있습니다" }, false)
 						_update_info()
 						get_viewport().set_input_as_handled()
 						return
 					if selected_player.moved_this_turn:
 						# v0.8.119: 이동한 선수는 드리블 불가 (힌트·눈 배지도 안 뜨는 상태와 일치)
-						_show_result("이동", { "message": "이번 턴에 이미 이동한 선수입니다 — 태클·드리블 불가 (패스는 가능)" })
+						_show_result("이동", { "message": "이번 턴에 이미 이동한 선수입니다 — 태클·드리블 불가 (패스는 가능)" }, false)
 						_update_info()
 						get_viewport().set_input_as_handled()
 						return
@@ -1291,17 +1294,17 @@ func _do_pass_menu() -> void:
 		return
 	if tm.pass_used:
 		# 패스는 한 턴에 한 번 (v0.8.17)
-		_show_result("패스", { "message": "패스는 한 턴에 한 번만 사용할 수 있습니다" })
+		_show_result("패스", { "message": "패스는 한 턴에 한 번만 사용할 수 있습니다" }, false)
 		_update_info()
 		return
 	if selected_player == null or selected_player != tm.ball.owner:
 		# 패스는 공 소유 선수 선택 시에만 (v0.8.5)
-		_show_result("패스", { "message": "공을 가진 선수를 선택한 후 P로 패스하세요" })
+		_show_result("패스", { "message": "공을 가진 선수를 선택한 후 P로 패스하세요" }, false)
 		_update_info()
 		return
 	var targets: Array = Rules.pass_targets(board, tm.ball, tm.ball.owner, tm.players)
 	if targets.is_empty():
-		_show_result("패스", { "success": false, "reason": "no_target" })
+		_show_result("패스", { "success": false, "reason": "no_target" }, false)
 		return
 	var res: Dictionary = tm.do_pass(targets[0])
 	if res.get("ok") == true:
@@ -1314,12 +1317,12 @@ func _do_shot() -> void:
 		return
 	if selected_player == null or selected_player != tm.ball.owner:
 		# 슛은 공 소유 선수 선택 시에만 (v0.8.5)
-		_show_result("슛", { "message": "공을 가진 선수를 선택한 후 S로 슛하세요" })
+		_show_result("슛", { "message": "공을 가진 선수를 선택한 후 S로 슛하세요" }, false)
 		_update_info()
 		return
 	if tm.shot_occurred_this_turn:
 		# 슛은 한 턴에 한 번 (v0.8.2) — 주사위 없이 안내만
-		_show_result("슛", { "message": "슛은 한 턴에 한 번만 사용할 수 있습니다" })
+		_show_result("슛", { "message": "슛은 한 턴에 한 번만 사용할 수 있습니다" }, false)
 		_update_info()
 		return
 	var shooter: Player = tm.ball.owner
@@ -1331,7 +1334,7 @@ func _do_shot() -> void:
 	if str(res.get("reason", "")) == "out_of_range":
 		# 유효 사거리 밖 — 슛 불가, 안내만 (v0.8.15)
 		resolving = false
-		_show_result("슛", { "message": "골대가 유효 사거리(ATK %d칸) 밖 — 슛 불가" % shooter.atk })
+		_show_result("슛", { "message": "골대가 유효 사거리(ATK %d칸) 밖 — 슛 불가" % shooter.atk }, false)
 		_update_ball_marker()
 		_update_info()
 		return
@@ -1569,16 +1572,16 @@ func _show_move_hints() -> void:
 		return
 	if selected_player.moved_this_turn:
 		# 체스 기물처럼 — 이미 이동한 선수는 이동·태클·드리블 불가 (v0.8.17 · v0.8.119: 태클·드리블도 이동 1회로 소모)
-		_show_result("이동", { "message": "이번 턴에 이미 이동한 선수입니다 — 태클·드리블 불가 (패스는 가능)" })
+		_show_result("이동", { "message": "이번 턴에 이미 이동한 선수입니다 — 태클·드리블 불가 (패스는 가능)" }, false)
 		return
 	_update_player_panel()
 	if tm.moves_left <= 0:
 		# 이동 횟수 소진 — 이동 경로 표시 없음 (v0.8.0)
-		_show_result("이동", { "message": "이동 횟수를 모두 사용했습니다" })
+		_show_result("이동", { "message": "이동 횟수를 모두 사용했습니다" }, false)
 		return
 	if tm.state == tm.State.GOAL_KICK and selected_player == tm.ball.owner:
 		# 골킥 GK — 이동 불가, 패스 전용 (v0.8.2)
-		_show_result("골킥", { "message": "GK는 골킥 시 패스만 가능합니다 (P)" })
+		_show_result("골킥", { "message": "GK는 골킥 시 패스만 가능합니다 (P)" }, false)
 		return
 	for dx: int in range(-1, 2):
 		for dy: int in range(-1, 2):
@@ -1674,16 +1677,16 @@ func _toggle_pass_hints() -> void:
 		return
 	# v0.8.114: 패스는 턴당 1회 — 이미 사용한 턴에는 패스 가능 선수(초록)를 띄우지 않음
 	if tm.pass_used:
-		_show_result("패스", { "message": "패스는 한 턴에 한 번만 사용할 수 있습니다" })
+		_show_result("패스", { "message": "패스는 한 턴에 한 번만 사용할 수 있습니다" }, false)
 		return
 	if tm.ball.owner == null or tm.ball.owner.team != tm.current_team:
-		_show_result("안내", { "message": "공을 가진 선수를 먼저 클릭한 뒤 P를 누르세요" })
+		_show_result("안내", { "message": "공을 가진 선수를 먼저 클릭한 뒤 P를 누르세요" }, false)
 		return
 	var rng: int = Rules.pass_range(tm.ball.owner)
 	var targets: Array = Rules.pass_targets(board, tm.ball, tm.ball.owner, tm.players)
 	_clear_hints()
 	if targets.is_empty():
-		_show_result("안내", { "message": "사거리 %d 안에 직선상 아군이 없습니다 — 패스 불가. 행동이 남지 않으면 E(턴종료)를 누르세요" % rng })
+		_show_result("안내", { "message": "사거리 %d 안에 직선상 아군이 없습니다 — 패스 불가. 행동이 남지 않으면 E(턴종료)를 누르세요" % rng }, false)
 		return
 	print("[패스] passer=", tm.ball.owner.label(), " 사거리=", rng, " 타깃=", targets.map(func(p): return p.label()))
 	for t: Player in targets:
@@ -1694,7 +1697,7 @@ func _toggle_pass_hints() -> void:
 	# v0.8.126: 경로 위 최강 수비수에게 성공 눈 배지 + 코너 브래킷 (슛 경로와 동일)
 	_show_pass_eyes(tm.ball.owner, targets)
 	pass_mode = true
-	_show_result("패스", { "message": "사거리 %d — 초록 표시 선수가 패스 가능, 클릭해 패스" % rng })
+	_show_result("패스", { "message": "사거리 %d — 초록 표시 선수가 패스 가능, 클릭해 패스" % rng }, false)
 
 func _execute_pass(pt: Player) -> void:
 	var passer: Player = tm.ball.owner
@@ -1809,10 +1812,10 @@ func _begin_kickoff() -> void:
 		if best != null:
 			kickoff_fallback = best
 			_set_hint(best.pos, Color(0.3, 0.95, 0.5, 0.95), true)   # v0.8.123: 초록 코너 브래킷
-			_show_result("킥오프", { "message": "중앙 3x3에 아군이 없어 최근접 %s(이)가 킥오프합니다 — 초록 브래킷 클릭" % best.label() })
+			_show_result("킥오프", { "message": "중앙 3x3에 아군이 없어 최근접 %s(이)가 킥오프합니다 — 초록 브래킷 클릭" % best.label() }, false)
 			_update_info()
 			return
-	_show_result("킥오프", { "message": "중앙 3x3 안의 우리 팀 선수를 클릭해 킥오프하세요 (초록 브래킷)" })
+	_show_result("킥오프", { "message": "중앙 3x3 안의 우리 팀 선수를 클릭해 킥오프하세요 (초록 브래킷)" }, false)
 
 func _handle_kickoff_click(cell: Vector2i) -> bool:
 	if not kickoff_mode:
@@ -1845,7 +1848,7 @@ func _handle_kickoff_click(cell: Vector2i) -> bool:
 		_show_result("킥오프", { "message": "%s이(가) 공을 점유하고 경기 시작" % hit.label() })
 		_update_info()
 	else:
-		_show_result("킥오프", { "message": "초록 브래킷(중앙 3x3 내 우리 팀 선수)을 클릭하세요" })
+		_show_result("킥오프", { "message": "초록 브래킷(중앙 3x3 내 우리 팀 선수)을 클릭하세요" }, false)
 	return true
 
 ## 점수판 갱신 — 점수와 현재 턴 표시 (v0.7.0)
@@ -2024,6 +2027,7 @@ func _apply_dribble_result(att: Player, dfn: Player, eye: int, success: bool) ->
 			tm._check_phase_transition()
 			_clear_selection()
 			_animate_dribble_fail(att, dfn)
+			_show_result("드리블", { "success": false, "eye": eye, "message": "눈 %d — 실패, %s에게 공을 뺏겼습니다" % [eye, dfn.label()] })
 			_dribble_fail_turn_switch(dfn)
 			var oc3: String = str(tm.last_action_outcome if "last_action_outcome" in tm else "")
 			if oc3 == "yellow" or oc3 == "red":
@@ -2361,9 +2365,21 @@ func _update_info() -> void:
 func half_text(h: int) -> String:
 	return "전반" if h == 1 else "후반"
 
-func _show_result(action: String, res: Dictionary) -> void:
+## 경기 시간 — 실제 축구 중계처럼 전반·후반을 이어 붙인 턴 수(분) (v0.8.129)
+func _match_minute() -> int:
+	if tm == null:
+		return 1
+	return (maxi(tm.half, 1) - 1) * tm.TURNS_PER_HALF + maxi(tm.turn_in_half, 1)
+
+func _team_short(team: int) -> String:
+	return "A팀" if team == Board.Team.A else "B팀"
+
+## log_it=false → 실제로 실행되지 않은 시도/안내(거부) — 경기 기록에 남기지 않는다 (v0.8.129)
+func _show_result(action: String, res: Dictionary, log_it: bool = true) -> void:
 	dice_label.text = "[%s]\n%s" % [action, JSON.stringify(res, "  ")]
-	# 경기 기록 — 행동 줄 + 판정 결과 색 + 주사위 값 (v0.8.107)
+	if not log_it:
+		return
+	# 경기 기록 — 방송 타임라인: "12'  [A팀] 행동 — 결과" + 판정 결과 색 + 주사위 값 (v0.8.129)
 	var col := Color(0.75, 0.78, 0.85)
 	var mark := ""
 	if res.has("success"):
@@ -2388,11 +2404,12 @@ func _show_result(action: String, res: Dictionary) -> void:
 	elif res.has("goal"):
 		mark = "GOAL!" if bool(res["goal"]) else "미득점"
 		col = Color(0.42, 0.95, 0.5) if bool(res["goal"]) else Color(0.75, 0.78, 0.85)
-	_rec_line("%s%s" % [action, (" — " + mark) if mark != "" else ""], Color(0.98, 0.98, 1.0))
+	_rec_line("%d'  [%s] %s%s" % [_match_minute(), _team_short(tm.current_team), action, (" — " + mark) if mark != "" else ""], Color(0.98, 0.98, 1.0))
 	var msg: String = str(res.get("message", res.get("reason", "")))
 	if msg != "":
 		_rec_line("　" + msg, col)
-	if Dice.last_eye > 0:
+	# 주사위 줄은 이번 판정이 실제로 주사위를 굴렸을 때만 — 이동 등 굴림 없는 행동에 이전 눈이 남지 않게 (v0.8.129)
+	if Dice.last_eye > 0 and (res.has("eye") or res.has("lo") or res.has("goal_low")):
 		_rec_line("　주사위 | %d%s" % [Dice.last_eye, " (합계)" if Dice.last_is_sum else ""], col)
 	# 판정 눈금 블록 — 성공 범위 초록, 나머지 회색, 굴린 눈 금테 강조 (v0.8.107)
 	if res.has("lo") and res.has("hi"):
@@ -2458,10 +2475,10 @@ func _rec_ticks(lo: int, hi: int, eye: int, basis: String = "atk") -> void:
 	if _rec_scroll != null:
 		_rec_scroll.set_deferred("scroll_vertical", 1000000)
 
-## 턴 시작 기록 줄 — [n턴] A팀 차례 (v0.8.107)
+## 턴 시작 기록 줄 — 방송 시계: 12'  A팀 차례 (v0.8.129 — 턴 수를 경기 시간처럼)
 func _rec_turn(team: int, turn_no: int) -> void:
-	var tn := "A팀" if team == Board.Team.A else "B팀"
-	_rec_line("[%d턴] %s 차례" % [turn_no, tn], Color(0.95, 0.8, 0.25))
+	var minute: int = (maxi(tm.half, 1) - 1) * tm.TURNS_PER_HALF + maxi(turn_no, 1)
+	_rec_line("%d'  %s 차례" % [minute, _team_short(team)], Color(0.95, 0.8, 0.25))
 
 ## 슛존 밖 슛 — 공이 공격 골대를 향해 날아가다 골포스트 옆으로 빗겨 나가는 모션 (v0.8.6)
 func _animate_shot_wide(from_px: Vector2, attacking_y: int, on_done: Callable) -> void:
@@ -2924,16 +2941,35 @@ func _build_player_card() -> void:
 	_card_tex.stretch_mode = TextureRect.STRETCH_SCALE
 	_card_tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	player_card.add_child(_card_tex)   # PNG가 임포트되어 있으면 노드 프레임 위를 그대로 덮음
+	# v0.8.128: PNG 아트 위 덧칠 — 합쳐진 제목 띠를 '이름 배경 / ATK / DEF'로 따로 분리,
+	#           선수 이미지 아래 ATK·DEF 박스는 지우고, 아래 칸은 '적용된 능력 카드 이름' 전용으로
+	var cream := Color(0.97, 0.95, 0.9)
+	_card_cover(Vector2(17, 17), Vector2(206, 39), cream, 6)                          # 아트의 합친 제목 띠 지움
+	_card_cover(Vector2(21, 21), Vector2(111, 31), Color(0.12, 0.11, 0.14), 7)      # 이름 전용 배경
+	_card_cover(Vector2(34, 218), Vector2(172, 52), cream, 6)                         # 이미지 아래 ATK·DEF 박스 삭제
 	# 배지·정보 칸은 PNG 위에 그려야 보인다 (v0.8.52)
-	_card_badge(Vector2(138, 24), Vector2(38, 25), Color(1, 0.85, 0.35))   # ATK 배지 — 하단 박스 UI 그대로
-	_card_badge(Vector2(179, 24), Vector2(38, 25), Color(0.55, 0.8, 1))    # DEF 배지
-	_card_name_lbl = _card_label(Rect2(24, 19, 110, 33), 17, Color(1, 0.96, 0.82))   # 포지션만 표기 (v0.8.51)
+	_card_badge(Vector2(138, 24), Vector2(38, 25), Color(1, 0.85, 0.35))   # ATK 배지 — 자기 배경 따로
+	_card_badge(Vector2(179, 24), Vector2(38, 25), Color(0.55, 0.8, 1))    # DEF 배지 — 자기 배경 따로
+	_card_name_lbl = _card_label(Rect2(21, 21, 111, 31), 17, Color(1, 0.96, 0.82))   # 포지션만 표기 (v0.8.51)
 	_card_atk_lbl = _card_label(Rect2(138, 24, 38, 25), 13, Color(1, 0.85, 0.35))   # 제목줄 배지로 이동 (v0.8.51)
 	_card_def_lbl = _card_label(Rect2(179, 24, 38, 25), 13, Color(0.55, 0.8, 1))   # 제목줄 배지로 이동 (v0.8.51)
-	# 정보 칸 → "적용된 카드" 칸 (v0.8.107)
-	_card_stats_lbl = _card_label(Rect2(22, 222, 196, 104), 12, Color(0.94, 0.94, 0.97))
+	# 아래 칸 → 적용된 능력 카드 이름 전용 (v0.8.128: "적용된 카드 없음"·"공 소유!" 문구 제거)
+	_card_stats_lbl = _card_label(Rect2(24, 281, 192, 36), 13, Color(1, 0.88, 0.45))
 	_card_stats_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_card_stats_lbl.text = "적용된 카드 없음"
+	_card_stats_lbl.text = ""
+## PNG 아트 위에 덧칠하는 판 (v0.8.128) — _card_tex 뒤에 추가되어 아트를 가린다
+func _card_cover(pos: Vector2, sz: Vector2, col: Color, radius: int = 6) -> Panel:
+	var pn := Panel.new()
+	_no_mouse(pn)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = col
+	sb.set_corner_radius_all(radius)
+	pn.add_theme_stylebox_override("panel", sb)
+	pn.position = pos
+	pn.size = sz
+	player_card.add_child(pn)
+	return pn
+
 func _card_panel(pos: Vector2, sz: Vector2, radius: int, col: Color) -> Panel:
 	var pn := Panel.new()
 	_no_mouse(pn)
@@ -2999,16 +3035,11 @@ func _card_content(cd: Dictionary, p: Player) -> void:
 	(cd["name"] as Label).text = role_only
 	(cd["atk"] as Label).text = str(p.atk)
 	(cd["def"] as Label).text = str(p.def_)
-	var lines: Array[String] = []
-	var acts: Array = tm.active_cards.get(int(p.team), []) as Array
-	if acts.is_empty():
-		lines.append("적용된 카드 없음")
-	else:
-		for a: Dictionary in acts:
-			lines.append("%s — %s" % [str(a["name"]), str(a["note"])])
-	if tm.ball.owner == p:
-		lines.append("공 소유!")
-	(cd["stats"] as Label).text = "\n".join(lines)
+	# v0.8.128: 이 선수 팀에 적용된 능력 카드 '이름'만 — 없으면 빈 칸 (문구·공 소유 표시 없음)
+	var names: Array[String] = []
+	for a: Dictionary in tm.active_cards.get(int(p.team), []) as Array:
+		names.append(str(a["name"]))
+	(cd["stats"] as Label).text = " · ".join(names)
 
 ## 보드의 화면상 사각형 — _apply_fit 변환 포함 (v0.8.107)
 func _board_screen_rect() -> Rect2:
