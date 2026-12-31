@@ -281,9 +281,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.134 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.135 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.134 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.135 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -3050,6 +3050,7 @@ func _build_player_card() -> void:
 	_card_spr = TextureRect.new()
 	_no_mouse(_card_spr)
 	_card_spr.position = Vector2(40, 70)     # v0.8.134: 컨셉 시트 상반신 컷 320x260 → 160x130
+	_card_spr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE   # v0.8.135: 텍스처 최소크기(320x260)가 size를 밀어내 카드 밖으로 넘치던 문제 수정
 	_card_spr.size = Vector2(160, 130)
 	_card_spr.stretch_mode = TextureRect.STRETCH_SCALE
 	_card_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
