@@ -59,6 +59,7 @@ var selection_ring: Node2D
 var opp_ring: Node2D   # 상대 핀 테두리 — 내 선택 링(노랑)과 다른 청록 (v0.8.107)
 var hint_root: Node2D
 var hint_nodes: Dictionary = {}
+var contact_eye_nodes: Dictionary = {}   # Player.id -> Label — 접촉 대상 머리 위 성공 조건 눈 배지 (v0.8.116)
 var pass_mode := false
 var swapping := false
 var resolving := false
@@ -140,9 +141,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.115 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.116 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.115 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.116 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1284,6 +1285,9 @@ func _clear_hints() -> void:
 	for k: Vector2i in hint_nodes:
 		hint_nodes[k].queue_free()
 	hint_nodes.clear()
+	for k2: int in contact_eye_nodes:
+		contact_eye_nodes[k2].queue_free()
+	contact_eye_nodes.clear()
 
 func _set_hint(cell: Vector2i, color: Color, bordered: bool = false) -> void:
 	if hint_root == null or hint_nodes.has(cell):
@@ -1317,6 +1321,51 @@ func _set_hint(cell: Vector2i, color: Color, bordered: bool = false) -> void:
 	hint_root.add_child(box)
 	hint_nodes[cell] = box
 
+## 접촉 대상(검정 테두리) 선수 머리 위에 성공 조건 주사위 눈 표시 (v0.8.116)
+##  · 초록 = 내가 굴려서 이 눈이면 성공 (성공 눈 범위, 양끝 포함 / 동률이면 그 눈 하나)
+##  · 빨강 = 내 능력이 낮아 상대가 굴리는 경우 — 상대가 이 눈이면 상대 성공(= 내 시도 실패)
+func _set_contact_eyes(sel: Player, opp: Player) -> void:
+	if hint_root == null or contact_eye_nodes.has(opp.id):
+		return
+	var mine: int = 0
+	var theirs: int = 0
+	if sel == tm.ball.owner and opp != tm.ball.owner:
+		mine = sel.atk       # 드리블: 내 ATK vs 수비수 DEF
+		theirs = opp.def_
+	elif opp == tm.ball.owner and sel != tm.ball.owner:
+		mine = sel.def_      # 태클: 내(태클러) DEF vs 소지자 ATK
+		theirs = opp.atk
+	else:
+		return               # 드리블·태클 대상이 되는 상대가 아님
+	var eyes: Array = []
+	var col := Color(0.45, 0.96, 0.55, 1.0)
+	if mine > theirs:
+		for e: int in range(theirs, mine + 1):
+			eyes.append(e)
+	elif mine == theirs:
+		eyes.append(mine)    # 동률 — 그 값(눈) 하나만 성공
+	else:
+		col = Color(1.0, 0.36, 0.36, 1.0)   # 상대가 굴림 — 상대 성공 눈 = 1 ~ 상대 값
+		for e: int in range(1, theirs + 1):
+			eyes.append(e)
+	var parts: Array = []
+	for e in eyes:
+		parts.append(str(e))
+	var lbl := Label.new()
+	_no_mouse(lbl)
+	lbl.text = " ".join(parts)
+	lbl.add_theme_font_size_override("font_size", 15)
+	lbl.add_theme_color_override("font_color", col)
+	lbl.add_theme_color_override("font_outline_color", Color(0.03, 0.03, 0.04, 1.0))
+	lbl.add_theme_constant_override("outline_size", 7)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.size = Vector2(150, 20)
+	lbl.position = _cell_to_px(opp.pos) + Vector2(-75, -CELL * 0.5 - 6)   # 말 머리 바로 위 (검정 테두리 안쪽 상단)
+	lbl.z_index = 25
+	hint_root.add_child(lbl)
+	contact_eye_nodes[opp.id] = lbl
+
 func _show_move_hints() -> void:
 	_clear_hints()
 	if selected_player == null or game_over:
@@ -1349,6 +1398,8 @@ func _show_move_hints() -> void:
 				if selected_player == tm.ball.owner and tm.dribble_used:
 					continue
 				_set_hint(c, Color(0.08, 0.08, 0.08, 0.9), true)
+				# v0.8.116: 검정 테두리 대상 머리 위에 성공 조건 주사위 눈 (초록=내 굴림 / 빨강=상대 굴림)
+				_set_contact_eyes(selected_player, occ)
 
 	# 공 미소유 선수 — 2칸 이동 힌트(옅은 파랑): 직선·대각 혼합 2스텝, 중간 칸 비어 있어야 함 (v0.8.17)
 	if tm.ball.owner != selected_player and tm.moves_left > 0:
