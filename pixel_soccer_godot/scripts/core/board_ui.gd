@@ -20,6 +20,8 @@ class EyeChipGrid extends Control:
 	var col: Color = Color(0.45, 0.96, 0.55, 1.0)   # 상태 색 — 초록(내 굴림) / 빨강(상대 굴림)
 	var chip: float = 18.0
 	var gap: float = 2.0
+	var compact: bool = false        # v0.8.121: 요약 캡슐(범위 표기) 모드 — 대상이 여럿일 때 겹침 방지
+	var range_text: String = ""      # 예: "1~7" / "6"
 	const PER_ROW := 5
 	const PAD := 3.0          # 판 안쪽 여백
 	const TAIL_H := 5.0       # 말 머리를 가리키는 꼬리 높이
@@ -27,16 +29,53 @@ class EyeChipGrid extends Control:
 	const FONT_SIZE := 14
 	const DIGIT_COL := Color(0.05, 0.06, 0.08, 1.0)
 	const PLATE_BG := Color(0.055, 0.065, 0.085, 0.93)
+	const CAP_H := 22.0               # 요약 캡슐 높이 (v0.8.121)
+	const CAP_TAIL_H := 4.0
+	const CAP_FONT := 13
+	const CAP_PAD_X := 8.0
 	func row_count() -> int:
 		return int(ceil(float(eyes.size()) / float(PER_ROW)))
 	func col_count() -> int:
 		return mini(eyes.size(), PER_ROW)
 	func total_size() -> Vector2:
+		if compact:
+			var f: Font = ThemeDB.fallback_font
+			var tw: float = f.get_string_size(range_text, HORIZONTAL_ALIGNMENT_LEFT, -1, CAP_FONT).x
+			return Vector2(maxf(36.0, ceilf(tw) + CAP_PAD_X * 2.0), CAP_H + CAP_TAIL_H)
 		var cols: int = col_count()
 		var rows: int = row_count()
 		return Vector2(cols * chip + (cols - 1) * gap + PAD * 2.0,
 			rows * chip + (rows - 1) * gap + PAD * 2.0 + TAIL_H)
 	func _draw() -> void:
+		if compact:
+			_draw_compact()
+			return
+		_draw_full()
+	func _draw_compact() -> void:
+		## v0.8.121: 요약 캡슐 — 범위 표기("1~7")만 있어 폭 36~52px, 60px 칸 안에 들어간다
+		var font: Font = ThemeDB.fallback_font
+		var gs: Vector2 = total_size()
+		var ph: float = CAP_H
+		var plate := Rect2(Vector2.ZERO, Vector2(gs.x, ph))
+		var sh := StyleBoxFlat.new()
+		sh.bg_color = Color(0.0, 0.0, 0.0, 0.45)
+		sh.set_corner_radius_all(6)
+		sh.anti_aliasing = true
+		draw_style_box(sh, Rect2(plate.position + Vector2(2, 3), plate.size))
+		var cx: float = gs.x * 0.5
+		draw_colored_polygon(PackedVector2Array([Vector2(cx - 6.0, ph - 2.0), Vector2(cx + 6.0, ph - 2.0), Vector2(cx, gs.y)]), PLATE_BG)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = PLATE_BG
+		sb.border_color = col
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(6)
+		sb.anti_aliasing = true
+		draw_style_box(sb, plate)
+		draw_polyline(PackedVector2Array([Vector2(cx - 7.0, ph), Vector2(cx, gs.y - 1.0), Vector2(cx + 7.0, ph)]), col, 2.0)
+		var ts: Vector2 = font.get_string_size(range_text, HORIZONTAL_ALIGNMENT_LEFT, -1, CAP_FONT)
+		draw_string(font, Vector2((gs.x - ts.x) * 0.5, ph * 0.5 + 4.5), range_text,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, CAP_FONT, col.lightened(0.30))
+	func _draw_full() -> void:
 		var font: Font = ThemeDB.fallback_font
 		var gs: Vector2 = total_size()
 		var plate := Rect2(Vector2.ZERO, Vector2(gs.x, gs.y - TAIL_H))
@@ -110,7 +149,9 @@ var selection_ring: Node2D
 var opp_ring: Node2D   # 상대 핀 테두리 — 내 선택 링(노랑)과 다른 청록 (v0.8.107)
 var hint_root: Node2D
 var hint_nodes: Dictionary = {}
-var contact_eye_nodes: Dictionary = {}   # Player.id -> GridContainer — 접촉 대상 머리 위 성공 조건 주사위 눈 배지 (v0.8.116/117)
+var contact_eye_nodes: Dictionary = {}   # Player.id -> EyeChipGrid — 접촉 대상 머리 위 성공 조건 주사위 눈 배지 (v0.8.116/117)
+var contact_targets: Array = []          # 이번 선택에서 태클·드리블 대상이 되는 상대들 (v0.8.121)
+var _contact_hover_id: int = -1          # 마우스가 올라가 있는 대상 id — 이 대상만 주사위 배지로 확대
 var pass_mode := false
 var swapping := false
 var resolving := false
@@ -192,9 +233,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.120 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.121 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.120 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.121 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1037,6 +1078,7 @@ var _hb_accum := 0.0
 
 func _process(delta: float) -> void:
 	_update_hover_card()   # 매 프레임 호버 감지 — 타이머·모션과 무관하게 항상 동작 (v0.8.107)
+	_update_contact_hover()   # 대상이 여럿일 때 마우스 올라간 대상만 주사위 배지로 확대 (v0.8.121)
 	_hb_accum += delta
 	if _hb_accum >= 1.0:
 		_hb_accum = 0.0
@@ -1352,6 +1394,23 @@ func _clear_hints() -> void:
 	for k2: int in contact_eye_nodes:
 		contact_eye_nodes[k2].queue_free()
 	contact_eye_nodes.clear()
+	contact_targets.clear()
+	_contact_hover_id = -1
+
+func _br_bracket(box: Node2D, pos: Vector2, sz: Vector2, color: Color) -> void:
+	## 코너 브래킷 막대 하나 — 잔디 위에서도 또렷하게 어두운 받침 1px + 본체
+	var back := ColorRect.new()
+	_no_mouse(back)
+	back.position = pos + Vector2(0.0, 1.5)
+	back.size = Vector2(sz.x + 1.0, sz.y + 1.0)
+	back.color = Color(0.0, 0.0, 0.0, 0.55)
+	box.add_child(back)
+	var bar := ColorRect.new()
+	_no_mouse(bar)
+	bar.position = pos
+	bar.size = sz
+	bar.color = color
+	box.add_child(bar)
 
 func _set_hint(cell: Vector2i, color: Color, bordered: bool = false) -> void:
 	if hint_root == null or hint_nodes.has(cell):
@@ -1361,19 +1420,27 @@ func _set_hint(cell: Vector2i, color: Color, bordered: bool = false) -> void:
 	var inset := CELL * 0.2
 	var w: float = CELL if bordered else CELL - inset * 2
 	if bordered:
-		var bt := 4
-		for fr: Array in [
-			[Vector2(-w / 2.0, -w / 2.0), Vector2(w, bt)],
-			[Vector2(-w / 2.0, w / 2.0 - bt), Vector2(w, bt)],
-			[Vector2(-w / 2.0, -w / 2.0), Vector2(bt, w)],
-			[Vector2(w / 2.0 - bt, -w / 2.0), Vector2(bt, w)],
-		]:
-			var bar := ColorRect.new()
-			_no_mouse(bar)
-			bar.position = fr[0]
-			bar.size = fr[1]
-			bar.color = color
-			box.add_child(bar)
+		# v0.8.121: 꽉 찬 검정 네모 테두리 → 상태 색 '코너 브래킷' + 옅은 셀 틴트
+		#  · 말을 가리지 않고(네 모서리만), 색이 굴리는 쪽을 알려준다(초록=내 굴림 / 빨강=상대 굴림)
+		var tint := ColorRect.new()
+		_no_mouse(tint)
+		tint.position = Vector2(-w / 2.0, -w / 2.0)
+		tint.size = Vector2(w, w)
+		tint.color = Color(color.r, color.g, color.b, 0.13)
+		box.add_child(tint)
+		var arm := 15.0
+		var bt := 4.0
+		for sx: float in [-1.0, 1.0]:
+			for sy: float in [-1.0, 1.0]:
+				var hx0: float = (w / 2.0 - arm) if sx > 0.0 else -w / 2.0
+				var hy0: float = (w / 2.0 - bt) if sy > 0.0 else -w / 2.0
+				_br_bracket(box, Vector2(hx0, hy0), Vector2(arm, bt), color)
+				var vx0: float = (w / 2.0 - bt) if sx > 0.0 else -w / 2.0
+				var vy0: float = (w / 2.0 - arm) if sy > 0.0 else -w / 2.0
+				_br_bracket(box, Vector2(vx0, vy0), Vector2(bt, arm), color)
+		var pulse := box.create_tween().set_loops()
+		pulse.tween_property(box, "modulate:a", 0.72, 0.75).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		pulse.tween_property(box, "modulate:a", 1.0, 0.75).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	else:
 		var r := ColorRect.new()
 		_no_mouse(r)
@@ -1385,12 +1452,10 @@ func _set_hint(cell: Vector2i, color: Color, bordered: bool = false) -> void:
 	hint_root.add_child(box)
 	hint_nodes[cell] = box
 
-## 접촉 대상(검정 테두리) 선수 머리 위에 성공 조건 주사위 눈 표시 (v0.8.116)
+## 접촉 대상의 굴림 판정 정보 — 성공 눈 목록 / 상태 색 / 요약 문구 (v0.8.121 분리)
 ##  · 초록 = 내가 굴려서 이 눈이면 성공 (성공 눈 범위, 양끝 포함 / 동률이면 그 눈 하나)
 ##  · 빨강 = 내 능력이 낮아 상대가 굴리는 경우 — 상대가 이 눈이면 상대 성공(= 내 시도 실패)
-func _set_contact_eyes(sel: Player, opp: Player) -> void:
-	if hint_root == null or contact_eye_nodes.has(opp.id):
-		return
+func _contact_roll_info(sel: Player, opp: Player) -> Dictionary:
 	var mine: int = 0
 	var theirs: int = 0
 	if sel == tm.ball.owner and opp != tm.ball.owner:
@@ -1400,7 +1465,7 @@ func _set_contact_eyes(sel: Player, opp: Player) -> void:
 		mine = sel.def_      # 태클: 내(태클러) DEF vs 소지자 ATK
 		theirs = opp.atk
 	else:
-		return               # 드리블·태클 대상이 되는 상대가 아님
+		return {}            # 드리블·태클 대상이 되는 상대가 아님
 	var eyes: Array = []
 	var col := Color(0.45, 0.96, 0.55, 1.0)
 	if mine > theirs:
@@ -1412,30 +1477,69 @@ func _set_contact_eyes(sel: Player, opp: Player) -> void:
 		col = Color(1.0, 0.36, 0.36, 1.0)   # 상대가 굴림 — 상대 성공 눈 = 1 ~ 상대 값
 		for e: int in range(1, theirs + 1):
 			eyes.append(e)
-	# v0.8.117: 글자만 띄우지 않고 작은 네모 주사위 칸으로 — 한 줄 최대 5개, 그 이상은 두 줄
-	# v0.8.118: 18px 칸·검정 숫자·그림자로 시인성 개선 + 등장 팝 애니메이션
-	var chip: float = 18.0
-	var gap: float = 2.0
+	var txt: String = str(eyes[0]) if eyes.size() == 1 else "%d~%d" % [eyes[0], eyes[eyes.size() - 1]]
+	return { "eyes": eyes, "col": col, "text": txt }
+
+## 접촉 대상 머리 위 성공 조건 주사위 눈 표시 (v0.8.116 · v0.8.121 요약 캡슐)
+##  · compact_mode=true → "1~7" 요약 캡슐(폭 36~52px, 칸 안에 들어가 겹치지 않음)
+##  · compact_mode=false → 주사위 눈 전부(한 줄 5개, 그 이상은 두 줄)
+func _set_contact_eyes(sel: Player, opp: Player, compact_mode: bool = false) -> void:
+	if hint_root == null or contact_eye_nodes.has(opp.id):
+		return
+	var info: Dictionary = _contact_roll_info(sel, opp)
+	if info.is_empty():
+		return
 	var grid := EyeChipGrid.new()
 	_no_mouse(grid)
-	grid.eyes = eyes
-	grid.col = col
-	grid.chip = chip
-	grid.gap = gap
+	grid.eyes = info["eyes"]
+	grid.col = info["col"]
+	grid.compact = compact_mode
+	grid.range_text = info["text"]
 	var gs: Vector2 = grid.total_size()
 	grid.custom_minimum_size = gs
 	grid.size = gs
-	# 꼬리 끝을 말 머리 위(칸 중앙 -10px)에 붙이고 가로 가운데 정렬 — 픽셀 크리스프하게 반올림 (v0.8.120)
+	# 꼬리 끝을 말 머리 위(칸 중앙 -10px)에 붙이고 가로 가운데 정렬 — 픽셀 크리스프하게 반올림
 	grid.position = (_cell_to_px(opp.pos) + Vector2(-gs.x / 2.0, -10.0 - gs.y)).round()
 	grid.z_index = 25
 	grid.pivot_offset = Vector2(gs.x / 2.0, gs.y)   # 꼬리 끝을 축으로 팝
-	grid.scale = Vector2(0.72, 0.72)
+	grid.scale = Vector2(0.86, 0.86) if compact_mode else Vector2(0.72, 0.72)
 	grid.modulate = Color(1, 1, 1, 0)
 	hint_root.add_child(grid)
 	var tw := grid.create_tween().set_parallel(true)
 	tw.tween_property(grid, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(grid, "modulate:a", 1.0, 0.10)
+	if compact_mode:
+		# 요약 캡슐은 은은하게 — 호버로 확대된 대상이 도드라지도록
+		var dim := grid.create_tween()
+		dim.tween_interval(0.18)
+		dim.tween_property(grid, "modulate:a", 0.66, 0.12)
 	contact_eye_nodes[opp.id] = grid
+
+## 접촉 대상 배지 전부 다시 그리기 — 대상이 여럿이면 호버된 대상만 주사위 배지로 확대 (v0.8.121)
+func _rebuild_contact_eyes() -> void:
+	for k2: int in contact_eye_nodes:
+		contact_eye_nodes[k2].queue_free()
+	contact_eye_nodes.clear()
+	if hint_root == null or selected_player == null or contact_targets.is_empty():
+		return
+	var multi: bool = contact_targets.size() > 1
+	for opp: Player in contact_targets:
+		_set_contact_eyes(selected_player, opp, multi and opp.id != _contact_hover_id)
+
+## 마우스가 올라간 대상 추적 — 바뀔 때만 배지 재구성 (v0.8.121)
+func _update_contact_hover() -> void:
+	if contact_targets.size() <= 1:
+		return
+	var hid: int = -1
+	if not _over_card_ui():
+		var c: Vector2i = _px_to_cell(get_global_mouse_position())
+		for t: Player in contact_targets:
+			if t.pos == c:
+				hid = t.id
+				break
+	if hid != _contact_hover_id:
+		_contact_hover_id = hid
+		_rebuild_contact_eyes()
 
 func _show_move_hints() -> void:
 	_clear_hints()
@@ -1468,9 +1572,15 @@ func _show_move_hints() -> void:
 				# v0.8.114: 공 소유 선수의 드리블이 이번 턴에 소진됐으면 드리블 대상(상대 칸) 힌트 미표시
 				if selected_player == tm.ball.owner and tm.dribble_used:
 					continue
-				_set_hint(c, Color(0.08, 0.08, 0.08, 0.9), true)
-				# v0.8.116: 검정 테두리 대상 머리 위에 성공 조건 주사위 눈 (초록=내 굴림 / 빨강=상대 굴림)
-				_set_contact_eyes(selected_player, occ)
+				# v0.8.121: 꽉 찬 검정 테두리 → 상태 색 코너 브래킷 (초록=내 굴림 / 빨강=상대 굴림, 머리 위 배지 색과 동일)
+				var cinfo: Dictionary = _contact_roll_info(selected_player, occ)
+				var bcol: Color = cinfo["col"] if not cinfo.is_empty() else Color(0.95, 0.95, 0.95, 1.0)
+				_set_hint(c, Color(bcol.r, bcol.g, bcol.b, 0.95), true)
+				if not cinfo.is_empty():
+					contact_targets.append(occ)
+
+	# v0.8.121: 대상이 하나면 주사위 배지, 여럿이면 요약 캡슐 + 호버 대상만 확대
+	_rebuild_contact_eyes()
 
 	# 공 미소유 선수 — 2칸 이동 힌트(옅은 파랑): 직선·대각 혼합 2스텝, 중간 칸 비어 있어야 함 (v0.8.17)
 	if tm.ball.owner != selected_player and tm.moves_left > 0:
