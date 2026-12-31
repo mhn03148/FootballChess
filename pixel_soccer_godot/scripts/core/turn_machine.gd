@@ -113,6 +113,8 @@ func move_into_opponent(p: Player, target: Player, rear_tackle: bool = false) ->
 	## 이동 목적지에 상대가 있으면 태클 또는 드리블 판정 (§6, §9)
 	if moves_left <= 0:
 		return { "ok": false, "reason": "no_moves_left" }
+	if p.moved_this_turn:
+		return { "ok": false, "reason": "already_moved" }  # v0.8.119: 이미 이동한 선수는 태클·드리블 불가 (선수당 이동 1회)
 	if ball.owner == null:
 		return { "ok": false, "reason": "ball_free" }
 
@@ -120,6 +122,7 @@ func move_into_opponent(p: Player, target: Player, rear_tackle: bool = false) ->
 		# 상대 공 소지자에게 접촉 → 태클 (§9). 이동 카운트 소모 — 확정
 		var res: Dictionary = Rules.try_tackle(board, ball, p, target, players, rear_tackle)
 		moves_left -= 1
+		p.moved_this_turn = true  # v0.8.119: 접촉 이동도 이동 1회로 소모
 		_after_contact(res)
 		return { "ok": true, "result": res }
 	elif target.team != p.team and ball.owner == p:
@@ -132,6 +135,7 @@ func move_into_opponent(p: Player, target: Player, rear_tackle: bool = false) ->
 			return { "ok": false, "result": res }
 		dribble_used = true
 		moves_left -= 1
+		p.moved_this_turn = true  # v0.8.119: 접촉 이동도 이동 1회로 소모
 		_after_contact(res)
 		return { "ok": true, "result": res }
 	return { "ok": false, "reason": "no_contact_rule" }

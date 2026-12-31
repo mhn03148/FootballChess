@@ -167,9 +167,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.118 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.119 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.118 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.119 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1134,6 +1134,12 @@ func _input(event: InputEvent) -> void:
 					get_viewport().set_input_as_handled()
 					return
 				if tm.ball.owner == occupant:
+					if selected_player.moved_this_turn:
+						# v0.8.119: 이동한 선수는 태클 불가 (힌트·눈 배지도 안 뜨는 상태와 일치)
+						_show_result("이동", { "message": "이번 턴에 이미 이동한 선수입니다 — 태클·드리블 불가 (패스는 가능)" })
+						_update_info()
+						get_viewport().set_input_as_handled()
+						return
 					resolving = true
 					ball_marker.visible = false  # 주사위·태클 모션 동안 공 표시 고정 (v0.8.48)
 					var res2: Dictionary = tm.move_into_opponent(selected_player, occupant)
@@ -1187,6 +1193,12 @@ func _input(event: InputEvent) -> void:
 						_update_info()
 						get_viewport().set_input_as_handled()
 						return
+					if selected_player.moved_this_turn:
+						# v0.8.119: 이동한 선수는 드리블 불가 (힌트·눈 배지도 안 뜨는 상태와 일치)
+						_show_result("이동", { "message": "이번 턴에 이미 이동한 선수입니다 — 태클·드리블 불가 (패스는 가능)" })
+						_update_info()
+						get_viewport().set_input_as_handled()
+						return
 					# 수비 판정 통합 체계 (v1.12) — ATK>DEF: 성공 눈 DEF~ATK (양끝 포함) / ATK<DEF: 수비자 굴림 1~DEF 실패
 					# v0.8.112: ATK == DEF (동률) — 굴려서 그 값(눈)이 나와야 성공
 					# ① 주사위 굴림 → 모션으로 눈 확정 → ② 성공/실패 동작 실행 (v0.6.3)
@@ -1199,6 +1211,7 @@ func _input(event: InputEvent) -> void:
 					else:
 						success = eye > dfn.def_
 					tm.dribble_used = true   # v0.8.113: 시도한 턴부터 드리블 소진
+					att.moved_this_turn = true   # v0.8.119: 드리블도 이동 1회로 소모 (성공 후 같은 선수 재이동 불가)
 					_apply_dribble_result(att, dfn, eye, success)
 			_update_info()
 		get_viewport().set_input_as_handled()
@@ -1406,8 +1419,8 @@ func _show_move_hints() -> void:
 	if selected_player == null or game_over:
 		return
 	if selected_player.moved_this_turn:
-		# 체스 기물처럼 — 이미 이동한 선수는 이동 힌트 없음 (v0.8.17)
-		_show_result("이동", { "message": "이번 턴에 이미 이동한 선수입니다 — 태클·드리블·패스는 가능" })
+		# 체스 기물처럼 — 이미 이동한 선수는 이동·태클·드리블 불가 (v0.8.17 · v0.8.119: 태클·드리블도 이동 1회로 소모)
+		_show_result("이동", { "message": "이번 턴에 이미 이동한 선수입니다 — 태클·드리블 불가 (패스는 가능)" })
 		return
 	_update_player_panel()
 	if tm.moves_left <= 0:
