@@ -215,39 +215,53 @@ func _gk_range_removal(shot_distance: int) -> int:
 
 ## 태클: 이동으로 공 소지자 칸에 접촉 시 발동 (이동 4명 카운트 소모는 턴 머신이 처리)
 ## rear_tackle: 공 소지자의 진행 방향 뒤쪽 칸에서의 접촉 — 판정 없이 즉시 레드 (§9)
-## 반환: { "outcome": "success"|"free_kick"|"yellow"|"red", "ball_owner": Player, "retreat_ok": bool }
+## 반환: { "outcome": "success"|"free_kick"|"yellow"|"red"|"not_eligible", "ball_owner": Player, "retreat_ok": bool }
+##   not_eligible = 태클러 DEF == 소지자 ATK (동률) — 시도 불가 (v0.8.111)
 func try_tackle(board: Board, ball: Ball, tackler: Player, carrier: Player, players: Array, rear_tackle: bool) -> Dictionary:
 	# 뒤 태클: 선언 위반 → 즉시 퇴장, 공은 소지자 유지 (§9)
 	if rear_tackle:
 		tackler.sent_off = true
 		return { "outcome": "red", "ball_owner": carrier, "reason": "rear_tackle" }
 
-	var low: int = mini(tackler.def_, carrier.def_)
-	var high: int = maxi(tackler.def_, carrier.def_)
+	# v0.8.111: 태클러 DEF == 소지자 ATK (동률) — 시도 자체가 불가 (눈금 없음)
+	if tackler.def_ == carrier.atk:
+		return { "outcome": "not_eligible", "reason": "not_eligible", "ball_owner": carrier }
 
-	# 동점이면 소지자(수비) 승 — 성공 범위가 성립하지 않음 (§3)
-	if low == high:
-		_check_yellow(tackler)  # 실패 — 태클러 DEF == 소지자 DEF → 옐로 (§9)
-		return { "outcome": "yellow", "ball_owner": carrier }
+	# v0.8.110: 태클러 DEF < 소지자 ATK 이면 상대(소지자)가 d10 을 굴린다 —
+	# 1 ~ 소지자 ATK (값 포함) 이면 태클 실패, ATK+1 ~ 10 이면 태클 성공.
+	if tackler.def_ < carrier.atk:
+		var eye_o: int = Dice.roll_d10()
+		var ometa := {
+			"eye": eye_o, "lo": carrier.atk + 1, "hi": 10, "basis": "atk", "roller": "carrier",
+			"message": "상대(소지자) 굴림 — 1~%d 이면 태클 실패" % carrier.atk,
+		}
+		if eye_o > carrier.atk:
+			return _tackle_success(tackler, carrier, ball).merged(ometa)
+		return _tackle_fail(tackler, carrier).merged(ometa)
 
-	# 성공 눈 = (낮은 DEF + 1) ~ 높은 DEF (§3)
+	# v0.8.111: 태클러 DEF > 소지자 ATK — 태클러가 굴림, 성공 눈 = 소지자 ATK ~ 태클러 DEF (양끝 포함)
 	var eye_t: int = Dice.roll_d10()
-	var success: bool = eye_t >= low + 1 and eye_t <= high
-	var tmeta := { "eye": eye_t, "lo": low + 1, "hi": high, "basis": "atk" }
-	if success:
-		# 태클러 ↔ 소지자 위치 교환 (v0.8.17) — 태클러가 소지자 칸으로 가며 공 획득,
-		# 소지자는 태클러의 원래 칸으로. 밀려나거나 다른 칸으로 이동하지 않는다.
-		ball.with_owner(tackler)
-		var tackler_cell: Vector2i = tackler.pos
-		tackler.pos = carrier.pos
-		carrier.pos = tackler_cell
-		return { "outcome": "success", "ball_owner": tackler, "retreat_ok": true, "swapped": true }.merged(tmeta)
+	var tmeta := { "eye": eye_t, "lo": carrier.atk, "hi": tackler.def_, "basis": "atk" }
+	if eye_t >= carrier.atk and eye_t <= tackler.def_:
+		return _tackle_success(tackler, carrier, ball).merged(tmeta)
+	return _tackle_fail(tackler, carrier).merged(tmeta)
 
-	# 실패 처리 — 수비력 열위면 프리킥, 동등 이상이면 옐로 (§9)
+## 태클 성공 처리 — 태클러 ↔ 소지자 위치 교환 후 공 소유 (v0.8.17)
+## v0.8.109: 소유 지정은 스왑 '후'에 — with_owner가 ball.pos를 소유자 칸으로 맞추므로
+## 스왑 전에 부르면 ball.pos가 태클러의 옛 칸(= 소지자의 새 칸)에 남아 공 마커가 어긋난다.
+func _tackle_success(tackler: Player, carrier: Player, ball: Ball) -> Dictionary:
+	var tackler_cell: Vector2i = tackler.pos
+	tackler.pos = carrier.pos
+	carrier.pos = tackler_cell
+	ball.with_owner(tackler)
+	return { "outcome": "success", "ball_owner": tackler, "retreat_ok": true, "swapped": true }
+
+## 태클 실패 처리 — 태클러 DEF 열위면 프리킥, 동등 이상이면 옐로 (§9)
+func _tackle_fail(tackler: Player, carrier: Player) -> Dictionary:
 	if tackler.def_ < carrier.def_:
-		return { "outcome": "free_kick", "ball_owner": carrier }.merged(tmeta)
+		return { "outcome": "free_kick", "ball_owner": carrier }
 	_check_yellow(tackler)
-	return { "outcome": "yellow", "ball_owner": carrier }.merged(tmeta)
+	return { "outcome": "yellow", "ball_owner": carrier }
 
 ## 패인 선수 후퇴: 직선/대각선 방향으로 1칸 (옆 이동 불가, 보드 밖·점유 칸이면 제자리)
 func _retreat_one(board: Board, carrier: Player, tackler: Player, players: Array) -> bool:
@@ -294,11 +308,15 @@ func _check_yellow(p: Player) -> void:
 ## 반환: { "success": bool, "ball_owner": Player }
 func try_dribble(board: Board, ball: Ball, dribbler: Player, defender: Player, players: Array) -> Dictionary:
 	var res_eye: int = 0
-	# GK 존 안의 GK 상대로는 드리블 불가 (§6) — 자격 조건(ATK>DEF 필수)은 v1.12에서 폐지, 항상 시도 가능
+	# GK 존 안의 GK 상대로는 드리블 불가 (§6)
 	if defender.is_goalkeeper() and board.in_gk_zone(defender.pos, defender.team):
 		return { "success": false, "ball_owner": ball.owner, "reason": "gk_zone" }
 
-	# 수비 판정 통합 체계 (v1.12): ATK>DEF → DEF~ATK / 동수 → 50% / ATK<DEF → 수비자 굴림 1~DEF
+	# v0.8.111: ATK == DEF (동률) — 시도 자체가 불가 (눈금 없음, 이동 카운트 소모 없음)
+	if dribbler.atk == defender.def_:
+		return { "success": false, "ball_owner": ball.owner, "reason": "not_eligible" }
+
+	# 수비 판정 통합 체계 (v1.12): ATK>DEF → 성공 눈 DEF~ATK (양끝 포함) / ATK<DEF → 수비자 굴림 1~DEF 실패
 	var pk: Dictionary = _attack_vs_def_roll(dribbler.atk, defender.def_)
 	var eye: int = int(pk["eye"])
 	var success: bool = pk["success"]

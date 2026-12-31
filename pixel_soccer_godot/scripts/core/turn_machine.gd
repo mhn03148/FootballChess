@@ -117,6 +117,8 @@ func move_into_opponent(p: Player, target: Player, rear_tackle: bool = false) ->
 	if target.team != p.team and ball.owner == target:
 		# 상대 공 소지자에게 접촉 → 태클 (§9). 이동 카운트 소모 — 확정
 		var res: Dictionary = Rules.try_tackle(board, ball, p, target, players, rear_tackle)
+		if res.get("reason") == "not_eligible":
+			return { "ok": false, "result": res }  # 동률 — 시도 불가, 이동 카운트 소모 없음 (v0.8.111)
 		moves_left -= 1
 		_after_contact(res)
 		return { "ok": true, "result": res }

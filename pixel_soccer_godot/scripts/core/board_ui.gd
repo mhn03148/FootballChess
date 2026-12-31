@@ -140,9 +140,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.107 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.111 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.107 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.111 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1110,26 +1110,44 @@ func _input(event: InputEvent) -> void:
 					resolving = true
 					ball_marker.visible = false  # 주사위·태클 모션 동안 공 표시 고정 (v0.8.48)
 					var res2: Dictionary = tm.move_into_opponent(selected_player, occupant)
+					if res2.get("ok", true) == false:
+						# v0.8.111: 태클러 DEF == 소지자 ATK (동률) — 시도 불가, 이동 카운트 소모 없음
+						resolving = false
+						_show_result("태클", { "message": "태클 불가 — 수비력 %d == 상대 공격력 %d (동률은 시도할 수 없습니다)" % [selected_player.def_, occupant.atk] })
+						_update_ball_marker()
+						_update_info()
+						get_viewport().set_input_as_handled()
+						return
 					var _rc: Dictionary = res2.get("result", res2)
 					if str(_rc.get("outcome", "")) == "red":
 						_apply_red_card(selected_player)
 						_show_result("레드 카드", { "type": "레드 카드 — 퇴장" })
 					var r2: Dictionary = res2.get("result", res2)
+					var oc: String = str(r2.get("outcome", ""))
 					# ① 주사위 확정 → ② 결과 표시·동기화 (v0.6.4)
 					_dice_then(Dice.last_eye, Dice.last_is_sum, func() -> void:
 						resolving = false
 						_show_result("태클", r2)
-						swapping = true  # 모션 중 즉시 동기화 방지 (v0.8.48)
-						_animate_swap(selected_player, occupant)  # 태클 모션 — 수비수 먼저 비켜서고 공격자 슬라이드 인 (v0.8.48)
-						get_tree().create_timer(0.55).timeout.connect(func() -> void:
-							# 태클 모션 종료 후 공이 태클 선수에게 날아감 (성공 시에만)
-							_update_ball_marker()
-							if tm.ball.owner == selected_player:
-								_fly_ball(_cell_to_px(occupant.pos), _cell_to_px(selected_player.pos), func() -> void:
+						if oc == "success":
+							swapping = true  # 모션 중 즉시 동기화 방지 (v0.8.48)
+							_animate_swap(selected_player, occupant)  # 태클 성공 모션 — 실제 위치 교환이 일어난 판정에서만 (v0.8.108)
+							get_tree().create_timer(0.55).timeout.connect(func() -> void:
+								# 태클 모션 종료 후 공이 태클 선수에게 날아감 (성공 시에만)
+								_update_ball_marker()
+								if tm.ball.owner == selected_player:
+									_fly_ball(_cell_to_px(occupant.pos), _cell_to_px(selected_player.pos), func() -> void:
+										_end_turn_if_ball_stolen()
+										_update_ball_marker())  # 공 비행 후 소유 마커 복원 (v0.8.108)
+								else:
 									_end_turn_if_ball_stolen())
-							else:
-								_end_turn_if_ball_stolen())
-						var oc: String = str(r2.get("outcome", ""))
+						else:
+							# v0.8.108: 태클 실패(옐로·프리킥·레드)는 데이터 위치가 바뀌지 않는다 —
+							# 시각 말만 맞바꾸던 _animate_swap을 성공 판정으로 한정하고, 실패는 데이터 위치로
+							# 재동기화한 뒤 찌르고 튕겨 돌아오는 모션만 재생 (말·선택 링 어긋남 방지)
+							_on_action_resolved(r2)
+							if oc != "red":
+								_animate_dribble_fail(selected_player, occupant)
+							_end_turn_if_ball_stolen("태클 실패 — 상대 턴")  # 공은 소지자 유지, 턴만 넘어감 (v0.8.110)
 						if oc == "yellow" or oc == "red":
 							var att2: Player = selected_player
 							_show_card_animation(oc == "red", func() -> void:
@@ -1144,14 +1162,18 @@ func _input(event: InputEvent) -> void:
 				elif tm.ball.owner == selected_player:
 					var att: Player = selected_player
 					var dfn: Player = occupant
-					# 수비 판정 통합 체계 (v1.12) — 자격 조건 폐지, 항상 시도 가능
+					# v0.8.111: ATK == DEF (동률) — 드리블 시도 자체가 불가
+					if att.atk == dfn.def_:
+						_show_result("드리블", { "message": "드리블 불가 — 공격력 %d == 상대 수비력 %d (동률은 시도할 수 없습니다)" % [att.atk, dfn.def_] })
+						_update_info()
+						get_viewport().set_input_as_handled()
+						return
+					# 수비 판정 통합 체계 (v1.12) — ATK>DEF: 성공 눈 DEF~ATK (양끝 포함) / ATK<DEF: 수비자 굴림 1~DEF 실패
 					# ① 주사위 굴림 → 모션으로 눈 확정 → ② 성공/실패 동작 실행 (v0.6.3)
 					var eye: int = Dice.roll_d10()
 					var success: bool = false
 					if att.atk > dfn.def_:
 						success = eye >= dfn.def_ and eye <= att.atk
-					elif att.atk == dfn.def_:
-						success = eye <= 5
 					else:
 						success = eye > dfn.def_
 					_apply_dribble_result(att, dfn, eye, success)
@@ -1299,6 +1321,16 @@ func _set_hint(cell: Vector2i, color: Color, bordered: bool = false) -> void:
 	hint_root.add_child(box)
 	hint_nodes[cell] = box
 
+## v0.8.111: 접촉 시도(태클·드리블) 가능 여부 — 동률이면 시도 불가
+func _contact_attempt_allowed(sel: Player, occ: Player) -> bool:
+	if tm == null or tm.ball == null or sel == null or occ == null:
+		return true
+	if tm.ball.owner == occ:
+		return sel.def_ != occ.atk   # 태클: 내 DEF == 소지자 ATK → 불가
+	if tm.ball.owner == sel:
+		return sel.atk != occ.def_   # 드리블: 내 ATK == 수비수 DEF → 불가
+	return true
+
 func _show_move_hints() -> void:
 	_clear_hints()
 	if selected_player == null or game_over:
@@ -1327,6 +1359,8 @@ func _show_move_hints() -> void:
 			if occ == null:
 				_set_hint(c, Color(0.25, 0.55, 1.0, 0.4))
 			elif occ.team != selected_player.team:
+				if not _contact_attempt_allowed(selected_player, occ):
+					continue  # v0.8.111: 동률(태클 DEF==소지자 ATK / 드리블 ATK==수비수 DEF)은 시도 불가 — 힌트 제외
 				_set_hint(c, Color(0.08, 0.08, 0.08, 0.9), true)
 
 	# 공 미소유 선수 — 2칸 이동 힌트(옅은 파랑): 직선·대각 혼합 2스텝, 중간 칸 비어 있어야 함 (v0.8.17)
@@ -1651,12 +1685,12 @@ func _fly_ball(from_px: Vector2, to_px: Vector2, on_done: Callable) -> void:
 		on_done.call())
 
 ## 공 소실 체크 — 공이 상대 팀에게 넘어갔으면 즉시 턴 전환 (v0.8.3: §9 태클·§7 차단)
-func _end_turn_if_ball_stolen() -> void:
+func _end_turn_if_ball_stolen(msg: String = "공을 뺏겼습니다 — 상대 턴") -> void:
 	if tm.ball.owner != null and tm.ball.owner.team != tm.current_team \
 			and tm.state != tm.State.KICKOFF and tm.state != tm.State.GOAL_KICK \
 			and tm.state != tm.State.MATCH_END and tm.state != tm.State.SHOOTOUT:
 		tm._end_turn_if_done()
-		_show_result("턴 전환", { "message": "공을 뺏겼습니다 — 상대 턴" })
+		_show_result("턴 전환", { "message": msg })
 		_update_info()
 
 ## 드리블 판정 적용 — 주사위 모션이 끝난 뒤 성공/실패 동작 실행 (v0.6.3)
@@ -1745,6 +1779,19 @@ func _animate_swap(a: Player, b: Player, dur := 0.3) -> void:
 	t1.tween_property(na, "position", pb, dur * 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	t1.tween_callback(func() -> void: _row_z(na))
 	t2.tween_callback(func() -> void: _row_z(nb))
+	# 상대 핀 테두리(파란 박스)도 교환된 말을 따라 이동 (v0.8.109)
+	if opp_ring != null and _opp_pin_id != -1:
+		var pinp: Player = null
+		if a.id == _opp_pin_id:
+			pinp = a
+		elif b.id == _opp_pin_id:
+			pinp = b
+		if pinp != null:
+			opp_ring.visible = true
+			var tr := create_tween()
+			tr.tween_interval(dur * (0.3 if pinp == a else 0.45))
+			tr.tween_property(opp_ring, "position", _cell_to_px(pinp.pos), dur * (0.85 if pinp == a else 0.8)) \
+				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	if tm.ball.owner == a:
 		# 공은 드리블러와 함께 이동
 		ball_marker.visible = false
@@ -1939,6 +1986,12 @@ func _on_action_resolved(res: Dictionary) -> void:
 			var node: Node2D = piece_nodes.get(p.id)
 			if node != null:
 				node.visible = false
+	# 상대 핀 테두리(파란 박스)도 데이터 위치로 동기화 (v0.8.109)
+	if _opp_pin_id != -1 and opp_ring != null:
+		var pinp: Player = _player_by_id(_opp_pin_id)
+		if pinp != null and pinp.is_on_field():
+			opp_ring.position = _cell_to_px(pinp.pos)
+			opp_ring.visible = true
 	if tm.ball != null:
 		ball_node.position = _cell_to_px(tm.ball.pos)
 
@@ -2329,14 +2382,30 @@ func _on_chip_pressed(key: String) -> void:
 			info_detail_lbl.text = "턴 종료 — 남은 행동을 버리고 즉시 상대 턴으로"
 		"T":
 			if opp != null:
-				var lo: int = mini(sel.def_, opp.def_) + 1
-				var hi: int = maxi(sel.def_, opp.def_)
-				info_detail_lbl.text = "태클 성공 주사위 · 초록=성공"
 				var tb := {}
+				var tcap := ""
+				var lo: int = 0
+				var hi: int = -1
+				if sel.def_ == opp.atk:
+					# v0.8.111: 동률 — 시도 불가
+					info_detail_lbl.text = "태클 불가 — 내 수비력 %d == 상대 공격력 %d" % [sel.def_, opp.atk]
+					tcap = "시도 불가 (DEF == 상대 ATK)"
+				elif sel.def_ > opp.atk:
+					# v0.8.111: 태클러 DEF > 소지자 ATK — 태클러가 굴림, 성공 눈 = 상대 ATK ~ 내 DEF (양끝 포함)
+					info_detail_lbl.text = "태클 성공 주사위 · 초록=성공"
+					lo = opp.atk
+					hi = sel.def_
+					tcap = "태클 성공 눈 %d ~ %d (d10, 양끝 포함)" % [lo, hi]
+				else:
+					# v0.8.110: 태클러 DEF < 소지자 ATK — 상대(소지자)가 d10 굴림, 1~ATK 면 실패
+					info_detail_lbl.text = "태클 성공 주사위 · 초록=성공 (상대 굴림)"
+					lo = opp.atk + 1
+					hi = 10
+					tcap = "상대(소지자) 굴림 — 1~%d 실패 / %d~10 성공 (d10)" % [opp.atk, opp.atk + 1]
 				for eye: int in range(lo, hi + 1):
 					if eye >= 1 and eye <= 10:
 						tb[eye] = true
-				dice_rows.add_child(_dice_eye_row("태클 성공 눈 %d ~ %d (d10)" % [lo, hi], tb))
+				dice_rows.add_child(_dice_eye_row(tcap, tb))
 			else:
 				info_detail_lbl.text = "태클 — 공 소유 상대와 인접한 뒤 그 칸 클릭"
 		"D":
@@ -2346,9 +2415,12 @@ func _on_chip_pressed(key: String) -> void:
 				for eye: int in range(opp.def_, sel.atk + 1):
 					if eye >= 1 and eye <= 10:
 						db[eye] = true
-				dice_rows.add_child(_dice_eye_row("드리블 성공 눈 %d ~ %d (d10)" % [opp.def_, sel.atk], db))
+				dice_rows.add_child(_dice_eye_row("드리블 성공 눈 %d ~ %d (d10, 양끝 포함)" % [opp.def_, sel.atk], db))
+			elif opp != null and sel.atk == opp.def_:
+				# v0.8.111: 동률 — 시도 불가
+				info_detail_lbl.text = "드리블 불가 — 내 ATK %d == 상대 DEF %d" % [sel.atk, opp.def_]
 			elif opp != null:
-				info_detail_lbl.text = "드리블 대상 — 내 ATK %d vs 상대 DEF %d (통합 판정: 동수 50%% / ATK 미달 시 수비자 굴림)" % [sel.atk, opp.def_]
+				info_detail_lbl.text = "드리블 대상 — 내 ATK %d < 상대 DEF %d: 수비자 굴림 (1~%d 실패 / %d~10 성공)" % [sel.atk, opp.def_, opp.def_, opp.def_ + 1]
 			else:
 				info_detail_lbl.text = "드리블 — 공을 가진 채 인접 상대 칸 클릭"
 
