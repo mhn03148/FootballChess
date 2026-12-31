@@ -107,11 +107,11 @@ class EyeChipGrid extends Control:
 
 class ShotPreview extends Node2D:
 	## 슛 경로 프리뷰 — 반투명 타일 + 점선 그리드 + 하스스톤식 점선 화살표 (v0.8.107)
-	var cells: Array = []      # 중간 칸 + 골대 칸 (Vector2i)
+	var cells: Array = []      # 중간 칸 + 도착 칸 (Vector2i)
 	var from_pt := Vector2.ZERO
 	var cell_size := 60.0
+	var col := Color(1.0, 0.58, 0.16)   # v0.8.124: 도넛과 같은 주황 · 패스 경로는 초록으로 지정 (v0.8.125)
 	func _draw() -> void:
-		var col := Color(1.0, 0.58, 0.16)   # v0.8.124: 도넛과 같은 주황
 		for c: Vector2i in cells:
 			var tl := Vector2(c.x * cell_size + 3.0, c.y * cell_size + 3.0)
 			var sz := cell_size - 6.0
@@ -155,6 +155,7 @@ var contact_eye_nodes: Dictionary = {}   # Player.id -> EyeChipGrid — 접촉 �
 var contact_targets: Array = []          # 이번 선택에서 태클·드리블 대상이 되는 상대들 (v0.8.121)
 var eye_list: Array = []                 # 현재 표시 중인 눈 배지 대상 [{p, a, d}] — 접촉 또는 슛 경로 수비수 (v0.8.124)
 var _shot_hint_cells: Array[Vector2i] = []   # 슛 경로 프리뷰가 추가한 코너 브래킷 셀 (v0.8.124)
+var _pass_path_nodes: Array = []         # 패스 모드 경로 점선 표시 노드들 (v0.8.125)
 var _shot_eyes_on := false               # 슛 경로 눈 배지 표시 중 여부 (v0.8.124)
 var _contact_hover_id: int = -1          # 마우스가 올라가 있는 대상 id — 이 대상만 주사위 배지로 확대
 var pass_mode := false
@@ -238,9 +239,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.124 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.125 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.124 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.125 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1373,6 +1374,7 @@ func _ensure_hints() -> void:
 func _clear_hints() -> void:
 	pass_mode = false
 	pass_cells.clear()
+	_clear_pass_paths()
 	for k: Vector2i in hint_nodes:
 		hint_nodes[k].queue_free()
 	hint_nodes.clear()
@@ -1611,6 +1613,33 @@ func _show_move_hints() -> void:
 				if board.in_play(c2) and _occupant_at(c2) == null and _two_step_mid(selected_player.pos, c2) != Vector2i(999, 999):
 					_set_hint(c2, Color(0.25, 0.55, 1.0, 0.22))
 
+## 패스 경로 점선 표시 정리 (v0.8.125)
+func _clear_pass_paths() -> void:
+	for n: Node2D in _pass_path_nodes:
+		n.queue_free()
+	_pass_path_nodes.clear()
+
+## 패스 가능한 아군마다 경로를 슛 경로처럼 점선 사각형 + 화살표로 표시 (v0.8.125)
+func _show_pass_paths(passer: Player, targets: Array) -> void:
+	_clear_pass_paths()
+	if passer == null:
+		return
+	for t: Player in targets:
+		var pp: Dictionary = board.pass_path(passer.pos, t.pos)
+		var cells: Array = []
+		for c: Vector2i in pp["cells"]:
+			cells.append(c)
+		cells.append(t.pos)
+		var pv := ShotPreview.new()
+		pv.col = Color(0.35, 0.95, 0.55, 0.95)   # 패스 = 초록 (대상 브래킷과 같은 색)
+		pv.cells = cells
+		pv.from_pt = Vector2(passer.pos.x * float(CELL) + CELL / 2.0, passer.pos.y * float(CELL) + CELL / 2.0)
+		pv.position = ORIGIN
+		pv.cell_size = float(CELL)
+		pv.z_index = 15
+		add_child(pv)
+		_pass_path_nodes.append(pv)
+
 func _toggle_pass_hints() -> void:
 	if pass_mode:
 		_clear_hints()
@@ -1632,6 +1661,8 @@ func _toggle_pass_hints() -> void:
 	for t: Player in targets:
 		pass_cells[t.pos] = t
 		_set_hint(t.pos, Color(0.3, 0.95, 0.5, 0.95), true)   # v0.8.122: 초록 코너 브래킷 (말을 가리지 않음)
+	# v0.8.125: 슛 경로처럼 패스 경로도 점선 사각형 + 화살표로 표시
+	_show_pass_paths(tm.ball.owner, targets)
 	pass_mode = true
 	_show_result("패스", { "message": "사거리 %d — 초록 표시 선수가 패스 가능, 클릭해 패스" % rng })
 
