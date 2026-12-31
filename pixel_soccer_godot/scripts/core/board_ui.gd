@@ -216,6 +216,13 @@ var kickoff_mode := false
 var pass_cells: Dictionary = {}
 var selected_player: Player = null
 var info_label: Label
+var _status_panel: Panel          # v0.8.137: 점수판 아래 얇은 상태줄 판
+var minimap: Control              # v0.8.137: 미니맵 (칸마다 선수 칩 ATK|DEF)
+var _rec_panel: PanelContainer    # v0.8.137: 경기 기록 창 (상태줄 아래로 이동)
+var _mini_panel: Panel            # v0.8.137: 미니맵 블록 배경 판
+var _mini_cap: Label
+var _mini_sub: Label
+var _mini_legend: Label
 var dice_label: Label
 var _rec_title: Label   # 경기 기록 창 (v0.8.107)
 var _rec_scroll: ScrollContainer
@@ -284,9 +291,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.136 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.137 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.136 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.137 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -822,17 +829,29 @@ func _build_ui() -> void:
 	add_child(opp_ring)
 	_start_pulse(opp_ring)
 
-	var panel := ColorRect.new()
-	_no_mouse(panel)
-	panel.position = Vector2(ORIGIN.x + Board.WIDTH * CELL + 20, 60)
-	panel.size = Vector2(260, 420)
-	panel.color = Color(0.08, 0.09, 0.12, 0.95)
-	add_child(panel)
+	# ── v0.8.137: 오른쪽 컬럼 재구성 (UI 후보 A) ──────────────────────────────
+	#   점수판(위) → 얇은 상태줄 → 경기 기록 → 미니맵(칸마다 ATK|DEF)
+	#   예전 260×420 정보 판(ColorRect)과 판정 JSON 텍스트(dice_label)는 제거 —
+	#   턴·이동·패스/드리블/카드·공 소유는 상태줄로, 판정 수치는 경기 기록 줄로 흡수됐다.
+	var col_x: float = ORIGIN.x + Board.WIDTH * CELL + 20.0
+	_status_panel = Panel.new()
+	_no_mouse(_status_panel)
+	var sps := StyleBoxFlat.new()
+	sps.bg_color = Color(0.075, 0.085, 0.115, 0.95)
+	sps.border_color = Color(0.28, 0.31, 0.39, 1.0)
+	sps.set_border_width_all(2)
+	sps.set_corner_radius_all(5)
+	_status_panel.add_theme_stylebox_override("panel", sps)
+	_status_panel.position = Vector2(col_x, 58)
+	_status_panel.size = Vector2(264, 78)   # 4줄(줄높이 14) + 위아래 여백
+	add_child(_status_panel)
 
 	info_label = Label.new()
-	info_label.position = panel.position + Vector2(14, 14)
-	info_label.size = Vector2(232, 200)
-	info_label.add_theme_font_size_override("font_size", 14)
+	_no_mouse(info_label)
+	info_label.position = Vector2(col_x + 9, 63)
+	info_label.size = Vector2(246, 60)
+	info_label.add_theme_font_size_override("font_size", 10)
+	info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(info_label)
 
 	# ── 선수 정보 패널 (우하단) — 능력치 + 행동 칩 + 판정 눈 (v0.8.5) ──
@@ -892,7 +911,7 @@ func _build_ui() -> void:
 	pv.add_child(dice_rows)
 
 	dice_label = Label.new()
-	dice_label.position = panel.position + Vector2(14, 220)
+	dice_label.position = Vector2(col_x, 0)   # v0.8.137: 판정 JSON 텍스트는 표시하지 않는다 (노드는 유지, 숨김)
 
 	# ── 경기 기록 창 — dice_label 아래, 어두운 배경 패널 + 클릭 투과 (v0.8.107) ──
 	var rec_panel := PanelContainer.new()
@@ -907,9 +926,10 @@ func _build_ui() -> void:
 	rps.content_margin_bottom = 10
 	rec_panel.add_theme_stylebox_override("panel", rps)
 	rec_panel.mouse_filter = Control.MOUSE_FILTER_STOP   # 휠 스크롤 받게 (v0.8.107)
-	rec_panel.position = dice_label.position + Vector2(0, 200)   # dice_label 기준 — 뷰포트 절대좌표는 스케일과 어긋나 숨었다 (v0.8.107)
-	rec_panel.custom_minimum_size = Vector2(248, 0)
+	rec_panel.position = Vector2(col_x, 142)   # v0.8.137: 상태줄 바로 아래로 이동 (예전 dice_label 아래)
+	rec_panel.custom_minimum_size = Vector2(264, 0)
 	add_child(rec_panel)
+	_rec_panel = rec_panel
 	var rv := VBoxContainer.new()
 	rv.add_theme_constant_override("separation", 4)
 	rv.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -921,7 +941,7 @@ func _build_ui() -> void:
 	_rec_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rv.add_child(_rec_title)
 	_rec_scroll = ScrollContainer.new()
-	_rec_scroll.custom_minimum_size = Vector2(224, 170)
+	_rec_scroll.custom_minimum_size = Vector2(240, 170)   # v0.8.137: 기록 창이 상태줄 아래로 올라와 세로로 길어짐(약 8~9줄)
 	_rec_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_rec_scroll.mouse_filter = Control.MOUSE_FILTER_STOP   # 스크롤 휠 활성 (v0.8.107)
 	rv.add_child(_rec_scroll)
@@ -933,6 +953,49 @@ func _build_ui() -> void:
 	dice_label.add_theme_font_size_override("font_size", 13)
 	dice_label.add_theme_color_override("font_color", Color(1, 0.9, 0.4))
 	add_child(dice_label)
+	dice_label.visible = false   # v0.8.137: 판정 JSON 텍스트 제거
+
+	# ── 미니맵 (v0.8.137) — 보드 9×15 축소판, 칸마다 선수 칩(ATK|DEF) ──
+	#   경기장 배경 위에 떠 있으면 글씨가 묻혀서, 기록 창과 같은 스타일의 판을 깔아 준다
+	_mini_panel = Panel.new()
+	_no_mouse(_mini_panel)
+	var mps := StyleBoxFlat.new()
+	mps.bg_color = Color(0.07, 0.08, 0.11, 0.94)
+	mps.border_color = Color(0.85, 0.86, 0.92, 1.0)
+	mps.set_border_width_all(2)
+	mps.set_corner_radius_all(6)
+	_mini_panel.add_theme_stylebox_override("panel", mps)
+	_mini_panel.position = Vector2(col_x, 364)
+	_mini_panel.size = Vector2(264, 310)
+	add_child(_mini_panel)
+	_mini_cap = Label.new()
+	_no_mouse(_mini_cap)
+	_mini_cap.text = "미니맵"
+	_mini_cap.add_theme_font_size_override("font_size", 13)
+	_mini_cap.add_theme_color_override("font_color", Color(0.95, 0.8, 0.25))
+	_mini_cap.position = Vector2(col_x + 12, 370)
+	add_child(_mini_cap)
+	_mini_sub = Label.new()
+	_no_mouse(_mini_sub)
+	_mini_sub.text = "칸 안 두 숫자 = ATK / DEF"
+	_mini_sub.add_theme_font_size_override("font_size", 10)
+	_mini_sub.add_theme_color_override("font_color", Color(0.58, 0.61, 0.69))
+	_mini_sub.position = Vector2(col_x + 64, 374)
+	add_child(_mini_sub)
+	minimap = Control.new()
+	_no_mouse(minimap)
+	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	minimap.position = Vector2(col_x + 6, 392)
+	minimap.size = Vector2(252, 255)   # 칸 28×17 — 기록 아래·우하단 패널 위에 들어가도록 높이 축소
+	minimap.draw.connect(_draw_minimap)
+	add_child(minimap)
+	_mini_legend = Label.new()
+	_no_mouse(_mini_legend)
+	_mini_legend.text = "금색=ATK · 하늘색=DEF · 흰 점=공 소유 · 노랑 테두리=선택"
+	_mini_legend.add_theme_font_size_override("font_size", 9)
+	_mini_legend.add_theme_color_override("font_color", Color(0.58, 0.61, 0.69))
+	_mini_legend.position = Vector2(col_x + 12, 653)
+	add_child(_mini_legend)
 
 	click_debug = Label.new()
 	click_debug.position = Vector2(60, 6)
@@ -2227,6 +2290,7 @@ func _clear_selection() -> void:
 	_pin_out()   # 내 핀 카드 해제 시 슬라이드 아웃 (v0.8.107)
 	_clear_hints()
 	_clear_path_dots()
+	_refresh_minimap()   # v0.8.137: 선택 해제 → 미니맵 노란 테두리 제거
 
 ## 호버 카드를 모션 없이 그 자리에서 핀으로 확정 — 클릭 때마다 사라졌다 다시 들어오는 '재 호버링' 모션 제거 (v0.8.107)
 func _pin_snap(cd: Dictionary, p: Player) -> void:
@@ -2449,16 +2513,19 @@ func _update_info() -> void:
 	if exhausted:
 		_clear_selection()  # 행동 소진 시 선택 자동 해제 (v1.4)
 	var remain_turns: int = tm.TURNS_PER_HALF - tm.turn_in_half + 1
-	info_label.text = "[%s] %d턴  %s%s\n남은 턴: %d (이번 반)\n남은 이동: %d\n패스: %s | 드리블: %s | 카드: %s\n공: %s" % [
-		half_text(tm.half), tm.turn_in_half, team_name, "\n(행동 소진 — 턴 종료 중…)" if exhausted else "",
-		tm.TURNS_PER_HALF - tm.turn_in_half + 1,  # 남은 턴 (v0.8.24: 누락된 인수 보강)
+	# v0.8.137: 260×420 정보 판 → 점수판 아래 4줄 상태줄로 압축 (같은 정보, 절반 이하 높이)
+	var hand: Array = tm.deck.hands[tm.current_team]
+	var hand_txt: String = "사용" if tm.card_used else ("없음" if hand.is_empty() else "보유: " + ", ".join(hand.map(func(c: int): return tm.deck.card_name(c))))
+	info_label.text = "%s %d턴 · %s · 남은 턴 %d%s\n이동 %d · 패스 %s · 드리블 %s\n카드 %s · 공: %s\n[조작] 클릭=선택 · 재클릭=패스 · S슛 C카드 E종료" % [
+		half_text(tm.half), tm.turn_in_half, team_name, tm.TURNS_PER_HALF - tm.turn_in_half + 1,
+		" · 행동 소진" if exhausted else "",
 		tm.moves_left,
 		"사용" if tm.pass_used else "가능",
 		"사용" if tm.dribble_used else "가능",
-		("사용" if tm.card_used else "보유") + (": " + ", ".join(tm.deck.hands[tm.current_team].map(func(c: int): return tm.deck.card_name(c))) if not tm.card_used and not tm.deck.hands[tm.current_team].is_empty() else ""),
+		hand_txt,
 		"자유 공" if tm.ball.is_free() else str(tm.ball.owner.label()),
 	]
-	info_label.text += "\n[조작법] 클릭=선택/이동 · 선택 선수 한 번 더 클릭=패스 · S슛 C카드 E종료 · 머리 위 눈: 초록=내 성공 / 빨강=상대 성공"
+	_refresh_minimap()
 
 func half_text(h: int) -> String:
 	return "전반" if h == 1 else "후반"
@@ -2472,9 +2539,71 @@ func _match_minute() -> int:
 func _team_short(team: int) -> String:
 	return "A팀" if team == Board.Team.A else "B팀"
 
+## ── 미니맵 (v0.8.137) ────────────────────────────────────────────────
+## 보드 9×15를 28×20 픽셀 칸으로 축소. 선수 칸은 팀 색 칩 + ATK|DEF 숫자(금색/하늘색),
+## 공 소유 선수는 칩 아래 흰 점, 내가 선택한 선수는 노란 테두리.
+func _draw_minimap() -> void:
+	if minimap == null or tm == null:
+		return
+	var w: float = minimap.size.x
+	var h: float = minimap.size.y
+	var cw: float = w / float(Board.WIDTH)
+	var ch: float = h / float(Board.HEIGHT)
+	minimap.draw_rect(Rect2(0, 0, w, h), Color(0.118, 0.227, 0.165))          # 잔디
+	var grid := Color(0.157, 0.282, 0.204)
+	for c in range(Board.WIDTH + 1):
+		minimap.draw_line(Vector2(c * cw, 0), Vector2(c * cw, h), grid, 1.0)
+	for r in range(Board.HEIGHT + 1):
+		minimap.draw_line(Vector2(0, r * ch), Vector2(w, r * ch), grid, 1.0)
+	var ln := Color(0.337, 0.541, 0.392)                                      # 하프라인·센터서클·페널티 박스
+	minimap.draw_line(Vector2(0, h * 0.5), Vector2(w, h * 0.5), ln, 1.0)
+	minimap.draw_arc(Vector2(w * 0.5, h * 0.5), ch * 1.9, 0.0, TAU, 28, ln, 1.0)
+	var bw: float = cw * 3.4
+	minimap.draw_rect(Rect2((w - bw) * 0.5, 0, bw, ch * 2.6), ln, false, 1.0)
+	minimap.draw_rect(Rect2((w - bw) * 0.5, h - ch * 2.6, bw, ch * 2.6), ln, false, 1.0)
+
+	var f: Font = ThemeDB.fallback_font
+	var fs: int = 10
+	for p: Player in tm.players:
+		if not p.is_on_field():
+			continue
+		var x: float = float(p.pos.x) * cw
+		var y: float = float(p.pos.y) * ch
+		var is_a: bool = p.team == Board.Team.A
+		var bg := Color(0.28, 0.10, 0.11) if is_a else Color(0.086, 0.157, 0.32)
+		var edge := Color(0.84, 0.23, 0.23) if is_a else Color(0.23, 0.44, 0.84)
+		var sel: bool = selected_player != null and selected_player.id == p.id
+		var bw_px: float = 1.0
+		if sel:
+			bg = Color(0.37, 0.32, 0.086)
+			edge = Color(1.0, 0.885, 0.35)
+			bw_px = 2.0
+		var cr := Rect2(x + 1, y + 1, cw - 3, ch - 3)
+		minimap.draw_rect(cr, bg)
+		minimap.draw_rect(cr, edge, false, bw_px)
+		minimap.draw_line(Vector2(x + cw * 0.5, y + 4), Vector2(x + cw * 0.5, y + ch - 5), bg.lightened(0.25), 1.0)
+		var atk_txt: String = str(p.atk)
+		var def_txt: String = str(p.def_)
+		var asc: float = f.get_ascent(fs)
+		var desc: float = f.get_descent(fs)
+		var base_y: float = y + ch * 0.5 + (asc - desc) * 0.5 - 1.0
+		var a_w: float = f.get_string_size(atk_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var d_w: float = f.get_string_size(def_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		minimap.draw_string(f, Vector2(x + 8.0 - a_w * 0.5, base_y), atk_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.851, 0.349))
+		minimap.draw_string(f, Vector2(x + 20.0 - d_w * 0.5, base_y), def_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.549, 0.8, 1.0))
+		if tm.ball != null and tm.ball.owner == p:
+			var bc := Vector2(x + cw * 0.5, y + ch - 1.5)
+			minimap.draw_circle(bc, 3.6, Color(0.06, 0.07, 0.09))
+			minimap.draw_circle(bc, 2.6, Color(0.98, 0.98, 0.965))
+
+## 미니맵 다시 그리기 — 선택·이동·능력치·공 소유가 바뀔 때마다 호출 (v0.8.137)
+func _refresh_minimap() -> void:
+	if minimap != null:
+		minimap.queue_redraw()
+
 ## log_it=false → 실제로 실행되지 않은 시도/안내(거부) — 경기 기록에 남기지 않는다 (v0.8.129)
 func _show_result(action: String, res: Dictionary, log_it: bool = true) -> void:
-	dice_label.text = "[%s]\n%s" % [action, JSON.stringify(res, "  ")]
+	_refresh_minimap()   # v0.8.137: 판정·이동 후 미니맵 숫자/위치 갱신
 	if not log_it:
 		return
 	# 경기 기록 — 방송 타임라인: "12'  [A팀] 행동 — 결과" + 판정 결과 색 + 주사위 값 (v0.8.129)
