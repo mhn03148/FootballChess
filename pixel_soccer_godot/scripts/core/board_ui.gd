@@ -140,9 +140,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.113 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.114 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.113 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.114 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1345,6 +1345,9 @@ func _show_move_hints() -> void:
 			if occ == null:
 				_set_hint(c, Color(0.25, 0.55, 1.0, 0.4))
 			elif occ.team != selected_player.team:
+				# v0.8.114: 공 소유 선수의 드리블이 이번 턴에 소진됐으면 드리블 대상(상대 칸) 힌트 미표시
+				if selected_player == tm.ball.owner and tm.dribble_used:
+					continue
 				_set_hint(c, Color(0.08, 0.08, 0.08, 0.9), true)
 
 	# 공 미소유 선수 — 2칸 이동 힌트(옅은 파랑): 직선·대각 혼합 2스텝, 중간 칸 비어 있어야 함 (v0.8.17)
@@ -1360,6 +1363,10 @@ func _show_move_hints() -> void:
 func _toggle_pass_hints() -> void:
 	if pass_mode:
 		_clear_hints()
+		return
+	# v0.8.114: 패스는 턴당 1회 — 이미 사용한 턴에는 패스 가능 선수(초록)를 띄우지 않음
+	if tm.pass_used:
+		_show_result("패스", { "message": "패스는 한 턴에 한 번만 사용할 수 있습니다" })
 		return
 	if tm.ball.owner == null or tm.ball.owner.team != tm.current_team:
 		_show_result("안내", { "message": "공을 가진 선수를 먼저 클릭한 뒤 P를 누르세요" })
@@ -2355,6 +2362,9 @@ func _on_chip_pressed(key: String) -> void:
 					sv[eye] = true
 				dice_rows.add_child(_dice_eye_row("GK %s (DEF %d) — 초록 = GK를 뚫는 눈" % [gk.label(), gk.def_], sv))
 		"P":
+			if tm.pass_used:
+				info_detail_lbl.text = "패스 — 이번 턴에 이미 사용했습니다 (턴당 1회)"
+				return
 			info_detail_lbl.text = "패스 성공 주사위 · 초록=성공"
 			if opp != null:
 				var pb := {}
