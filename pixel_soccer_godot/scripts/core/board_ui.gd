@@ -233,9 +233,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.122 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.123 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.122 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.123 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1702,9 +1702,8 @@ func _begin_kickoff() -> void:
 			var occ: Player = _occupant_at(c)
 			if occ != null and occ.team == tm.current_team:
 				has_inner = true
-				_set_hint(c, Color(0.2, 0.9, 0.45, 0.55))
-			else:
-				_set_hint(c, Color(0.25, 0.55, 1.0, 0.35))
+				# v0.8.123: 초록 채운 칸 → 초록 코너 브래킷 (파랑 빈 칸 힌트는 제거)
+				_set_hint(c, Color(0.3, 0.95, 0.5, 0.95), true)
 	if not has_inner:
 		# 중앙 3x3 안에 아군이 없으면 가장 가까운 아군으로 대체 (§10) — 진행 멈춤 방지 (v0.8.23)
 		var best: Player = null
@@ -1717,11 +1716,11 @@ func _begin_kickoff() -> void:
 					best = p
 		if best != null:
 			kickoff_fallback = best
-			_set_hint(best.pos, Color(0.2, 0.9, 0.45, 0.55))
-			_show_result("킥오프", { "message": "중앙 3x3에 아군이 없어 최근접 %s(이)가 킥오프합니다 — 초록 칸 클릭" % best.label() })
+			_set_hint(best.pos, Color(0.3, 0.95, 0.5, 0.95), true)   # v0.8.123: 초록 코너 브래킷
+			_show_result("킥오프", { "message": "중앙 3x3에 아군이 없어 최근접 %s(이)가 킥오프합니다 — 초록 브래킷 클릭" % best.label() })
 			_update_info()
 			return
-	_show_result("킥오프", { "message": "중앙 3x3 안의 우리 팀 선수를 클릭해 킥오프하세요 (초록 칸)" })
+	_show_result("킥오프", { "message": "중앙 3x3 안의 우리 팀 선수를 클릭해 킥오프하세요 (초록 브래킷)" })
 
 func _handle_kickoff_click(cell: Vector2i) -> bool:
 	if not kickoff_mode:
@@ -1754,7 +1753,7 @@ func _handle_kickoff_click(cell: Vector2i) -> bool:
 		_show_result("킥오프", { "message": "%s이(가) 공을 점유하고 경기 시작" % hit.label() })
 		_update_info()
 	else:
-		_show_result("킥오프", { "message": "초록 칸(중앙 3x3 내 우리 팀 선수)을 클릭하세요" })
+		_show_result("킥오프", { "message": "초록 브래킷(중앙 3x3 내 우리 팀 선수)을 클릭하세요" })
 	return true
 
 ## 점수판 갱신 — 점수와 현재 턴 표시 (v0.7.0)
