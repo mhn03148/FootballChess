@@ -140,9 +140,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.112 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.113 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.112 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.113 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1154,6 +1154,12 @@ func _input(event: InputEvent) -> void:
 				elif tm.ball.owner == selected_player:
 					var att: Player = selected_player
 					var dfn: Player = occupant
+					# v0.8.113: 드리블은 턴당 1회
+					if tm.dribble_used:
+						_show_result("드리블", { "message": "드리블은 한 턴에 한 번만 사용할 수 있습니다" })
+						_update_info()
+						get_viewport().set_input_as_handled()
+						return
 					# 수비 판정 통합 체계 (v1.12) — ATK>DEF: 성공 눈 DEF~ATK (양끝 포함) / ATK<DEF: 수비자 굴림 1~DEF 실패
 					# v0.8.112: ATK == DEF (동률) — 굴려서 그 값(눈)이 나와야 성공
 					# ① 주사위 굴림 → 모션으로 눈 확정 → ② 성공/실패 동작 실행 (v0.6.3)
@@ -1165,6 +1171,7 @@ func _input(event: InputEvent) -> void:
 						success = eye == att.atk
 					else:
 						success = eye > dfn.def_
+					tm.dribble_used = true   # v0.8.113: 시도한 턴부터 드리블 소진
 					_apply_dribble_result(att, dfn, eye, success)
 			_update_info()
 		get_viewport().set_input_as_handled()
@@ -2014,11 +2021,12 @@ func _update_info() -> void:
 	if exhausted:
 		_clear_selection()  # 행동 소진 시 선택 자동 해제 (v1.4)
 	var remain_turns: int = tm.TURNS_PER_HALF - tm.turn_in_half + 1
-	info_label.text = "[%s] %d턴  %s%s\n남은 턴: %d (이번 반)\n남은 이동: %d\n패스: %s | 카드: %s\n공: %s" % [
+	info_label.text = "[%s] %d턴  %s%s\n남은 턴: %d (이번 반)\n남은 이동: %d\n패스: %s | 드리블: %s | 카드: %s\n공: %s" % [
 		half_text(tm.half), tm.turn_in_half, team_name, "\n(행동 소진 — 턴 종료 중…)" if exhausted else "",
 		tm.TURNS_PER_HALF - tm.turn_in_half + 1,  # 남은 턴 (v0.8.24: 누락된 인수 보강)
 		tm.moves_left,
 		"사용" if tm.pass_used else "가능",
+		"사용" if tm.dribble_used else "가능",
 		("사용" if tm.card_used else "보유") + (": " + ", ".join(tm.deck.hands[tm.current_team].map(func(c: int): return tm.deck.card_name(c))) if not tm.card_used and not tm.deck.hands[tm.current_team].is_empty() else ""),
 		"자유 공" if tm.ball.is_free() else str(tm.ball.owner.label()),
 	]
@@ -2388,7 +2396,9 @@ func _on_chip_pressed(key: String) -> void:
 			else:
 				info_detail_lbl.text = "태클 — 공 소유 상대와 인접한 뒤 그 칸 클릭"
 		"D":
-			if opp != null and sel.atk > opp.def_:
+			if tm.dribble_used:
+				info_detail_lbl.text = "드리블 — 이번 턴에 이미 사용했습니다 (턴당 1회)"
+			elif opp != null and sel.atk > opp.def_:
 				info_detail_lbl.text = "드리블 성공 주사위 · 초록=성공"
 				var db := {}
 				for eye: int in range(opp.def_, sel.atk + 1):

@@ -36,6 +36,7 @@ var half: int = 1              # 1 전반 / 2 후반
 var turn_in_half: int = 1
 var moves_left: int = MOVES_PER_TURN
 var pass_used: bool = false
+var dribble_used: bool = false   # 드리블 턴당 1회 (v0.8.113)
 var card_used: bool = false
 var score: Dictionary = { Board.Team.A: 0, Board.Team.B: 0 }
 var shot_occurred_this_turn: bool = false
@@ -55,6 +56,7 @@ func start_turn() -> void:
 	## 턴 시작: 이동/패스/카드 카운트 리셋 + 덱 1장 드로우 (§11)
 	moves_left = MOVES_PER_TURN
 	pass_used = false
+	dribble_used = false
 	card_used = false
 	shot_occurred_this_turn = false
 	for pl: Player in players:
@@ -122,10 +124,13 @@ func move_into_opponent(p: Player, target: Player, rear_tackle: bool = false) ->
 		return { "ok": true, "result": res }
 	elif target.team != p.team and ball.owner == p:
 		# 내가 공 소지 + 상대 수비수 칸으로 이동 → 드리블 판정 (§6)
+		if dribble_used:
+			return { "ok": false, "reason": "dribble_used" }  # 드리블은 턴당 1회 (v0.8.113)
 		var res: Dictionary = Rules.try_dribble(board, ball, p, target, players)
 		if res.get("reason") == "gk_zone":
 			# GK 존 안의 GK 상대 — 시도 자체가 불가, 이동 소모 없음 (§6)
 			return { "ok": false, "result": res }
+		dribble_used = true
 		moves_left -= 1
 		_after_contact(res)
 		return { "ok": true, "result": res }
