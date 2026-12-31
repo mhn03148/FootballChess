@@ -219,7 +219,7 @@ func use_card(card: CardDeck.CardType) -> Dictionary:
 			_apply_wall_of_pain()
 	return res
 
-var active_cards: Dictionary = {}   # 팀 → 적용 중 카드 [{name, note}] (v0.8.83)
+var active_cards: Dictionary = {}   # 팀 → 적용 중 카드 [{name, note}] (v0.8.84)
 
 func _add_active_card(team: int, cname: String, note: String) -> void:
 	var arr: Array = []
