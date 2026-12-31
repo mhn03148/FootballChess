@@ -140,9 +140,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.111 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.112 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.111 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.112 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1110,14 +1110,6 @@ func _input(event: InputEvent) -> void:
 					resolving = true
 					ball_marker.visible = false  # 주사위·태클 모션 동안 공 표시 고정 (v0.8.48)
 					var res2: Dictionary = tm.move_into_opponent(selected_player, occupant)
-					if res2.get("ok", true) == false:
-						# v0.8.111: 태클러 DEF == 소지자 ATK (동률) — 시도 불가, 이동 카운트 소모 없음
-						resolving = false
-						_show_result("태클", { "message": "태클 불가 — 수비력 %d == 상대 공격력 %d (동률은 시도할 수 없습니다)" % [selected_player.def_, occupant.atk] })
-						_update_ball_marker()
-						_update_info()
-						get_viewport().set_input_as_handled()
-						return
 					var _rc: Dictionary = res2.get("result", res2)
 					if str(_rc.get("outcome", "")) == "red":
 						_apply_red_card(selected_player)
@@ -1162,18 +1154,15 @@ func _input(event: InputEvent) -> void:
 				elif tm.ball.owner == selected_player:
 					var att: Player = selected_player
 					var dfn: Player = occupant
-					# v0.8.111: ATK == DEF (동률) — 드리블 시도 자체가 불가
-					if att.atk == dfn.def_:
-						_show_result("드리블", { "message": "드리블 불가 — 공격력 %d == 상대 수비력 %d (동률은 시도할 수 없습니다)" % [att.atk, dfn.def_] })
-						_update_info()
-						get_viewport().set_input_as_handled()
-						return
 					# 수비 판정 통합 체계 (v1.12) — ATK>DEF: 성공 눈 DEF~ATK (양끝 포함) / ATK<DEF: 수비자 굴림 1~DEF 실패
+					# v0.8.112: ATK == DEF (동률) — 굴려서 그 값(눈)이 나와야 성공
 					# ① 주사위 굴림 → 모션으로 눈 확정 → ② 성공/실패 동작 실행 (v0.6.3)
 					var eye: int = Dice.roll_d10()
 					var success: bool = false
 					if att.atk > dfn.def_:
 						success = eye >= dfn.def_ and eye <= att.atk
+					elif att.atk == dfn.def_:
+						success = eye == att.atk
 					else:
 						success = eye > dfn.def_
 					_apply_dribble_result(att, dfn, eye, success)
@@ -1321,16 +1310,6 @@ func _set_hint(cell: Vector2i, color: Color, bordered: bool = false) -> void:
 	hint_root.add_child(box)
 	hint_nodes[cell] = box
 
-## v0.8.111: 접촉 시도(태클·드리블) 가능 여부 — 동률이면 시도 불가
-func _contact_attempt_allowed(sel: Player, occ: Player) -> bool:
-	if tm == null or tm.ball == null or sel == null or occ == null:
-		return true
-	if tm.ball.owner == occ:
-		return sel.def_ != occ.atk   # 태클: 내 DEF == 소지자 ATK → 불가
-	if tm.ball.owner == sel:
-		return sel.atk != occ.def_   # 드리블: 내 ATK == 수비수 DEF → 불가
-	return true
-
 func _show_move_hints() -> void:
 	_clear_hints()
 	if selected_player == null or game_over:
@@ -1359,8 +1338,6 @@ func _show_move_hints() -> void:
 			if occ == null:
 				_set_hint(c, Color(0.25, 0.55, 1.0, 0.4))
 			elif occ.team != selected_player.team:
-				if not _contact_attempt_allowed(selected_player, occ):
-					continue  # v0.8.111: 동률(태클 DEF==소지자 ATK / 드리블 ATK==수비수 DEF)은 시도 불가 — 힌트 제외
 				_set_hint(c, Color(0.08, 0.08, 0.08, 0.9), true)
 
 	# 공 미소유 선수 — 2칸 이동 힌트(옅은 파랑): 직선·대각 혼합 2스텝, 중간 칸 비어 있어야 함 (v0.8.17)
@@ -2387,9 +2364,11 @@ func _on_chip_pressed(key: String) -> void:
 				var lo: int = 0
 				var hi: int = -1
 				if sel.def_ == opp.atk:
-					# v0.8.111: 동률 — 시도 불가
-					info_detail_lbl.text = "태클 불가 — 내 수비력 %d == 상대 공격력 %d" % [sel.def_, opp.atk]
-					tcap = "시도 불가 (DEF == 상대 ATK)"
+					# v0.8.112: 동률 — 굴려서 그 값(눈)이 나와야 성공
+					info_detail_lbl.text = "태클 성공 주사위 · 초록=성공 (동률: 같은 눈 필요)"
+					lo = sel.def_
+					hi = sel.def_
+					tcap = "동률 — 눈 %d 이어야 성공 (d10)" % sel.def_
 				elif sel.def_ > opp.atk:
 					# v0.8.111: 태클러 DEF > 소지자 ATK — 태클러가 굴림, 성공 눈 = 상대 ATK ~ 내 DEF (양끝 포함)
 					info_detail_lbl.text = "태클 성공 주사위 · 초록=성공"
@@ -2417,8 +2396,11 @@ func _on_chip_pressed(key: String) -> void:
 						db[eye] = true
 				dice_rows.add_child(_dice_eye_row("드리블 성공 눈 %d ~ %d (d10, 양끝 포함)" % [opp.def_, sel.atk], db))
 			elif opp != null and sel.atk == opp.def_:
-				# v0.8.111: 동률 — 시도 불가
-				info_detail_lbl.text = "드리블 불가 — 내 ATK %d == 상대 DEF %d" % [sel.atk, opp.def_]
+				# v0.8.112: 동률 — 굴려서 그 값(눈)이 나와야 성공
+				info_detail_lbl.text = "드리블 성공 주사위 · 초록=성공 (동률: 같은 눈 필요)"
+				var db2 := {}
+				db2[sel.atk] = true
+				dice_rows.add_child(_dice_eye_row("동률 — 눈 %d 이어야 성공 (d10)" % sel.atk, db2))
 			elif opp != null:
 				info_detail_lbl.text = "드리블 대상 — 내 ATK %d < 상대 DEF %d: 수비자 굴림 (1~%d 실패 / %d~10 성공)" % [sel.atk, opp.def_, opp.def_, opp.def_ + 1]
 			else:

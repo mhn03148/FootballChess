@@ -215,17 +215,22 @@ func _gk_range_removal(shot_distance: int) -> int:
 
 ## 태클: 이동으로 공 소지자 칸에 접촉 시 발동 (이동 4명 카운트 소모는 턴 머신이 처리)
 ## rear_tackle: 공 소지자의 진행 방향 뒤쪽 칸에서의 접촉 — 판정 없이 즉시 레드 (§9)
-## 반환: { "outcome": "success"|"free_kick"|"yellow"|"red"|"not_eligible", "ball_owner": Player, "retreat_ok": bool }
-##   not_eligible = 태클러 DEF == 소지자 ATK (동률) — 시도 불가 (v0.8.111)
+## 반환: { "outcome": "success"|"free_kick"|"yellow"|"red", "ball_owner": Player, "retreat_ok": bool }
+##   동률(태클러 DEF == 소지자 ATK)이면 굴려서 그 눈이 나와야 성공 (v0.8.112)
 func try_tackle(board: Board, ball: Ball, tackler: Player, carrier: Player, players: Array, rear_tackle: bool) -> Dictionary:
 	# 뒤 태클: 선언 위반 → 즉시 퇴장, 공은 소지자 유지 (§9)
 	if rear_tackle:
 		tackler.sent_off = true
 		return { "outcome": "red", "ball_owner": carrier, "reason": "rear_tackle" }
 
-	# v0.8.111: 태클러 DEF == 소지자 ATK (동률) — 시도 자체가 불가 (눈금 없음)
+	# v0.8.112: 태클러 DEF == 소지자 ATK (동률) — 태클러가 d10 굴림, 그 값(눈)을 뽑아야 성공 (10%)
 	if tackler.def_ == carrier.atk:
-		return { "outcome": "not_eligible", "reason": "not_eligible", "ball_owner": carrier }
+		var eye_e: int = Dice.roll_d10()
+		var emeta := { "eye": eye_e, "lo": tackler.def_, "hi": tackler.def_, "basis": "atk", "roller": "tackler",
+			"message": "동률 — 눈 %d 이어야 성공" % tackler.def_ }
+		if eye_e == tackler.def_:
+			return _tackle_success(tackler, carrier, ball).merged(emeta)
+		return _tackle_fail(tackler, carrier).merged(emeta)
 
 	# v0.8.110: 태클러 DEF < 소지자 ATK 이면 상대(소지자)가 d10 을 굴린다 —
 	# 1 ~ 소지자 ATK (값 포함) 이면 태클 실패, ATK+1 ~ 10 이면 태클 성공.
@@ -312,12 +317,14 @@ func try_dribble(board: Board, ball: Ball, dribbler: Player, defender: Player, p
 	if defender.is_goalkeeper() and board.in_gk_zone(defender.pos, defender.team):
 		return { "success": false, "ball_owner": ball.owner, "reason": "gk_zone" }
 
-	# v0.8.111: ATK == DEF (동률) — 시도 자체가 불가 (눈금 없음, 이동 카운트 소모 없음)
+	var pk: Dictionary
 	if dribbler.atk == defender.def_:
-		return { "success": false, "ball_owner": ball.owner, "reason": "not_eligible" }
-
-	# 수비 판정 통합 체계 (v1.12): ATK>DEF → 성공 눈 DEF~ATK (양끝 포함) / ATK<DEF → 수비자 굴림 1~DEF 실패
-	var pk: Dictionary = _attack_vs_def_roll(dribbler.atk, defender.def_)
+		# v0.8.112: ATK == DEF (동률) — 드리블러가 d10 굴림, 그 값(눈)을 뽑아야 성공 (10%)
+		var eye_e: int = Dice.roll_d10()
+		pk = { "success": eye_e == dribbler.atk, "eye": eye_e, "lo": dribbler.atk, "hi": dribbler.atk, "basis": "atk" }
+	else:
+		# 수비 판정 통합 체계 (v1.12): ATK>DEF → 성공 눈 DEF~ATK (양끝 포함) / ATK<DEF → 수비자 굴림 1~DEF 실패
+		pk = _attack_vs_def_roll(dribbler.atk, defender.def_)
 	var eye: int = int(pk["eye"])
 	var success: bool = pk["success"]
 	res_eye = eye

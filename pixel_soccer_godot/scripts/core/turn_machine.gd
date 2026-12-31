@@ -117,16 +117,14 @@ func move_into_opponent(p: Player, target: Player, rear_tackle: bool = false) ->
 	if target.team != p.team and ball.owner == target:
 		# 상대 공 소지자에게 접촉 → 태클 (§9). 이동 카운트 소모 — 확정
 		var res: Dictionary = Rules.try_tackle(board, ball, p, target, players, rear_tackle)
-		if res.get("reason") == "not_eligible":
-			return { "ok": false, "result": res }  # 동률 — 시도 불가, 이동 카운트 소모 없음 (v0.8.111)
 		moves_left -= 1
 		_after_contact(res)
 		return { "ok": true, "result": res }
 	elif target.team != p.team and ball.owner == p:
 		# 내가 공 소지 + 상대 수비수 칸으로 이동 → 드리블 판정 (§6)
 		var res: Dictionary = Rules.try_dribble(board, ball, p, target, players)
-		if res.get("reason") == "not_eligible" or res.get("reason") == "gk_zone":
-			# 자격 없음(동점·열위, GK 존) — 시도 자체가 불가, 이동 소모 없음 (§6 확정)
+		if res.get("reason") == "gk_zone":
+			# GK 존 안의 GK 상대 — 시도 자체가 불가, 이동 소모 없음 (§6)
 			return { "ok": false, "result": res }
 		moves_left -= 1
 		_after_contact(res)
