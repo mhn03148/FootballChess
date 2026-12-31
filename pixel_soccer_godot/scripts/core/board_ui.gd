@@ -233,9 +233,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.121 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.122 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.121 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.122 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -743,39 +743,19 @@ func _build_ball() -> void:
 
 ## ── 선택 표시(링) ──
 func _build_ui() -> void:
-	selection_ring = Node2D.new()
-	var t := 4  # 테두리 두께
-	for fr: Array in [
-		[Vector2(-30, -30), Vector2(60, t)],
-		[Vector2(-30, 26), Vector2(60, t)],
-		[Vector2(-30, -30), Vector2(t, 60)],
-		[Vector2(26, -30), Vector2(t, 60)],
-	]:
-		var bar := ColorRect.new()
-		_no_mouse(bar)
-		bar.position = fr[0]
-		bar.size = fr[1]
-		bar.color = Color(1, 1, 0.3, 0.95)
-		selection_ring.add_child(bar)
+	# v0.8.122: 꽉 찬 네모 프레임 → 코너 브래킷 (노랑 = 내가 선택한 선수)
+	selection_ring = _make_brackets(Color(1, 1, 0.3, 0.95))
+	selection_ring.z_index = 18
 	selection_ring.visible = false
 	add_child(selection_ring)
+	_start_pulse(selection_ring)
 
-	# 상대 핀 테두리 — 내 선택 링과 같은 형태, 다른 색 (v0.8.107)
-	opp_ring = Node2D.new()
-	for fr: Array in [
-		[Vector2(-30, -30), Vector2(60, t)],
-		[Vector2(-30, 26), Vector2(60, t)],
-		[Vector2(-30, -30), Vector2(t, 60)],
-		[Vector2(26, -30), Vector2(t, 60)],
-	]:
-		var obar := ColorRect.new()
-		_no_mouse(obar)
-		obar.position = fr[0]
-		obar.size = fr[1]
-		obar.color = Color(0.3, 0.85, 1.0, 0.95)   # 내 링(노랑)과 구분되는 청록 (v0.8.107)
-		opp_ring.add_child(obar)
+	# 상대 핀 테두리 — 내 선택 링과 같은 형태, 다른 색 (v0.8.107 → v0.8.122 브래킷 통일)
+	opp_ring = _make_brackets(Color(0.3, 0.85, 1.0, 0.95))
+	opp_ring.z_index = 18
 	opp_ring.visible = false
 	add_child(opp_ring)
+	_start_pulse(opp_ring)
 
 	var panel := ColorRect.new()
 	_no_mouse(panel)
@@ -1397,6 +1377,36 @@ func _clear_hints() -> void:
 	contact_targets.clear()
 	_contact_hover_id = -1
 
+## v0.8.122: 코너 브래킷 공용 빌더 — 선택한 선수(노랑) / 고정한 상대(청록) / 패스 대상(초록) / 접촉 대상(초록·빨강) 공통
+##  · 옅은 셀 틴트 + 네 모서리 ㄱ자(팔 15px, 두께 4px, 어두운 받침) — 말을 가리지 않는다
+func _make_brackets(color: Color, w: float = CELL, tint_alpha: float = 0.13) -> Node2D:
+	var box := Node2D.new()
+	var tint := ColorRect.new()
+	_no_mouse(tint)
+	tint.position = Vector2(-w / 2.0, -w / 2.0)
+	tint.size = Vector2(w, w)
+	tint.color = Color(color.r, color.g, color.b, tint_alpha)
+	box.add_child(tint)
+	var arm := 15.0
+	var bt := 4.0
+	for sx: float in [-1.0, 1.0]:
+		for sy: float in [-1.0, 1.0]:
+			var hx0: float = (w / 2.0 - arm) if sx > 0.0 else -w / 2.0
+			var hy0: float = (w / 2.0 - bt) if sy > 0.0 else -w / 2.0
+			_br_bracket(box, Vector2(hx0, hy0), Vector2(arm, bt), color)
+			var vx0: float = (w / 2.0 - bt) if sx > 0.0 else -w / 2.0
+			var vy0: float = (w / 2.0 - arm) if sy > 0.0 else -w / 2.0
+			_br_bracket(box, Vector2(vx0, vy0), Vector2(bt, arm), color)
+	return box
+
+## 은은한 펄스 — 트리에 붙인 뒤 호출
+func _start_pulse(box: Node2D, lo: float = 0.72, dur: float = 0.75) -> void:
+	if box == null or not box.is_inside_tree():
+		return
+	var pulse := box.create_tween().set_loops()
+	pulse.tween_property(box, "modulate:a", lo, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	pulse.tween_property(box, "modulate:a", 1.0, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
 func _br_bracket(box: Node2D, pos: Vector2, sz: Vector2, color: Color) -> void:
 	## 코너 브래킷 막대 하나 — 잔디 위에서도 또렷하게 어두운 받침 1px + 본체
 	var back := ColorRect.new()
@@ -1415,41 +1425,27 @@ func _br_bracket(box: Node2D, pos: Vector2, sz: Vector2, color: Color) -> void:
 func _set_hint(cell: Vector2i, color: Color, bordered: bool = false) -> void:
 	if hint_root == null or hint_nodes.has(cell):
 		return
-	var box := Node2D.new()
-	box.position = _cell_to_px(cell)
-	var inset := CELL * 0.2
-	var w: float = CELL if bordered else CELL - inset * 2
+	var box: Node2D
 	if bordered:
-		# v0.8.121: 꽉 찬 검정 네모 테두리 → 상태 색 '코너 브래킷' + 옅은 셀 틴트
-		#  · 말을 가리지 않고(네 모서리만), 색이 굴리는 쪽을 알려준다(초록=내 굴림 / 빨강=상대 굴림)
-		var tint := ColorRect.new()
-		_no_mouse(tint)
-		tint.position = Vector2(-w / 2.0, -w / 2.0)
-		tint.size = Vector2(w, w)
-		tint.color = Color(color.r, color.g, color.b, 0.13)
-		box.add_child(tint)
-		var arm := 15.0
-		var bt := 4.0
-		for sx: float in [-1.0, 1.0]:
-			for sy: float in [-1.0, 1.0]:
-				var hx0: float = (w / 2.0 - arm) if sx > 0.0 else -w / 2.0
-				var hy0: float = (w / 2.0 - bt) if sy > 0.0 else -w / 2.0
-				_br_bracket(box, Vector2(hx0, hy0), Vector2(arm, bt), color)
-				var vx0: float = (w / 2.0 - bt) if sx > 0.0 else -w / 2.0
-				var vy0: float = (w / 2.0 - arm) if sy > 0.0 else -w / 2.0
-				_br_bracket(box, Vector2(vx0, vy0), Vector2(bt, arm), color)
-		var pulse := box.create_tween().set_loops()
-		pulse.tween_property(box, "modulate:a", 0.72, 0.75).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-		pulse.tween_property(box, "modulate:a", 1.0, 0.75).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		# v0.8.121/122: 코너 브래킷 + 옅은 셀 틴트 + 은은한 펄스 (공용 빌더)
+		box = _make_brackets(color, CELL)
+		box.position = _cell_to_px(cell)
+		box.z_index = 10
+		hint_root.add_child(box)
+		_start_pulse(box)
 	else:
+		box = Node2D.new()
+		box.position = _cell_to_px(cell)
+		var inset := CELL * 0.2
+		var w: float = CELL - inset * 2
 		var r := ColorRect.new()
 		_no_mouse(r)
 		r.position = Vector2(-w / 2.0, -w / 2.0)
 		r.size = Vector2(w, w)
 		r.color = color
 		box.add_child(r)
-	box.z_index = 10
-	hint_root.add_child(box)
+		box.z_index = 10
+		hint_root.add_child(box)
 	hint_nodes[cell] = box
 
 ## 접촉 대상의 굴림 판정 정보 — 성공 눈 목록 / 상태 색 / 요약 문구 (v0.8.121 분리)
@@ -1612,7 +1608,7 @@ func _toggle_pass_hints() -> void:
 	print("[패스] passer=", tm.ball.owner.label(), " 사거리=", rng, " 타깃=", targets.map(func(p): return p.label()))
 	for t: Player in targets:
 		pass_cells[t.pos] = t
-		_set_hint(t.pos, Color(0.2, 0.9, 0.45, 0.5))
+		_set_hint(t.pos, Color(0.3, 0.95, 0.5, 0.95), true)   # v0.8.122: 초록 코너 브래킷 (말을 가리지 않음)
 	pass_mode = true
 	_show_result("패스", { "message": "사거리 %d — 초록 표시 선수가 패스 가능, 클릭해 패스" % rng })
 
