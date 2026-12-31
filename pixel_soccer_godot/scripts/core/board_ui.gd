@@ -6,21 +6,21 @@ const CELL := 60            # 칸 픽셀 크기 (픽셀 도트 스타일) — v0
 const ORIGIN := Vector2(60, 50)
 
 class StatCircle extends Node2D:
-	## 능력치 원 — 칸 안 좌/우 하단에 붙는 채운 원 (v0.8.99)
+	## 능력치 원 — 칸 안 좌/우 하단에 붙는 채운 원 (v0.8.100)
 	var col := Color(1, 1, 1)
 	func _draw() -> void:
 		draw_circle(Vector2.ZERO, 13.0, col)
 		draw_arc(Vector2.ZERO, 13.0, 0.0, TAU, 32, col.darkened(0.4), 2.0, true)
 
 class DonutRing extends Node2D:
-	## 골대 도넛 — 공격력 색 링, 슛 가능 표시 (v0.8.99)
+	## 골대 도넛 — 공격력 색 링, 슛 가능 표시 (v0.8.100)
 	func _draw() -> void:
 		var col := Color(0.95, 0.83, 0.42, 0.95)
 		draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 48, col, 6.0, true)
 		draw_arc(Vector2.ZERO, 13.0, 0.0, TAU, 40, Color(col, 0.35), 2.5, true)
 
 class ShotPreview extends Node2D:
-	## 슛 경로 프리뷰 — 반투명 타일 + 점선 그리드 + 하스스톤식 점선 화살표 (v0.8.99)
+	## 슛 경로 프리뷰 — 반투명 타일 + 점선 그리드 + 하스스톤식 점선 화살표 (v0.8.100)
 	var cells: Array = []      # 중간 칸 + 골대 칸 (Vector2i)
 	var from_pt := Vector2.ZERO
 	var cell_size := 60.0
@@ -62,7 +62,7 @@ var _ball_texs: Array = []
 var _ball_frame: int = 0
 var _marker_spr: Sprite2D
 var selection_ring: Node2D
-var opp_ring: Node2D   # 상대 핀 테두리 — 내 선택 링(노랑)과 다른 청록 (v0.8.99)
+var opp_ring: Node2D   # 상대 핀 테두리 — 내 선택 링(노랑)과 다른 청록 (v0.8.100)
 var hint_root: Node2D
 var hint_nodes: Dictionary = {}
 var pass_mode := false
@@ -111,12 +111,12 @@ var card_hand_box: HBoxContainer
 var _hand_zone: Control
 var _hand_raised := false
 var _hover_card: Control = null   # 현재 확대 중인 카드 — 항상 1장만 유지 (v0.8.67)
-var _pin_card: Dictionary = {}    # 내 팀 클릭 핀 카드 refs (v0.8.99)
+var _pin_card: Dictionary = {}    # 내 팀 클릭 핀 카드 refs (v0.8.100)
 var _hover_cd: Dictionary = {}    # 상대 팀 호버 카드 refs
-var _opp_pin_cd: Dictionary = {}  # 상대 핀 카드 refs — 상대 선수 클릭 시 고정 (v0.8.99)
+var _opp_pin_cd: Dictionary = {}  # 상대 핀 카드 refs — 상대 선수 클릭 시 고정 (v0.8.100)
 var _opp_pin_id: int = -1
-var _hover_lock_id: int = -1   # 클릭 고정 직후 같은 말의 재호버 차단 — 말을 떠날 때 해제 (v0.8.99)    # 상대 팀 호버 카드 refs (v0.8.99)
-var _last_click_id: int = -1   # 클릭 이중 발화 제거용 (v0.8.99)
+var _hover_lock_id: int = -1   # 클릭 고정 직후 같은 말의 재호버 차단 — 말을 떠날 때 해제 (v0.8.100)    # 상대 팀 호버 카드 refs (v0.8.100)
+var _last_click_id: int = -1   # 클릭 이중 발화 제거용 (v0.8.100)
 var _last_click_ms: int = 0
 var _hover_pid: int = -1
 var _hover_ticks: int = 0
@@ -125,7 +125,7 @@ var _hand_team: int = -1
 var _hand_bx: float = 0.0
 var _hand_sep := -46.0  # 기본: 겹침 / 펼칠 때: 부채꼴 벌어짐 (v0.8.49)
 var setup_screen: SetupScreen = null   # 셋업 오버레이 (v0.8.70)
-var _donut_cells: Array[Vector2i] = []   # 활성 골대 도넛 칸 (v0.8.99)
+var _donut_cells: Array[Vector2i] = []   # 활성 골대 도넛 칸 (v0.8.100)
 var _donut_nodes: Array = []
 var _preview_on := false
 var _preview_goal := Vector2i(999, 999)
@@ -133,7 +133,7 @@ var _shot_preview: Node2D = null
 var hand_open := false
 
 func _ready() -> void:
-	# 시작 창 크기 = 화면의 80%, 콘텐츠 6:5 비율 유지 — 너무 작지도 전체화면도 아닌 적당한 크기 (v0.8.99)
+	# 시작 창 크기 = 화면의 80%, 콘텐츠 6:5 비율 유지 — 너무 작지도 전체화면도 아닌 적당한 크기 (v0.8.100)
 	var scr: Vector2i = DisplayServer.screen_get_size(DisplayServer.window_get_current_screen())
 	var wh: int = int(scr.y * 0.8)
 	var ww: int = int(wh * 1.2)
@@ -143,9 +143,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.99 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.100 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.99 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.100 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -161,9 +161,9 @@ func _ready() -> void:
 	_build_ui()
 	_build_player_card()
 	_pin_card = _capture_card_refs()   # 내 팀 클릭 핀 카드
-	_build_player_card()               # 두 번째 인스턴스 — 상대 호버 카드 (v0.8.99)
+	_build_player_card()               # 두 번째 인스턴스 — 상대 호버 카드 (v0.8.100)
 	_hover_cd = _capture_card_refs()
-	_build_player_card()               # 세 번째 인스턴스 — 상대 핀 카드 (v0.8.99)
+	_build_player_card()               # 세 번째 인스턴스 — 상대 핀 카드 (v0.8.100)
 	_opp_pin_cd = _capture_card_refs()
 	_build_card_hand()
 	tm.action_resolved.connect(_on_action_resolved)
@@ -193,7 +193,7 @@ func _ready() -> void:
 
 func _auto_screenshot() -> void:
 	await get_tree().create_timer(1.2).timeout
-	# 도넛·경로 프리뷰 검증 — 최고 ATK 선수에게 공 부여 후 선택 (v0.8.99)
+	# 도넛·경로 프리뷰 검증 — 최고 ATK 선수에게 공 부여 후 선택 (v0.8.100)
 	# FC_SHOT_SETUP=1 이면 셋업 화면을 그대로 둔다 (버튼 레이아웃 검증용)
 	if OS.get_environment("FC_SHOT_SETUP") == "":
 		setup_screen.visible = false
@@ -265,7 +265,7 @@ func _auto_screenshot() -> void:
 		get_tree().quit()
 		return
 	if OS.get_environment("FC_SHOT_CARD") == "2":
-		hand_open = false   # 손패 하네스 오염 제거 — 실제 경기 상태와 동일하게 (v0.8.99 검증)
+		hand_open = false   # 손패 하네스 오염 제거 — 실제 경기 상태와 동일하게 (v0.8.100 검증)
 		if card_hand_root != null:
 			card_hand_root.visible = false
 		await get_tree().create_timer(0.5).timeout
@@ -334,7 +334,7 @@ func _auto_screenshot() -> void:
 		await get_tree().create_timer(0.3).timeout
 		get_viewport().get_texture().get_image().save_png(OS.get_environment("FC_SHOT") + ".click.png")
 		print("[SHOT] saved click: ", OS.get_environment("FC_SHOT") + ".click.png")
-		# ── ①능력치 굴림 화면(설계 이관) 종단 검증 (v0.8.99) ──
+		# ── ①능력치 굴림 화면(설계 이관) 종단 검증 (v0.8.100) ──
 		setup_screen.step = 0
 		setup_screen.roll_done = false
 		setup_screen.roll_pick = null
@@ -576,7 +576,7 @@ func _make_piece(p: Player) -> Node2D:
 		idle.tween_interval(randf_range(0.0, 0.9))
 		idle.tween_property(vis, "scale:y", 1.045, 0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		idle.tween_property(vis, "scale:y", 1.0, 0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	# 능력치 원 2개 — 좌하단 ATK(금색), 우하단 DEF(파랑), 칸 안에 살짝 띄워 배치 (v0.8.99)
+	# 능력치 원 2개 — 좌하단 ATK(금색), 우하단 DEF(파랑), 칸 안에 살짝 띄워 배치 (v0.8.100)
 	var ca := StatCircle.new()
 	ca.col = Color(0.95, 0.83, 0.42)
 	ca.position = Vector2(-16, 14)
@@ -615,8 +615,8 @@ func _make_piece(p: Player) -> Node2D:
 	root.add_child(area)
 	area.set_meta("player_id", p.id)
 	# Area2D 클릭 채널 제거 — 보드 경로(_input)와 이중 발화 경합이 '해제 후 재 클릭 시 고정 실패'의 원인,
-	# 클릭은 보드 경로 하나로 통일, 호버(mouse_entered/exited)만 Area2D 유지 (v0.8.99)
-	# 호버도 같은 Area2D 채널 — 좌표 직접 계산 없이 엔진이 말 위 진입/이탈을 알려줌 (v0.8.99)
+	# 클릭은 보드 경로 하나로 통일, 호버(mouse_entered/exited)만 Area2D 유지 (v0.8.100)
+	# 호버도 같은 Area2D 채널 — 좌표 직접 계산 없이 엔진이 말 위 진입/이탈을 알려줌 (v0.8.100)
 	area.mouse_entered.connect(func() -> void: _piece_hover_enter(p))
 	area.mouse_exited.connect(func() -> void: _piece_hover_exit(p))
 	return root
@@ -676,7 +676,7 @@ func _build_ball() -> void:
 	hov.wait_time = 0.08
 	hov.autostart = true
 	hov.timeout.connect(_update_hover_card)
-	add_child(hov)   # 상대 호버 카드 폴링 (v0.8.99)
+	add_child(hov)   # 상대 호버 카드 폴링 (v0.8.100)
 
 ## ── 선택 표시(링) ──
 func _build_ui() -> void:
@@ -697,7 +697,7 @@ func _build_ui() -> void:
 	selection_ring.visible = false
 	add_child(selection_ring)
 
-	# 상대 핀 테두리 — 내 선택 링과 같은 형태, 다른 색 (v0.8.99)
+	# 상대 핀 테두리 — 내 선택 링과 같은 형태, 다른 색 (v0.8.100)
 	opp_ring = Node2D.new()
 	for fr: Array in [
 		[Vector2(-30, -30), Vector2(60, t)],
@@ -709,7 +709,7 @@ func _build_ui() -> void:
 		_no_mouse(obar)
 		obar.position = fr[0]
 		obar.size = fr[1]
-		obar.color = Color(0.3, 0.85, 1.0, 0.95)   # 내 링(노랑)과 구분되는 청록 (v0.8.99)
+		obar.color = Color(0.3, 0.85, 1.0, 0.95)   # 내 링(노랑)과 구분되는 청록 (v0.8.100)
 		opp_ring.add_child(obar)
 	opp_ring.visible = false
 	add_child(opp_ring)
@@ -772,7 +772,7 @@ func _build_ui() -> void:
 	for k: String in ["S", "P", "C", "E", "T", "D"]:
 		grid.add_child(chips[k])
 	for k: String in ["S", "P", "C", "E"]:
-		chips[k].visible = false   # 조작 칩 제거 — 단축키 S/P/C/E 유지 (v0.8.99)
+		chips[k].visible = false   # 조작 칩 제거 — 단축키 S/P/C/E 유지 (v0.8.100)
 	info_detail_lbl = Label.new()
 	info_detail_lbl.add_theme_font_size_override("font_size", 17)
 	info_detail_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -925,19 +925,19 @@ func _on_piece_clicked(id: int) -> void:
 	var p := _player_by_id(id)
 	if p == null or not p.is_on_field():
 		return
-	# Area2D(input_event)와 보드 클릭 경로가 같은 말에 두 번 호출 — 첫 호출만 받는다 (v0.8.99)
+	# Area2D(input_event)와 보드 클릭 경로가 같은 말에 두 번 호출 — 첫 호출만 받는다 (v0.8.100)
 	var now: int = Time.get_ticks_msec()
 	if id == _last_click_id and now - _last_click_ms < 120:
 		return
 	_last_click_id = id
 	_last_click_ms = now
 	var hover_same: bool = bool(_hover_cd.get("shown", false)) and int(_hover_cd.get("pid", -1)) == p.id
-	_kill_hover_now()   # 핀 전 호버 즉시 정리 (v0.8.99)
-	_hover_lock_id = p.id   # 클릭 직후 같은 말의 재호버 차단 — 커서가 말을 떠날 때 해제 (v0.8.99)
+	_kill_hover_now()   # 핀 전 호버 즉시 정리 (v0.8.100)
+	_hover_lock_id = p.id   # 클릭 직후 같은 말의 재호버 차단 — 커서가 말을 떠날 때 해제 (v0.8.100)
 	# 내 팀(현재 턴 팀) 말 클릭 → 선택
 	if p.team == tm.current_team:
 		if hover_same:
-			_pin_snap(_pin_card, p)   # 호버 카드를 그 자리에서 핀 확정 — _update_info의 재 슬라이드 차단 (v0.8.99)
+			_pin_snap(_pin_card, p)   # 호버 카드를 그 자리에서 핀 확정 — _update_info의 재 슬라이드 차단 (v0.8.100)
 		selected_player = p
 		selection_ring.position = _cell_to_px(p.pos)
 		selection_ring.visible = true
@@ -946,14 +946,14 @@ func _on_piece_clicked(id: int) -> void:
 		# 상대 선수 클릭 → 상대 카드 고정(핀), 같은 선수 재클릭 시 해제 — 모든 턴에서 동작 (v0.8.90)
 		if _opp_pin_id == p.id:
 			_opp_pin_id = -1
-			_hover_lock_id = -1   # 핀 해제 클릭 — 잠금 즉시 풀어 호버 복원 (v0.8.99)
+			_hover_lock_id = -1   # 핀 해제 클릭 — 잠금 즉시 풀어 호버 복원 (v0.8.100)
 			_card_out(_opp_pin_cd)
 			_opp_ring_hide()
 		else:
 			_opp_pin_id = p.id
-			_opp_ring_show(p)   # 상대 핀 테두리 — 청록 (v0.8.99)
+			_opp_ring_show(p)   # 상대 핀 테두리 — 청록 (v0.8.100)
 			if hover_same:
-				_pin_snap(_opp_pin_cd, p)   # 호버 카드를 그 자리에서 핀으로 — 재 슬라이드 인 모션 제거 (v0.8.99)
+				_pin_snap(_opp_pin_cd, p)   # 호버 카드를 그 자리에서 핀으로 — 재 슬라이드 인 모션 제거 (v0.8.100)
 			else:
 				_card_show(_opp_pin_cd, p)
 		# 상대 말 클릭 + 내 말이 공 소지 + 인접 → 드리블 판정 (§6)
@@ -978,7 +978,7 @@ func _player_by_id(id: int) -> Player:
 var _hb_accum := 0.0
 
 func _process(delta: float) -> void:
-	_update_hover_card()   # 매 프레임 호버 감지 — 타이머·모션과 무관하게 항상 동작 (v0.8.99)
+	_update_hover_card()   # 매 프레임 호버 감지 — 타이머·모션과 무관하게 항상 동작 (v0.8.100)
 	_hb_accum += delta
 	if _hb_accum >= 1.0:
 		_hb_accum = 0.0
@@ -988,7 +988,7 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		_motion_seen += 1
-		_update_hover_card()   # 모션 즉시 호버 갱신 — 폴링 타이머와 무관하게 반응 (v0.8.99)
+		_update_hover_card()   # 모션 즉시 호버 갱신 — 폴링 타이머와 무관하게 반응 (v0.8.100)
 	if event is InputEventKey and event.pressed:
 		if click_debug != null:
 			click_debug.text = "[키 입력 감지!] %s (코드 %d)" % [event.as_text(), event.keycode]
@@ -1021,7 +1021,7 @@ func _input(event: InputEvent) -> void:
 			_clear_hints()
 			get_viewport().set_input_as_handled()
 			return
-		# ── 골대 도넛: 클릭=경로 프리뷰, 같은 도넛 재클릭=슛 발사 (v0.8.99) ──
+		# ── 골대 도넛: 클릭=경로 프리뷰, 같은 도넛 재클릭=슛 발사 (v0.8.100) ──
 		if _donut_cells.has(cell):
 			if _preview_on and cell == _preview_goal:
 				_clear_shot_donuts()
@@ -1035,7 +1035,7 @@ func _input(event: InputEvent) -> void:
 		# ── 말 선택: 클릭 칸에 말이 있으면 직접 선택 (Area2D 우회 — v0.3.2 수정) ──
 		if board.in_play(cell):
 			var hit: Player = _occupant_at(cell)
-			if hit != null:   # v0.8.99: 상대 말도 핀 경로로 — 선택 중 가드 제거
+			if hit != null:   # v0.8.100: 상대 말도 핀 경로로 — 선택 중 가드 제거
 				if hit == selected_player:
 					# 같은 말을 다시 클릭 = 선택 취소 (원래 화면으로 복귀)
 					_clear_selection()
@@ -1748,14 +1748,14 @@ func _animate_swap(a: Player, b: Player, dur := 0.3) -> void:
 
 func _clear_selection() -> void:
 	selected_player = null
-	_panel_sel_id = -1   # 해제 후 같은 선수 재클릭 시 prev_id 가드가 _card_show를 막던 원인 (v0.8.99)
-	_hover_lock_id = -1   # 해제 클릭은 _on_piece_clicked을 통과하지 않아 잠금이 남아 재호버가 죽던 원인 (v0.8.99)
+	_panel_sel_id = -1   # 해제 후 같은 선수 재클릭 시 prev_id 가드가 _card_show를 막던 원인 (v0.8.100)
+	_hover_lock_id = -1   # 해제 클릭은 _on_piece_clicked을 통과하지 않아 잠금이 남아 재호버가 죽던 원인 (v0.8.100)
 	selection_ring.visible = false
-	_pin_out()   # 내 핀 카드 해제 시 슬라이드 아웃 (v0.8.99)
+	_pin_out()   # 내 핀 카드 해제 시 슬라이드 아웃 (v0.8.100)
 	_clear_hints()
 	_clear_path_dots()
 
-## 호버 카드를 모션 없이 그 자리에서 핀으로 확정 — 클릭 때마다 사라졌다 다시 들어오는 '재 호버링' 모션 제거 (v0.8.99)
+## 호버 카드를 모션 없이 그 자리에서 핀으로 확정 — 클릭 때마다 사라졌다 다시 들어오는 '재 호버링' 모션 제거 (v0.8.100)
 func _pin_snap(cd: Dictionary, p: Player) -> void:
 	var root := cd["root"] as Control
 	if root == null or p == null:
@@ -1772,7 +1772,7 @@ func _pin_snap(cd: Dictionary, p: Player) -> void:
 	root.visible = true
 	root.position = Vector2(g["fx"], g["cy"])
 
-## 상대 핀 테두리 표시/숨김 — 내 선택 링(노랑)과 구분되는 청록 (v0.8.99)
+## 상대 핀 테두리 표시/숨김 — 내 선택 링(노랑)과 구분되는 청록 (v0.8.100)
 func _opp_ring_show(p: Player) -> void:
 	if opp_ring == null:
 		return
@@ -1783,12 +1783,12 @@ func _opp_ring_hide() -> void:
 	if opp_ring != null:
 		opp_ring.visible = false
 
-## 내 핀 카드 정리 — 중복 호출에도 안전 (v0.8.99)
+## 내 핀 카드 정리 — 중복 호출에도 안전 (v0.8.100)
 func _pin_out() -> void:
 	if bool(_pin_card.get("shown", false)):
 		_card_out(_pin_card)
 
-## 호버 카드 즉시 정리 — 핀 표시 전에 같은 밴드의 잔여 호버가 겹치는 것 방지 (v0.8.99)
+## 호버 카드 즉시 정리 — 핀 표시 전에 같은 밴드의 잔여 호버가 겹치는 것 방지 (v0.8.100)
 func _kill_hover_now() -> void:
 	if _hover_pid == -1:
 		return
@@ -1812,7 +1812,7 @@ func _move_piece_visual(p: Player) -> void:
 		selection_ring.visible = true
 		_show_move_hints()
 	if p.id == _opp_pin_id and opp_ring != null:
-		opp_ring.position = _cell_to_px(p.pos)   # 핀된 상대 이동 시 테두리 추적 (v0.8.99)
+		opp_ring.position = _cell_to_px(p.pos)   # 핀된 상대 이동 시 테두리 추적 (v0.8.100)
 		opp_ring.visible = true
 	var node: Node2D = piece_nodes.get(p.id)
 	if node != null:
@@ -2057,7 +2057,7 @@ func _update_player_panel() -> void:
 	if sel.id != prev_id:
 		_card_show(_pin_card, sel)
 
-## ── 골대 도넛 + 슛 경로 프리뷰 (v0.8.99): 공 소유 선수 선택 시 활성, 도넛 클릭=프리뷰/재클릭=슛 ──
+## ── 골대 도넛 + 슛 경로 프리뷰 (v0.8.100): 공 소유 선수 선택 시 활성, 도넛 클릭=프리뷰/재클릭=슛 ──
 func _update_shot_donuts(can_shoot: bool) -> void:
 	if not can_shoot or selected_player == null or tm == null or tm.ball.owner != selected_player:
 		_clear_shot_donuts()
@@ -2356,7 +2356,7 @@ func _build_player_card() -> void:
 	_card_name_lbl = _card_label(Rect2(24, 19, 110, 33), 17, Color(1, 0.96, 0.82))   # 포지션만 표기 (v0.8.51)
 	_card_atk_lbl = _card_label(Rect2(138, 24, 38, 25), 13, Color(1, 0.85, 0.35))   # 제목줄 배지로 이동 (v0.8.51)
 	_card_def_lbl = _card_label(Rect2(179, 24, 38, 25), 13, Color(0.55, 0.8, 1))   # 제목줄 배지로 이동 (v0.8.51)
-	# 정보 칸 → "적용된 카드" 칸 (v0.8.99)
+	# 정보 칸 → "적용된 카드" 칸 (v0.8.100)
 	_card_stats_lbl = _card_label(Rect2(22, 222, 196, 104), 12, Color(0.94, 0.94, 0.97))
 	_card_stats_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_card_stats_lbl.text = "적용된 카드 없음"
@@ -2402,7 +2402,7 @@ func _card_label(r: Rect2, fs: int, col: Color) -> Label:
 func _capture_card_refs() -> Dictionary:
 	return { "root": player_card, "tex": _card_tex, "name": _card_name_lbl, "atk": _card_atk_lbl, "def": _card_def_lbl, "stats": _card_stats_lbl, "frame": _card_frame_panel, "shown": false, "pid": -1, "band_team": -2, "twn": null }
 
-## 카드 내용 갱신 — 아트·프레임색·능력치 + "적용된 카드" 칸 (v0.8.99)
+## 카드 내용 갱신 — 아트·프레임색·능력치 + "적용된 카드" 칸 (v0.8.100)
 func _card_content(cd: Dictionary, p: Player) -> void:
 	var key := "card_a"
 	if p.is_goalkeeper():
@@ -2436,24 +2436,24 @@ func _card_content(cd: Dictionary, p: Player) -> void:
 		lines.append("공 소유!")
 	(cd["stats"] as Label).text = "\n".join(lines)
 
-## 보드의 화면상 사각형 — _apply_fit 변환 포함 (v0.8.99)
+## 보드의 화면상 사각형 — _apply_fit 변환 포함 (v0.8.100)
 func _board_screen_rect() -> Rect2:
 	var gt := get_global_transform()
 	var p1: Vector2 = gt * ORIGIN
 	var p2: Vector2 = gt * (ORIGIN + Vector2(Board.WIDTH, Board.HEIGHT) * float(CELL))
 	return Rect2(p1, p2 - p1)
 
-## 카드 지오메트리 — 경기장 왼쪽 가장자리에 밀착, 세로 8칸(칸 화면 픽셀 × 8)로 확대 (v0.8.99)
+## 카드 지오메트리 — 경기장 왼쪽 가장자리에 밀착, 세로 8칸(칸 화면 픽셀 × 8)로 확대 (v0.8.100)
 func _card_geo(p: Player) -> Dictionary:
 	var br := _board_screen_rect()
-	var card_h: float = br.size.y * 0.5 * 0.9   # 경기장 세로의 절반 × 90% (v0.8.99)
+	var card_h: float = br.size.y * 0.5 * 0.9   # 경기장 세로의 절반 × 90% (v0.8.100)
 	var s: float = clampf(card_h / 336.0, 0.7, 2.4)
 	var w: float = 240.0 * s
 	var fx: float = maxf(2.0, br.position.x - w - 10.0)
 	var cy: float = (br.position.y + 6.0) if p.team == Board.Team.B else (br.end.y - 336.0 * s - 6.0)
 	return { "s": s, "w": w, "fx": fx, "cy": cy }
 
-## 슬라이드 인 — 팀 밴드 고정: A=경기장 하단, B=상단. 선수가 바뀌면 나왔다가 다시 들어간다 (v0.8.99)
+## 슬라이드 인 — 팀 밴드 고정: A=경기장 하단, B=상단. 선수가 바뀌면 나왔다가 다시 들어간다 (v0.8.100)
 func _card_show(cd: Dictionary, p: Player) -> void:
 	var root := cd["root"] as Control
 	if root == null or p == null:
@@ -2466,7 +2466,7 @@ func _card_show(cd: Dictionary, p: Player) -> void:
 	var start_x: float = fx - w - 80.0
 	var changing: bool = bool(cd["shown"]) and root.visible and int(cd["pid"]) != p.id
 	if bool(cd["shown"]) and int(cd["pid"]) == p.id and root.visible:
-		_card_content(cd, p)   # 같은 선수가 이미 표시 중 — 재 슬라이드 없이 내용만 갱신 (v0.8.99)
+		_card_content(cd, p)   # 같은 선수가 이미 표시 중 — 재 슬라이드 없이 내용만 갱신 (v0.8.100)
 		return
 	cd["shown"] = true
 	cd["band_team"] = int(p.team)
@@ -2488,7 +2488,7 @@ func _card_show(cd: Dictionary, p: Player) -> void:
 	tw.tween_property(root, "position:x", fx, 0.20).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	cd["twn"] = tw
 
-## 나왔다가 다시 들어가는 후반 — 선수 교체 모션 (v0.8.99)
+## 나왔다가 다시 들어가는 후반 — 선수 교체 모션 (v0.8.100)
 func _card_rein(cd: Dictionary, p: Player, start_x: float, cy: float, fx: float) -> void:
 	var root := cd["root"] as Control
 	if root == null or not bool(cd["shown"]) or int(cd["pid"]) != p.id:
@@ -2500,7 +2500,7 @@ func _card_rein(cd: Dictionary, p: Player, start_x: float, cy: float, fx: float)
 	t1.tween_property(root, "position:x", fx, 0.16).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	cd["twn"] = t1
 
-## 슬라이드 아웃 — 선택 해제·호버 이탈 시 (v0.8.99)
+## 슬라이드 아웃 — 선택 해제·호버 이탈 시 (v0.8.100)
 func _card_out(cd: Dictionary) -> void:
 	var root := cd.get("root") as Control
 	if root == null or not bool(cd["shown"]):
@@ -2516,10 +2516,10 @@ func _card_out(cd: Dictionary) -> void:
 	tw.tween_callback(func() -> void: root.visible = false)
 	cd["twn"] = tw
 
-## 호버 카드 — 클릭 불필요, 선수가 있는 칸에 마우스만 올리면 즉시 표시(양 팀 모두, v0.8.99)
-## 핀(클릭 고정) 카드와 같은 팀 밴드가 겹칠 때는 핀이 우선 — 내 핀 + 상대 호버 동시 비교 (v0.8.99)
+## 호버 카드 — 클릭 불필요, 선수가 있는 칸에 마우스만 올리면 즉시 표시(양 팀 모두, v0.8.100)
+## 핀(클릭 고정) 카드와 같은 팀 밴드가 겹칠 때는 핀이 우선 — 내 핀 + 상대 호버 동시 비교 (v0.8.100)
 func _update_hover_card() -> void:
-	# 카드 표시는 Area2D mouse_entered/exited가 담당 (말 클릭과 완전히 같은 엔진 채널, v0.8.99)
+	# 카드 표시는 Area2D mouse_entered/exited가 담당 (말 클릭과 완전히 같은 엔진 채널, v0.8.100)
 	# 여기서는 화면 좌상단 상태 표시만 갱신한다.
 	if click_debug != null:
 		if _hover_pid != -1:
@@ -2536,20 +2536,21 @@ func _update_hover_card() -> void:
 				why = "셋업 중"
 			click_debug.text = ("호버: - (" + why + ")") if why != "" else "호버: - (선수 위에 마우스를 올리면 카드 표시)"
 
-## Area2D 호버 진입 — 좌표 계산 없이 엔진이 지목한 말로 카드 표시 (v0.8.99)
+## Area2D 호버 진입 — 좌표 계산 없이 엔진이 지목한 말로 카드 표시 (v0.8.100)
 func _piece_hover_enter(p: Player) -> void:
-	# hand_open 가드 제거 — 손패가 열려 있어도 호버는 막지 않는다 (v0.8.99)
+	# hand_open 가드 제거 — 손패가 열려 있어도 호버는 막지 않는다 (v0.8.100)
 	if setup_screen.visible or swapping or resolving:
 		return
 	if p.id == _opp_pin_id:
-		return   # 이미 상대 핀 카드로 고정 표시 중 (v0.8.99)
-	# 상대 핀 유지 중에는 다른 선수 호버 카드를 띄우지 않는다 — 핀 카드만 화면에 유지 (v0.8.99)
-	if _opp_pin_id != -1 and _opp_pin_cd.size() > 0 and bool(_opp_pin_cd.get("shown", false)):
+		return   # 이미 상대 핀 카드로 고정 표시 중 (v0.8.100)
+	# 상대 핀 유지 중 — 같은 밴드(상대 팀) 호버만 억제해 핀 카드 뒤로 겹침 방지,
+	# 내 팀 선수는 내 핀 카드가 없을 때 호버 허용 (v0.8.100)
+	if _opp_pin_id != -1 and _opp_pin_cd.size() > 0 and bool(_opp_pin_cd.get("shown", false)) and int(p.team) == int(_opp_pin_cd.get("band_team", -2)):
 		return
 	if p.id == _hover_lock_id:
-		return   # 클릭 고정 직후 재호버 차단 (v0.8.99)
-	# 상대 핀은 호버로 해제하지 않는다 — 재클릭으로만 해제 (v0.8.99 요청)
-	# 핀 카드로 표시 중인 선수의 재진입 무시 — 첫 클릭 직후 hover 중첩 방지 (v0.8.99)
+		return   # 클릭 고정 직후 재호버 차단 (v0.8.100)
+	# 상대 핀은 호버로 해제하지 않는다 — 재클릭으로만 해제 (v0.8.100 요청)
+	# 핀 카드로 표시 중인 선수의 재진입 무시 — 첫 클릭 직후 hover 중첩 방지 (v0.8.100)
 	if bool(_pin_card.get("shown", false)) and int(_pin_card.get("pid", -1)) == p.id:
 		return
 	if _opp_pin_cd.size() > 0 and bool(_opp_pin_cd.get("shown", false)) and int(_opp_pin_cd.get("pid", -1)) == p.id:
@@ -2561,10 +2562,10 @@ func _piece_hover_enter(p: Player) -> void:
 	print("[DBG] hover FOUND id=", p.id, " ", p.label(), " pos=", p.pos, " team=", int(p.team))
 	_card_show(_hover_cd, p)
 
-## Area2D 호버 이탈 — 호버 카드 슬라이드 아웃 (v0.8.99)
+## Area2D 호버 이탈 — 호버 카드 슬라이드 아웃 (v0.8.100)
 func _piece_hover_exit(p: Player) -> void:
 	if p.id == _hover_lock_id:
-		_hover_lock_id = -1   # 말을 떠났으면 잠금 해제 — 이후 호버 정상 동작 (v0.8.99)
+		_hover_lock_id = -1   # 말을 떠났으면 잠금 해제 — 이후 호버 정상 동작 (v0.8.100)
 	if _hover_pid == p.id:
 		_hover_pid = -1
 		print("[DBG] hover OUT")
