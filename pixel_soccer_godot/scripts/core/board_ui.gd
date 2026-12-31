@@ -242,6 +242,9 @@ var _card_name_lbl: Label
 var _card_atk_lbl: Label
 var _card_def_lbl: Label
 var _card_stats_lbl: Label
+var _card_note_lbl: Label        # v0.8.136: 적용 능력 카드의 효과 문구
+var _card_slot: Panel            # v0.8.136: 작은 능력 카드 칸 (능력 정보 칸)
+var _card_slot_cap: Label        # v0.8.136: 칸 머리글 '능력 카드'
 var _card_bg_root: Control
 var _card_frame_panel: Panel
 var card_hand_root: Control
@@ -281,9 +284,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.135 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.136 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.135 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.136 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -3061,10 +3064,36 @@ func _build_player_card() -> void:
 	_card_name_lbl = _card_label(Rect2(21, 21, 111, 31), 17, Color(1, 0.96, 0.82))   # 포지션만 표기 (v0.8.51)
 	_card_atk_lbl = _card_label(Rect2(138, 24, 38, 25), 13, Color(1, 0.85, 0.35))   # 제목줄 배지로 이동 (v0.8.51)
 	_card_def_lbl = _card_label(Rect2(179, 24, 38, 25), 13, Color(0.55, 0.8, 1))   # 제목줄 배지로 이동 (v0.8.51)
-	# 아래 칸 → 적용된 능력 카드 이름 전용 (v0.8.128: "적용된 카드 없음"·"공 소유!" 문구 제거)
-	_card_stats_lbl = _card_label(Rect2(24, 281, 192, 36), 13, Color(1, 0.88, 0.45))
-	_card_stats_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# 아래 칸 → 적용된 능력 카드 (v0.8.136: 이름 칸을 크게 늘려 '작은 능력 카드'가 칸 안에 들어간 모양으로)
+	_card_slot = Panel.new()
+	_no_mouse(_card_slot)
+	var sb_slot := StyleBoxFlat.new()
+	sb_slot.bg_color = Color(0.115, 0.105, 0.14)
+	sb_slot.border_color = Color(1.0, 0.84, 0.35)
+	sb_slot.set_border_width_all(2)
+	sb_slot.set_corner_radius_all(8)
+	_card_slot.add_theme_stylebox_override("panel", sb_slot)
+	_card_slot.position = Vector2(24, 210)
+	_card_slot.size = Vector2(192, 102)
+	player_card.add_child(_card_slot)
+	var slot_line := Panel.new()
+	_no_mouse(slot_line)
+	var sb_line := StyleBoxFlat.new()
+	sb_line.bg_color = Color(0.34, 0.29, 0.18)
+	slot_line.add_theme_stylebox_override("panel", sb_line)
+	slot_line.position = Vector2(34, 230)
+	slot_line.size = Vector2(172, 1)
+	player_card.add_child(slot_line)
+	_card_slot_cap = _card_label(Rect2(34, 214, 172, 14), 9, Color(0.92, 0.77, 0.36))
+	_card_slot_cap.text = "능력 카드"
+	_card_slot_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_card_stats_lbl = _card_label(Rect2(28, 234, 184, 26), 15, Color(1, 0.93, 0.68))
+	_card_stats_lbl.clip_text = true
 	_card_stats_lbl.text = ""
+	_card_note_lbl = _card_label(Rect2(28, 262, 184, 46), 10, Color(0.72, 0.77, 0.88))
+	_card_note_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_card_note_lbl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_card_note_lbl.text = ""
 ## PNG 아트 위에 덧칠하는 판 (v0.8.128) — _card_tex 뒤에 추가되어 아트를 가린다
 func _card_cover(pos: Vector2, sz: Vector2, col: Color, radius: int = 6) -> Panel:
 	var pn := Panel.new()
@@ -3118,7 +3147,7 @@ func _card_label(r: Rect2, fs: int, col: Color) -> Label:
 	return l
 
 func _capture_card_refs() -> Dictionary:
-	return { "root": player_card, "tex": _card_tex, "spr": _card_spr, "spr_bg": _card_spr_bg, "name": _card_name_lbl, "atk": _card_atk_lbl, "def": _card_def_lbl, "stats": _card_stats_lbl, "frame": _card_frame_panel, "shown": false, "pid": -1, "band_team": -2, "twn": null }
+	return { "root": player_card, "tex": _card_tex, "spr": _card_spr, "spr_bg": _card_spr_bg, "name": _card_name_lbl, "atk": _card_atk_lbl, "def": _card_def_lbl, "stats": _card_stats_lbl, "note": _card_note_lbl, "slot": _card_slot, "slot_cap": _card_slot_cap, "frame": _card_frame_panel, "shown": false, "pid": -1, "band_team": -2, "twn": null }
 
 ## 카드 내용 갱신 — 아트·프레임색·능력치 + "적용된 카드" 칸 (v0.8.107)
 func _card_content(cd: Dictionary, p: Player) -> void:
@@ -3159,10 +3188,23 @@ func _card_content(cd: Dictionary, p: Player) -> void:
 	(cd["atk"] as Label).text = str(p.atk)
 	(cd["def"] as Label).text = str(p.def_)
 	# v0.8.128: 이 선수 팀에 적용된 능력 카드 '이름'만 — 없으면 빈 칸 (문구·공 소유 표시 없음)
+	# v0.8.136: 작은 능력 카드 칸 — 이름(큰 글씨) + 효과 문구(작게), 카드가 여럿이면 이름만 줄여 나열
 	var names: Array[String] = []
+	var notes: Array[String] = []
 	for a: Dictionary in tm.active_cards.get(int(p.team), []) as Array:
 		names.append(str(a["name"]))
-	(cd["stats"] as Label).text = " · ".join(names)
+		var nt: String = str(a.get("note", ""))
+		if nt != "":
+			notes.append(nt)
+	var nm_lbl := cd["stats"] as Label
+	nm_lbl.text = " · ".join(names)
+	nm_lbl.add_theme_font_size_override("font_size", 15 if names.size() <= 1 else 12)
+	var nt_lbl := cd.get("note") as Label
+	if nt_lbl != null:
+		nt_lbl.text = " · ".join(notes) if notes.size() <= 1 else "\n".join(notes)
+	var cap_lbl := cd.get("slot_cap") as Label
+	if cap_lbl != null:
+		cap_lbl.text = "능력 카드" if names.size() <= 1 else "능력 카드 %d장" % names.size()
 
 ## 보드의 화면상 사각형 — _apply_fit 변환 포함 (v0.8.107)
 func _board_screen_rect() -> Rect2:
