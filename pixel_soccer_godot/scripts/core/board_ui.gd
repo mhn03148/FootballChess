@@ -140,9 +140,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.114 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.115 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.114 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.115 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -2367,10 +2367,24 @@ func _on_chip_pressed(key: String) -> void:
 				return
 			info_detail_lbl.text = "패스 성공 주사위 · 초록=성공"
 			if opp != null:
+				# v0.8.115: 패스 차단도 태클·드리블과 같은 통일 규칙 — ATK vs 상대 DEF, 동률이면 같은 눈만 성공
 				var pb := {}
-				for eye: int in range(opp.def_, 11):
-					pb[eye] = true
-				dice_rows.add_child(_dice_eye_row("수비 %s (DEF %d) — 초록 = 패스 성공" % [opp.label(), opp.def_], pb))
+				var pcapt := ""
+				if sel.atk > opp.def_:
+					for eye: int in range(opp.def_, sel.atk + 1):
+						if eye >= 1 and eye <= 10:
+							pb[eye] = true
+					pcapt = "패스 성공 눈 %d ~ %d (d10, 양끝 포함)" % [opp.def_, sel.atk]
+				elif sel.atk == opp.def_:
+					pb[sel.atk] = true
+					pcapt = "동률 — 눈 %d 이어야 성공 (d10)" % sel.atk
+					info_detail_lbl.text = "패스 성공 주사위 · 초록=성공 (동률: 같은 눈 필요)"
+				else:
+					for eye: int in range(opp.def_ + 1, 11):
+						pb[eye] = true
+					pcapt = "상대(수비) 굴림 — 1~%d 실패 / %d~10 성공 (d10)" % [opp.def_, opp.def_ + 1]
+					info_detail_lbl.text = "패스 성공 주사위 · 초록=성공 (상대 굴림)"
+				dice_rows.add_child(_dice_eye_row("수비 %s (DEF %d) — %s" % [opp.label(), opp.def_, pcapt], pb))
 		"C":
 			info_detail_lbl.text = "카드 — 턴당 1장, 같은 종류는 경기당 1회 (주사위 판정 없음)"
 		"E":

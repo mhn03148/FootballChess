@@ -48,8 +48,10 @@ func try_pass(board: Board, ball: Ball, passer: Player, receiver: Player, player
 
 	if strongest_def > 0:
 		# 수비 판정 통합 체계 (v1.12): 패서 ATK vs 최강 수비수 DEF
+		# v0.8.115: 동률(패서 ATK == 수비수 DEF)도 같은 규칙 — 그 값(눈)을 뽑아야 패스 성공 (10%)
 		var pk: Dictionary = _attack_vs_def_roll(passer.atk, strongest_def)
 		var ok: bool = pk["success"]
+		var pmeta := { "eye": int(pk["eye"]), "lo": int(pk["lo"]), "hi": int(pk["hi"]), "basis": str(pk["basis"]) }
 		if not ok:
 			var blocker: Player = null
 			for d: Player in defenders:
@@ -58,9 +60,16 @@ func try_pass(board: Board, ball: Ball, passer: Player, receiver: Player, player
 					break
 			# 실패 시 공은 그 수비수의 소유 (§7)
 			ball.with_owner(blocker)
-			return { "success": false, "receiver": null, "interceptor": blocker }
+			var fail_msg: String = "패스 차단 — %s (DEF %d) 눈 %d" % [blocker.label(), blocker.def_, int(pk["eye"])]
+			if passer.atk == strongest_def:
+				fail_msg += " · 동률 — 눈 %d 이어야 성공" % strongest_def
+			return { "success": false, "receiver": null, "interceptor": blocker, "message": fail_msg }.merged(pmeta)
+		# 성공 — 공은 수신자 소유. 수신자의 1칸 이동까지가 한 턴 (턴 머신이 처리)
+		ball.with_owner(receiver)
+		return { "success": true, "receiver": receiver, "interceptor": null,
+			"message": "패스 성공 — %s에게 (차단 수비수 DEF %d 통과, 눈 %d)" % [receiver.label(), strongest_def, int(pk["eye"])] }.merged(pmeta)
 
-	# 성공 — 공은 수신자 소유. 수신자의 1칸 이동까지가 한 턴 (턴 머신이 처리)
+	# 차단 수비수 없음 — 주사위 없이 성공, 공은 수신자 소유 (턴 머신이 수신자 1칸 이동 처리)
 	ball.with_owner(receiver)
 	return { "success": true, "receiver": receiver, "interceptor": null }
 
@@ -115,7 +124,12 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 			var msg := ""
 			if roll_log.size() > 0:
 				msg = " / ".join(roll_log) + " → "
-			msg += "DEF%d에게 차단 (눈 %d / 성공 범위 %d~%d)" % [d.def_, int(blocked["eye"]), d.def_ + 1, shooter.atk]
+			var rng_txt := "성공 범위 %d~%d" % [int(blocked["lo"]), int(blocked["hi"])]
+			if int(blocked["lo"]) == int(blocked["hi"]):
+				rng_txt = "동률 — 눈 %d 이어야 통과" % int(blocked["lo"])
+			elif str(blocked["basis"]) == "def":
+				rng_txt = "수비자 굴림 — 1~%d 이면 차단" % int(blocked["hi"])
+			msg += "DEF%d에게 차단 (눈 %d / %s)" % [d.def_, int(blocked["eye"]), rng_txt]
 			return { "goal": false, "reason": "intercepted", "ball_owner": d, "message": "경로 수비 %d명 판정 — %s" % [defenders.size(), msg],
 				"eye": int(blocked["eye"]), "lo": int(blocked["lo"]), "hi": int(blocked["hi"]), "basis": str(blocked["basis"]) }
 		roll_log.append("DEF%d 눈%d 통과" % [d.def_, int(blocked["eye"])])
@@ -162,7 +176,7 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 
 ## 수비 판정 통합 체계 (규칙집 v1.12 §3) — 슛 경로 수비·드리블·패스 차단 공용
 ## ATK > DEF: 공격자가 굴림 — 성공 눈 DEF ~ ATK (수비 능력 값 눈도 성공에 포함)
-## ATK = DEF: 동수 — 눈 1~5 성공 (50%)
+## ATK = DEF (동률, v0.8.115): 공격자가 굴림 — 그 값(눈)을 뽑아야 성공 (10%) — 태클·드리블과 동일 규칙
 ## ATK < DEF: 수비자가 굴림 — 눈 1~DEF면 수비 성공(=공격 실패), 추가 패널티 없음
 func _attack_vs_def_roll(attacker_atk: int, defender_def: int) -> Dictionary:
 	var eye: int = Dice.roll_d10()
@@ -170,7 +184,8 @@ func _attack_vs_def_roll(attacker_atk: int, defender_def: int) -> Dictionary:
 		return { "success": eye >= defender_def and eye <= attacker_atk, "eye": eye, "roller": "attacker",
 			"lo": defender_def, "hi": attacker_atk, "basis": "atk" }
 	if attacker_atk == defender_def:
-		return { "success": eye <= 5, "eye": eye, "roller": "even", "lo": 1, "hi": 5, "basis": "atk" }
+		return { "success": eye == attacker_atk, "eye": eye, "roller": "attacker",
+			"lo": attacker_atk, "hi": attacker_atk, "basis": "atk" }
 	return { "success": eye > defender_def, "eye": eye, "roller": "defender", "lo": 1, "hi": defender_def, "basis": "def" }
 
 ## GK 저지 표 (§8): 거리별 저지 성공 눈 상한
@@ -317,14 +332,9 @@ func try_dribble(board: Board, ball: Ball, dribbler: Player, defender: Player, p
 	if defender.is_goalkeeper() and board.in_gk_zone(defender.pos, defender.team):
 		return { "success": false, "ball_owner": ball.owner, "reason": "gk_zone" }
 
-	var pk: Dictionary
-	if dribbler.atk == defender.def_:
-		# v0.8.112: ATK == DEF (동률) — 드리블러가 d10 굴림, 그 값(눈)을 뽑아야 성공 (10%)
-		var eye_e: int = Dice.roll_d10()
-		pk = { "success": eye_e == dribbler.atk, "eye": eye_e, "lo": dribbler.atk, "hi": dribbler.atk, "basis": "atk" }
-	else:
-		# 수비 판정 통합 체계 (v1.12): ATK>DEF → 성공 눈 DEF~ATK (양끝 포함) / ATK<DEF → 수비자 굴림 1~DEF 실패
-		pk = _attack_vs_def_roll(dribbler.atk, defender.def_)
+	# 수비 판정 통합 체계 (v1.12 / v0.8.115): ATK>DEF → 성공 눈 DEF~ATK (양끝 포함) / ATK==DEF(동률) → 그 눈만 성공 /
+	# ATK<DEF → 수비자 굴림 1~DEF 실패 — 모두 공용 판정 하나로 처리
+	var pk: Dictionary = _attack_vs_def_roll(dribbler.atk, defender.def_)
 	var eye: int = int(pk["eye"])
 	var success: bool = pk["success"]
 	res_eye = eye
