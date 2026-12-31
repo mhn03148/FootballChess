@@ -24,12 +24,9 @@ GameState="*res://scripts/core/turn_machine.gd"
 [display]
 
 window/size/mode=0
-window/size/window_width_override=1152
-window/size/window_height_override=960
 window/size/viewport_width=1440
 window/size/viewport_height=1200
-window/stretch/mode="canvas_items"
-window/stretch/aspect="keep"
+window/stretch/mode="disabled"
 
 [rendering]
 
