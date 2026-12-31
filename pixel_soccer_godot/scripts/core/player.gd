@@ -15,6 +15,8 @@ var home_pos: Vector2i = Vector2i(-1, -1)  # 포메이션 원래 자리 (골 후
 var moved_this_turn: bool = false  # 이번 턴 이동 여부 — 선수당 이동 기회 1회 (v0.8.17)
 var yellow_cards: int = 0      # 옐로 2장 = 레드 (§9)
 var sent_off: bool = false     # 퇴장 시 보드에서 제거, 교체 없음
+var number: int = 0            # 등번호 (v0.8.130)
+var pname: String = ""         # 선수 애칭 (v0.8.130)
 
 func _init(p_id: int, p_team: int, p_role: int, p_atk: int, p_def: int, p_pos: Vector2i) -> void:
 	id = p_id
@@ -39,7 +41,17 @@ func reroll_abilities() -> void:
 func ability_sum() -> int:
 	return atk + def_
 
+func role_short() -> String:
+	return { Role.GK: "GK", Role.DF: "DF", Role.MF: "MF", Role.FW: "FW" }[role]
+
+## 화면용 이름 — "9번 로키" (v0.8.130, 애칭 없으면 기본 표기)
+func display_name() -> String:
+	if pname == "":
+		return "%s(ATK%d/DEF%d)" % [role_short(), atk, def_]
+	return "%d번 %s" % [number, pname]
+
 ## 포메이션 배치용 표기 (디버그/UI)
 func label() -> String:
-	var role_names: Dictionary = { Role.GK: "GK", Role.DF: "DF", Role.MF: "MF", Role.FW: "FW" }
-	return "%s(ATK%d/DEF%d)" % [role_names[role], atk, def_]
+	if pname == "":
+		return "%s(ATK%d/DEF%d)" % [role_short(), atk, def_]
+	return "%s(%s)" % [display_name(), role_short()]

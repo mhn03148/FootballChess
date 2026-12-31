@@ -138,6 +138,46 @@ class ShotPreview extends Node2D:
 				var tri := PackedVector2Array([tip, tip - dir * 16.0 + perp * 9.0, tip - dir * 16.0 - perp * 9.0])
 				draw_colored_polygon(tri, col)
 
+class EmoteBubble extends Node2D:
+	## 선수 머리 위 감정 이모트 말풍선 (v0.8.130) — 어두운 판 + 감정색 테두리 + 꼬리 + 도형 기호(폰트 의존 없음)
+	var kind: String = "star"     # star / anger / sweat / heart / dots / x
+	var col: Color = Color(1.0, 0.86, 0.3)
+	const PLATE := Color(0.065, 0.075, 0.10, 0.95)
+	func _draw() -> void:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = PLATE
+		sb.border_color = col
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(7)
+		draw_style_box(sb, Rect2(-13, -14, 26, 24))
+		draw_colored_polygon(PackedVector2Array([Vector2(-5, 8), Vector2(0, 15), Vector2(5, 8)]), PLATE)
+		draw_polyline(PackedVector2Array([Vector2(-5, 8), Vector2(0, 15), Vector2(5, 8)]), col, 2.0, true)
+		match kind:
+			"star":
+				var pts := PackedVector2Array()
+				for i: int in 10:
+					var r: float = 8.2 if i % 2 == 0 else 3.5
+					var ang: float = -PI / 2.0 + float(i) * PI / 5.0
+					pts.append(Vector2(cos(ang), sin(ang) - 0.10) * r)
+				draw_colored_polygon(pts, col)
+			"anger":
+				for sx: float in [-5.0, 4.0]:
+					draw_rect(Rect2(sx - 1.6, -9.0, 3.2, 9.0), col)
+					draw_circle(Vector2(sx, 5.4), 2.1, col)
+			"sweat":
+				draw_circle(Vector2(0, 2.6), 5.2, col)
+				draw_colored_polygon(PackedVector2Array([Vector2(0, -9.0), Vector2(-4.6, 1.5), Vector2(4.6, 1.5)]), col)
+			"heart":
+				draw_circle(Vector2(-3.6, -2.0), 4.4, col)
+				draw_circle(Vector2(3.6, -2.0), 4.4, col)
+				draw_colored_polygon(PackedVector2Array([Vector2(-7.3, 0.6), Vector2(7.3, 0.6), Vector2(0, 8.2)]), col)
+			"dots":
+				for sx2: float in [-6.5, 0.0, 6.5]:
+					draw_circle(Vector2(sx2, -1.5), 2.2, col)
+			"x":
+				draw_line(Vector2(-6, -7.5), Vector2(6, 4.5), col, 3.0, true)
+				draw_line(Vector2(6, -7.5), Vector2(-6, 4.5), col, 3.0, true)
+
 var tm: TurnMachine
 var board: Board
 var piece_nodes := {}       # Player.id -> Node2D (말)
@@ -239,9 +279,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.129 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.130 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.129 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.130 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -496,6 +536,10 @@ func _build_penalty_box() -> void:
 		box.draw_arc(Vector2(gcx, ORIGIN.y + (Board.HEIGHT - Board.BOX_DEPTH) * CELL), 1.1 * CELL, PI, TAU, 48, Color(1, 1, 1, 0.85), 3))
 	add_child(box)
 
+## 선수 애칭 풀 (v0.8.130) — 배치 순서: GK, DF×4, MF×4, FW×2 → 등번호 1~11
+const TEAM_A_NAMES := ["골리", "배키", "타이", "로키", "벽스", "미도", "하루", "윙크", "번개", "불꽃", "대장"]
+const TEAM_B_NAMES := ["글러브", "파수", "렌", "카이", "시온", "토리", "미르", "소니", "번쩍", "파도", "네오"]
+
 ## ── 팀 생성 (세팅 §4 데모: d10 굴림, 재굴림은 추후 UI) ──
 func _make_teams() -> Array:
 	var players: Array = []
@@ -522,6 +566,13 @@ func _make_teams() -> Array:
 	for e: Array in formation_b:
 		players.append(Player.new(id, Board.Team.B, e[0], Dice.roll_d10(), Dice.roll_d10(), e[1]))
 		id += 1
+	# v0.8.130: 선수마다 등번호(1~11)와 애칭 — 카드·기록·방송 로그에 개인 이름이 보인다
+	for i: int in range(mini(TEAM_A_NAMES.size(), 11)):
+		players[i].number = i + 1
+		players[i].pname = TEAM_A_NAMES[i]
+	for i: int in range(mini(TEAM_B_NAMES.size(), 11)):
+		players[11 + i].number = i + 1
+		players[11 + i].pname = TEAM_B_NAMES[i]
 	return players
 
 ## ── 보드 그리기 ──
@@ -1210,6 +1261,12 @@ func _input(event: InputEvent) -> void:
 					_dice_then(Dice.last_eye, Dice.last_is_sum, func() -> void:
 						resolving = false
 						_show_result("태클", r2)
+						# v0.8.130: 감정 이모트 — 성공은 별(태클러)·화남(소지자), 실패는 X
+						if oc == "success":
+							_emote(selected_player, "star")
+							_emote(occupant, "anger")
+						else:
+							_emote(selected_player, "x")
 						if oc == "success":
 							swapping = true  # 모션 중 즉시 동기화 방지 (v0.8.48)
 							_animate_swap(selected_player, occupant)  # 태클 성공 모션 — 실제 위치 교환이 일어난 판정에서만 (v0.8.108)
@@ -1347,6 +1404,7 @@ func _do_shot() -> void:
 			_fly_ball(from_px, _cell_to_px(Vector2i(4, attacking_y)), func() -> void:
 				_show_result("슛", res)
 				_show_goal_banner()
+				_goal_celebration(shooter)   # v0.8.130: 득점자 세리머니
 				_on_action_resolved(res)
 				_reset_positions_after_goal(res)
 				_update_info())
@@ -1733,6 +1791,12 @@ func _execute_pass(pt: Player) -> void:
 	var finish := func() -> void:
 		resolving = false
 		_show_result("패스", r)
+		# v0.8.130: 성공은 받는 선수 별 / 차단은 인터셉터 별 + 패서 화남
+		if r.get("success") == true:
+			_emote(to_p, "star")
+		else:
+			_emote(to_p, "star")
+			_emote(passer, "anger")
 		_fly_ball(from_px, _cell_to_px(to_p.pos), func() -> void:
 			_on_action_resolved(r)
 			_update_ball_marker()
@@ -1753,6 +1817,11 @@ const PIECE_TOP_Z := 58      # 모션 중 말(이동·스왑·드리블 실패) 
 const BALL_Z := 60           # 공 — 말 위
 const DICE_Z := 70           # 주사위 오버레이 — 말 위
 const CARD_Z := 72           # 카드 오버레이 — 말 위
+const EMOTE_Z := 64          # 머리 위 감정 이모트 — 말·공 위, 모달 아래 (v0.8.130)
+const EMOTE_COL := {
+	"star": Color(1.0, 0.86, 0.3), "anger": Color(1.0, 0.42, 0.36), "sweat": Color(0.55, 0.82, 1.0),
+	"heart": Color(1.0, 0.45, 0.55), "dots": Color(0.85, 0.88, 0.95), "x": Color(1.0, 0.45, 0.4),
+}
 
 ## 아래쪽(큰 y) 말이 위 — 겹침 시 자연스러운 앞뒤 관계
 func _row_z(node: Node2D) -> void:
@@ -2019,6 +2088,8 @@ func _apply_dribble_result(att: Player, dfn: Player, eye: int, success: bool) ->
 			tm.moves_left -= 1
 			tm._check_phase_transition()
 			_show_result("드리블 성공", { "eye": eye, "message": "눈 %d — 위치 교환 성공" % eye })
+			_emote(att, "star")
+			_spin(att)
 			_animate_swap(att, dfn)
 		else:
 			# 실패: 공이 수비수 소유 → 튕겨나오기·진동 → 상대 턴 전환 (§6 확정)
@@ -2028,6 +2099,9 @@ func _apply_dribble_result(att: Player, dfn: Player, eye: int, success: bool) ->
 			_clear_selection()
 			_animate_dribble_fail(att, dfn)
 			_show_result("드리블", { "success": false, "eye": eye, "message": "눈 %d — 실패, %s에게 공을 뺏겼습니다" % [eye, dfn.label()] })
+			_emote(att, "sweat")
+			_droop(att)
+			_emote(dfn, "star")
 			_dribble_fail_turn_switch(dfn)
 			var oc3: String = str(tm.last_action_outcome if "last_action_outcome" in tm else "")
 			if oc3 == "yellow" or oc3 == "red":
@@ -2562,7 +2636,7 @@ func _update_player_panel() -> void:
 		_clear_dice_rows()  # 다른 선수 선택 시에만 초기화
 		_clear_path_dots()
 	var tname: String = "A팀(빨강)" if sel.team == Board.Team.A else "B팀(파랑)"
-	info_title_lbl.text = "%s — %s%s" % [sel.label(), tname, " (공 소유)" if has_ball else ""]
+	info_title_lbl.text = "%s — %s" % [sel.label(), tname]   # v0.8.130: 이름(역할) — 팀 · '공 소유' 문구 제거
 	info_stats_lbl.text = "공격력(ATK): %d    수비력(DEF): %d" % [sel.atk, sel.def_]
 	if sel.id != prev_id:
 		_card_show(_pin_card, sel)
@@ -3032,7 +3106,8 @@ func _card_content(cd: Dictionary, p: Player) -> void:
 		var sb: StyleBoxFlat = frame.get_theme_stylebox("panel")
 		sb.bg_color = colors[key]
 	var role_only: String = "GK" if p.is_goalkeeper() else ["DF", "MF", "FW"][p.role - 1]
-	(cd["name"] as Label).text = role_only
+	# v0.8.130: 카드 이름 칸에 등번호 + 애칭 (없으면 포지션)
+	(cd["name"] as Label).text = ("%d %s" % [p.number, p.pname]) if p.pname != "" else role_only
 	(cd["atk"] as Label).text = str(p.atk)
 	(cd["def"] as Label).text = str(p.def_)
 	# v0.8.128: 이 선수 팀에 적용된 능력 카드 '이름'만 — 없으면 빈 칸 (문구·공 소유 표시 없음)
@@ -3503,6 +3578,96 @@ func _spawn_dust(at: Vector2) -> void:
 	var ft: Texture2D = _load_tex("assets/soccer_sprites/fx_dust.png")
 	if ft != null:
 		_spawn_fx(ft, 32, 32, at + Vector2(0, 14), 0.9)
+
+## ── 감정 이모트·세리머니 (v0.8.130) — 선수에게 개성을 주는 반응 연출 ──
+## 머리 위에 말풍선 이모트 — kind: star(성공·득점) / anger(화남) / sweat(곤란) / heart / dots(풀이 죽음) / x(실패)
+var emote_log: Array = []   # 테스트·디버그용 기록 [[player_id, kind], ...] (v0.8.130)
+
+func _emote(p: Player, kind: String, hold: float = 0.8) -> void:
+	if p == null:
+		return
+	emote_log.append([p.id, kind])
+	var e := EmoteBubble.new()
+	e.kind = kind
+	e.col = EMOTE_COL.get(kind, Color(1.0, 0.86, 0.3))
+	e.position = _cell_to_px(p.pos) + Vector2(0, -42)
+	e.z_index = EMOTE_Z
+	e.scale = Vector2(0.35, 0.35)
+	add_child(e)
+	var tw := create_tween()
+	tw.tween_property(e, "scale", Vector2(1.12, 1.12), 0.13).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(e, "scale", Vector2(1.0, 1.0), 0.09)
+	tw.tween_interval(hold)
+	tw.tween_property(e, "modulate:a", 0.0, 0.22)
+	tw.tween_callback(e.queue_free)
+
+## 선수 말의 그림(spr) — 세리머니·스핀·풀이 죽음 모션을 그림에만 적용(위치 데이터는 안 건드림)
+func _piece_vis(p: Player) -> Node2D:
+	if p == null:
+		return null
+	var nd: Node2D = piece_nodes.get(p.id)
+	if nd == null or not nd.visible or not nd.has_meta("spr"):
+		return null
+	return nd.get_meta("spr") as Node2D
+
+## 골 세리머니 — 제자리 점프 + 스쿼시&스트레치 + 흙먼지 + 별 이모트
+func _celebrate(p: Player, hops: int = 2) -> void:
+	var vis: Node2D = _piece_vis(p)
+	if vis == null:
+		return
+	var base_pos: Vector2 = vis.position
+	var base_scale: Vector2 = vis.scale
+	var tw := create_tween()
+	for i: int in hops:
+		tw.tween_property(vis, "position:y", base_pos.y - 10.0, 0.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(vis, "scale", base_scale * Vector2(0.92, 1.12), 0.15)
+		tw.tween_property(vis, "position:y", base_pos.y, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		tw.parallel().tween_property(vis, "scale", base_scale * Vector2(1.1, 0.9), 0.12)
+	tw.tween_property(vis, "scale", base_scale, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(func() -> void:
+		vis.scale = base_scale
+		vis.position = base_pos)
+	_emote(p, "star", 0.9)
+	_spawn_dust(_cell_to_px(p.pos))
+
+## 골 세리머니 예약 — 포메이션 리셋 직후 득점자가 제자리 점프 (v0.8.130)
+func _goal_celebration(scorer: Player) -> void:
+	if scorer == null:
+		return
+	get_tree().create_timer(0.45).timeout.connect(func() -> void:
+		if scorer.is_on_field():
+			_celebrate(scorer))
+
+## 드리블 성공 스핀 — 그림을 좌우로 한 바퀴 뒤집으며 회전
+func _spin(p: Player) -> void:
+	var vis: Node2D = _piece_vis(p)
+	if vis == null:
+		return
+	var bx: float = absf(vis.scale.x)
+	var by: float = vis.scale.y
+	var tw := create_tween()
+	tw.tween_property(vis, "scale:x", -bx, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.parallel().tween_property(vis, "scale:y", by * 1.08, 0.12)
+	tw.tween_property(vis, "scale:x", bx, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.parallel().tween_property(vis, "scale:y", by, 0.12)
+	tw.tween_callback(func() -> void: vis.scale = Vector2(bx, by))
+
+## 풀이 죽음 — 어깨 축 처짐: 잠깐 납작해졌다 돌아온다
+func _droop(p: Player) -> void:
+	var vis: Node2D = _piece_vis(p)
+	if vis == null:
+		return
+	var base_pos: Vector2 = vis.position
+	var base: Vector2 = vis.scale
+	var tw := create_tween()
+	tw.tween_property(vis, "scale", base * Vector2(1.08, 0.86), 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(vis, "position:y", base_pos.y + 4.0, 0.12)
+	tw.tween_interval(0.30)
+	tw.tween_property(vis, "scale", base, 0.16).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(vis, "position:y", base_pos.y, 0.16)
+	tw.tween_callback(func() -> void:
+		vis.scale = base
+		vis.position = base_pos)
 
 
 ## 손패 펼침/집어넣기 — 하단 감지 영역·카드에 마우스 올리면 경기장 세로 중앙까지 상승 (v0.8.46)
