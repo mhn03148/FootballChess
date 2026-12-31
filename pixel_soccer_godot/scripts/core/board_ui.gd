@@ -7,11 +7,13 @@ const ORIGIN := Vector2(60, 50)
 
 
 class DonutRing extends Node2D:
-	## 골대 도넛 — 공격력 색 링, 슛 가능 표시 (v0.8.107)
+	## 골대 도넛 — 주황 과녁(바깥 링 + 안쪽 도넛 + 중심점), 슛 가능 표시 (v0.8.107 → v0.8.124 주황·이중 도넛)
 	func _draw() -> void:
-		var col := Color(0.95, 0.83, 0.42, 0.95)
-		draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 48, col, 6.0, true)
-		draw_arc(Vector2.ZERO, 13.0, 0.0, TAU, 40, Color(col, 0.35), 2.5, true)
+		var col := Color(1.0, 0.58, 0.16, 0.96)
+		draw_arc(Vector2(0.0, 1.5), 20.0, 0.0, TAU, 48, Color(0.0, 0.0, 0.0, 0.35), 7.5, true)  # 어두운 받침
+		draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 48, col, 6.0, true)        # 바깥 링
+		draw_arc(Vector2.ZERO, 11.5, 0.0, TAU, 36, Color(col, 0.70), 3.0, true)  # 안쪽 도넛 (과녁)
+		draw_circle(Vector2.ZERO, 3.0, col)                               # 중심점
 
 class EyeChipGrid extends Control:
 	## 머리 위 성공 조건 주사위 배지 — 게임 HUD 태그처럼: 어두운 판 + 상태 색 테두리 + 말을 가리키는 꼬리 (v0.8.120)
@@ -109,7 +111,7 @@ class ShotPreview extends Node2D:
 	var from_pt := Vector2.ZERO
 	var cell_size := 60.0
 	func _draw() -> void:
-		var col := Color(0.95, 0.83, 0.42)
+		var col := Color(1.0, 0.58, 0.16)   # v0.8.124: 도넛과 같은 주황
 		for c: Vector2i in cells:
 			var tl := Vector2(c.x * cell_size + 3.0, c.y * cell_size + 3.0)
 			var sz := cell_size - 6.0
@@ -151,6 +153,9 @@ var hint_root: Node2D
 var hint_nodes: Dictionary = {}
 var contact_eye_nodes: Dictionary = {}   # Player.id -> EyeChipGrid — 접촉 대상 머리 위 성공 조건 주사위 눈 배지 (v0.8.116/117)
 var contact_targets: Array = []          # 이번 선택에서 태클·드리블 대상이 되는 상대들 (v0.8.121)
+var eye_list: Array = []                 # 현재 표시 중인 눈 배지 대상 [{p, a, d}] — 접촉 또는 슛 경로 수비수 (v0.8.124)
+var _shot_hint_cells: Array[Vector2i] = []   # 슛 경로 프리뷰가 추가한 코너 브래킷 셀 (v0.8.124)
+var _shot_eyes_on := false               # 슛 경로 눈 배지 표시 중 여부 (v0.8.124)
 var _contact_hover_id: int = -1          # 마우스가 올라가 있는 대상 id — 이 대상만 주사위 배지로 확대
 var pass_mode := false
 var swapping := false
@@ -233,9 +238,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.123 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.124 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.123 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.124 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1376,6 +1381,9 @@ func _clear_hints() -> void:
 	contact_eye_nodes.clear()
 	contact_targets.clear()
 	_contact_hover_id = -1
+	eye_list.clear()
+	_shot_hint_cells.clear()
+	_shot_eyes_on = false
 
 ## v0.8.122: 코너 브래킷 공용 빌더 — 선택한 선수(노랑) / 고정한 상대(청록) / 패스 대상(초록) / 접촉 대상(초록·빨강) 공통
 ##  · 옅은 셀 틴트 + 네 모서리 ㄱ자(팔 15px, 두께 4px, 어두운 받침) — 말을 가리지 않는다
@@ -1462,29 +1470,32 @@ func _contact_roll_info(sel: Player, opp: Player) -> Dictionary:
 		theirs = opp.atk
 	else:
 		return {}            # 드리블·태클 대상이 되는 상대가 아님
+	return _roll_info_vals(mine, theirs)
+
+## 성공 눈 정보 — 내 값(a) vs 상대 값(d) (v0.8.124 분리: 접촉·슛 경로 공용)
+##  · a > d : 초록 = 내가 굴려 d ~ a (양끝 포함) / a == d : 초록 = 그 눈 하나 / a < d : 빨강 = 상대가 굴려 1 ~ d
+func _roll_info_vals(a: int, d: int) -> Dictionary:
 	var eyes: Array = []
 	var col := Color(0.45, 0.96, 0.55, 1.0)
-	if mine > theirs:
-		for e: int in range(theirs, mine + 1):
+	if a > d:
+		for e: int in range(d, a + 1):
 			eyes.append(e)
-	elif mine == theirs:
-		eyes.append(mine)    # 동률 — 그 값(눈) 하나만 성공
+	elif a == d:
+		eyes.append(a)       # 동률 — 그 값(눈) 하나만 성공
 	else:
-		col = Color(1.0, 0.36, 0.36, 1.0)   # 상대가 굴림 — 상대 성공 눈 = 1 ~ 상대 값
-		for e: int in range(1, theirs + 1):
+		col = Color(1.0, 0.36, 0.36, 1.0)   # 상대가 굴림 — 상대 성공 눈 = 1 ~ d
+		for e: int in range(1, d + 1):
 			eyes.append(e)
 	var txt: String = str(eyes[0]) if eyes.size() == 1 else "%d~%d" % [eyes[0], eyes[eyes.size() - 1]]
-	return { "eyes": eyes, "col": col, "text": txt }
+	return { "eyes": eyes, "col": col, "text": txt, "a": a, "d": d }
 
-## 접촉 대상 머리 위 성공 조건 주사위 눈 표시 (v0.8.116 · v0.8.121 요약 캡슐)
+## 대상 머리 위 성공 조건 주사위 눈 표시 (v0.8.116 · v0.8.121 요약 캡슐 · v0.8.124 a/d 직접 받음)
 ##  · compact_mode=true → "1~7" 요약 캡슐(폭 36~52px, 칸 안에 들어가 겹치지 않음)
 ##  · compact_mode=false → 주사위 눈 전부(한 줄 5개, 그 이상은 두 줄)
-func _set_contact_eyes(sel: Player, opp: Player, compact_mode: bool = false) -> void:
+func _set_contact_eyes(opp: Player, a: int, d: int, compact_mode: bool = false) -> void:
 	if hint_root == null or contact_eye_nodes.has(opp.id):
 		return
-	var info: Dictionary = _contact_roll_info(sel, opp)
-	if info.is_empty():
-		return
+	var info: Dictionary = _roll_info_vals(a, d)
 	var grid := EyeChipGrid.new()
 	_no_mouse(grid)
 	grid.eyes = info["eyes"]
@@ -1511,31 +1522,43 @@ func _set_contact_eyes(sel: Player, opp: Player, compact_mode: bool = false) -> 
 		dim.tween_property(grid, "modulate:a", 0.66, 0.12)
 	contact_eye_nodes[opp.id] = grid
 
-## 접촉 대상 배지 전부 다시 그리기 — 대상이 여럿이면 호버된 대상만 주사위 배지로 확대 (v0.8.121)
-func _rebuild_contact_eyes() -> void:
+## eye_list 기준으로 배지 노드 재생성 — 대상이 여럿이면 호버된 대상만 주사위 배지 (v0.8.121/124)
+func _rebuild_eye_markers() -> void:
 	for k2: int in contact_eye_nodes:
 		contact_eye_nodes[k2].queue_free()
 	contact_eye_nodes.clear()
-	if hint_root == null or selected_player == null or contact_targets.is_empty():
+	if hint_root == null or eye_list.is_empty():
 		return
-	var multi: bool = contact_targets.size() > 1
-	for opp: Player in contact_targets:
-		_set_contact_eyes(selected_player, opp, multi and opp.id != _contact_hover_id)
+	var multi: bool = eye_list.size() > 1
+	for e: Dictionary in eye_list:
+		var p: Player = e["p"]
+		_set_contact_eyes(p, int(e["a"]), int(e["d"]), multi and p.id != _contact_hover_id)
+
+## 접촉 대상(태클·드리블) 배지 다시 그리기 (v0.8.121 → v0.8.124 eye_list 사용)
+func _rebuild_contact_eyes() -> void:
+	eye_list.clear()
+	if hint_root != null and selected_player != null:
+		for opp: Player in contact_targets:
+			var info: Dictionary = _contact_roll_info(selected_player, opp)
+			if not info.is_empty():
+				eye_list.append({ "p": opp, "a": int(info["a"]), "d": int(info["d"]) })
+	_rebuild_eye_markers()
 
 ## 마우스가 올라간 대상 추적 — 바뀔 때만 배지 재구성 (v0.8.121)
 func _update_contact_hover() -> void:
-	if contact_targets.size() <= 1:
+	if eye_list.size() <= 1:
 		return
 	var hid: int = -1
 	if not _over_card_ui():
 		var c: Vector2i = _px_to_cell(get_global_mouse_position())
-		for t: Player in contact_targets:
+		for e: Dictionary in eye_list:
+			var t: Player = e["p"]
 			if t.pos == c:
 				hid = t.id
 				break
 	if hid != _contact_hover_id:
 		_contact_hover_id = hid
-		_rebuild_contact_eyes()
+		_rebuild_eye_markers()
 
 func _show_move_hints() -> void:
 	_clear_hints()
@@ -2510,6 +2533,42 @@ func _show_shot_preview(goal_cell: Vector2i) -> void:
 	_shot_preview = pv
 	_preview_on = true
 	_preview_goal = goal_cell
+	# v0.8.124: 경로상 상대 선수에게 태클·드리블과 같은 성공 눈 배지 + 코너 브래킷
+	_show_shot_eyes(best["cells"])
+
+## 슛 경로 수비수 눈 배지 — 태클·드리블과 같은 방식: 코너 브래킷(굴리는 쪽 색) + 머리 위 눈 배지 (v0.8.124)
+##  · 슛터 ATK vs 수비수 DEF — 초록 = 내가 굴려 DEF~ATK / 동률 그 눈 하나 / 빨강 = 상대가 굴려 1~DEF
+func _show_shot_eyes(path_cells: Array) -> void:
+	if selected_player == null or hint_root == null:
+		return
+	for c0: Vector2i in _shot_hint_cells:
+		if hint_nodes.has(c0):
+			hint_nodes[c0].queue_free()
+			hint_nodes.erase(c0)
+	_shot_hint_cells.clear()
+	for cell: Vector2i in path_cells:
+		var d: Player = _occupant_at(cell)
+		if d == null or d.team == selected_player.team:
+			continue
+		var info: Dictionary = _roll_info_vals(selected_player.atk, d.def_)
+		eye_list.append({ "p": d, "a": int(info["a"]), "d": int(info["d"]) })
+		if not hint_nodes.has(cell):
+			var bc: Color = info["col"]
+			_set_hint(cell, Color(bc.r, bc.g, bc.b, 0.95), true)
+			_shot_hint_cells.append(cell)
+	_shot_eyes_on = true
+	_rebuild_eye_markers()
+
+## 슛 경로 배지·브래킷 정리 → 접촉(태클·드리블) 배지 복원 (v0.8.124)
+func _clear_shot_eyes() -> void:
+	for c0: Vector2i in _shot_hint_cells:
+		if hint_nodes.has(c0):
+			hint_nodes[c0].queue_free()
+			hint_nodes.erase(c0)
+	_shot_hint_cells.clear()
+	_shot_eyes_on = false
+	eye_list.clear()
+	_rebuild_contact_eyes()
 
 func _clear_shot_preview() -> void:
 	if _shot_preview != null:
@@ -2517,6 +2576,8 @@ func _clear_shot_preview() -> void:
 		_shot_preview = null
 	_preview_on = false
 	_preview_goal = Vector2i(999, 999)
+	if _shot_eyes_on:
+		_clear_shot_eyes()
 
 ## 슛 경로 미리보기 — 검은 점으로 공이 날아가는 경로 표시, 다시 누르면 숨김 (v0.8.15)
 func _toggle_shot_path(sel: Player) -> void:
