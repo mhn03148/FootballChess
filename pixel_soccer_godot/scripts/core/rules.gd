@@ -230,8 +230,9 @@ func _gk_range_removal(shot_distance: int) -> int:
 
 ## 태클: 이동으로 공 소지자 칸에 접촉 시 발동 (이동 4명 카운트 소모는 턴 머신이 처리)
 ## rear_tackle: 공 소지자의 진행 방향 뒤쪽 칸에서의 접촉 — 판정 없이 즉시 레드 (§9)
-## 반환: { "outcome": "success"|"free_kick"|"yellow"|"red", "ball_owner": Player, "retreat_ok": bool }
+## 반환: { "outcome": "success"|"fail"|"free_kick"|"yellow"|"red", "ball_owner": Player, "retreat_ok": bool }
 ##   동률(태클러 DEF == 소지자 ATK)이면 굴려서 그 눈이 나와야 성공 (v0.8.112)
+##   실패: 1회째 카드 없음(다시 태클 가능), 연속 2회째 옐로카드 (v0.8.131)
 func try_tackle(board: Board, ball: Ball, tackler: Player, carrier: Player, players: Array, rear_tackle: bool) -> Dictionary:
 	# 뒤 태클: 선언 위반 → 즉시 퇴장, 공은 소지자 유지 (§9)
 	if rear_tackle:
@@ -274,14 +275,26 @@ func _tackle_success(tackler: Player, carrier: Player, ball: Ball) -> Dictionary
 	tackler.pos = carrier.pos
 	carrier.pos = tackler_cell
 	ball.with_owner(tackler)
+	tackler.tackle_fail_streak = 0   # v0.8.131: 성공하면 연속 실패 기록 초기화
 	return { "outcome": "success", "ball_owner": tackler, "retreat_ok": true, "swapped": true }
 
-## 태클 실패 처리 — 태클러 DEF 열위면 프리킥, 동등 이상이면 옐로 (§9)
+## 태클 실패 처리 (v0.8.131 개정, §9) — 실패했다고 바로 옐로카드가 아니다
+##  · 연속 실패 1회째: 카드 없음 — 그 선수는 다시 태클 시도 가능 (DEF<소지자 DEF 면 종전대로 프리킥)
+##  · 같은 선수의 연속 실패 2회째: 옐로카드 (누적 2장 = 레드) 후 연속 기록 초기화
+##  · 태클 성공 시 연속 기록 초기화 (_tackle_success)
 func _tackle_fail(tackler: Player, carrier: Player) -> Dictionary:
-	if tackler.def_ < carrier.def_:
-		return { "outcome": "free_kick", "ball_owner": carrier }
-	_check_yellow(tackler)
-	return { "outcome": "yellow", "ball_owner": carrier }
+	tackler.tackle_fail_streak += 1
+	var weak: bool = tackler.def_ < carrier.def_
+	if tackler.tackle_fail_streak >= 2:
+		_check_yellow(tackler)
+		tackler.tackle_fail_streak = 0
+		var ymsg: String = "태클 2연속 실패 — %s 옐로카드%s" % [tackler.label(), " · 2장 누적 퇴장" if tackler.sent_off else ""]
+		return { "outcome": "yellow", "ball_owner": carrier, "streak": 2, "message": ymsg }
+	if weak:
+		return { "outcome": "free_kick", "ball_owner": carrier, "streak": 1,
+			"message": "태클 실패 — 프리킥 (연속 1회 · 한 번 더 실패하면 옐로카드)" }
+	return { "outcome": "fail", "ball_owner": carrier, "streak": 1,
+		"message": "태클 실패 — 카드 없음 (연속 1회 · 한 번 더 실패하면 옐로카드, 다시 태클 가능)" }
 
 ## 패인 선수 후퇴: 직선/대각선 방향으로 1칸 (옆 이동 불가, 보드 밖·점유 칸이면 제자리)
 func _retreat_one(board: Board, carrier: Player, tackler: Player, players: Array) -> bool:
