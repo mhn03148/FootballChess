@@ -26,10 +26,10 @@ var btn_next: Button = null
 var btn_auto: Button = null
 var btn_roll: Button = null
 var btn_reroll: Button = null
-var roll_done := false          # ① 추첨: 주사위 굴림 완료 (v0.8.78)
-var roll_rerolls := 3           # 재굴림 3회 — 경기 전체 (설계안 setup_roll, v0.8.78)
-var roll_pick: Player = null    # 재굴림 대상으로 고른 선수 (v0.8.78)
-var roll_spinning := false      # 주사위 회전 연출 중 (v0.8.78)
+var roll_done := false          # ① 추첨: 주사위 굴림 완료 (v0.8.79)
+var roll_rerolls := 3           # 재굴림 3회 — 경기 전체 (설계안 setup_roll, v0.8.79)
+var roll_pick: Player = null    # 재굴림 대상으로 고른 선수 (v0.8.79)
+var roll_spinning := false      # 주사위 회전 연출 중 (v0.8.79)
 var spin_root: Control = null
 var spin_die_lbl: Label = null
 var sel_player: Player = null
@@ -146,7 +146,7 @@ func _ready() -> void:
 	place_bar.visible = false
 	root.add_child(place_bar)
 
-	# 진행 버튼 바 — 상단 배너 우측 정렬 (창 모서리에 붙으면 macOS 라운드 코너에 물려 클릭 불가, v0.8.78)
+	# 진행 버튼 바 — 상단 배너 우측 정렬 (창 모서리에 붙으면 macOS 라운드 코너에 물려 클릭 불가, v0.8.79)
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 10)
 	bar.alignment = BoxContainer.ALIGNMENT_END
@@ -162,7 +162,7 @@ func _ready() -> void:
 	btn_next.custom_minimum_size = Vector2(150, 44)
 	btn_next.pressed.connect(_on_next)
 	bar.add_child(btn_next)
-	# 설계안(setup_roll): 주사위 굴리기(골드) + 재굴림 (v0.8.78)
+	# 설계안(setup_roll): 주사위 굴리기(골드) + 재굴림 (v0.8.79)
 	btn_roll = Button.new()
 	btn_roll.text = "주사위 굴리기"
 	btn_roll.custom_minimum_size = Vector2(190, 44)
@@ -253,7 +253,7 @@ func _clear_highlight() -> void:
 
 ## ── ① 추첨 표시 ──
 func _build_roll_body() -> void:
-	# 설계 화면(flow-screens-setup 능력치 굴림) 이관: 3열 선수 카드, 굴리기 전 "?", 후 d10 눈 2개 (v0.8.78)
+	# 설계 화면(flow-screens-setup 능력치 굴림) 이관: 3열 선수 카드, 굴리기 전 "?", 후 d10 눈 2개 (v0.8.79)
 	var outs: Array = _outfield(team)
 	var grid := GridContainer.new()
 	grid.columns = 3
@@ -308,7 +308,7 @@ func _build_roll_body() -> void:
 	body.add_child(grid)
 
 func _make_die(v: int) -> Panel:
-	# d10 눈 칩 — 남색 외곽 + 크림 면 + 검은 숫자 (설계 d10 토큰, v0.8.78)
+	# d10 눈 칩 — 남색 외곽 + 크림 면 + 검은 숫자 (설계 d10 토큰, v0.8.79)
 	var d := Panel.new()
 	d.custom_minimum_size = Vector2(32, 32)
 	var ds := StyleBoxFlat.new()
@@ -362,7 +362,7 @@ func _do_spin(pick: Player) -> void:
 	_show_step()
 
 func _apply_reroll(p: Player) -> void:
-	# 고른 선수의 두 눈을 다시 굴림 — 다른 선수가 쓰는 눈 제외, 중복은 ATK 위·DEF 아래로 보정 (v1.12, v0.8.78)
+	# 고른 선수의 두 눈을 다시 굴림 — 다른 선수가 쓰는 눈 제외, 중복은 ATK 위·DEF 아래로 보정 (v1.12, v0.8.79)
 	var outs: Array = _outfield(team)
 	var i: int = outs.find(p)
 	if i < 0:
@@ -386,7 +386,7 @@ func _pool_free(stat_is_atk: bool) -> Array[int]:
 	var used: Array[int] = []
 	for p: Player in _outfield(team):
 		if not _is_assigned(p, stat_is_atk):
-			continue  # 미배정 선수의 추첨 임시값은 배정된 값이 아니므로 풀에서 제외 (v0.8.78)
+			continue  # 미배정 선수의 추첨 임시값은 배정된 값이 아니므로 풀에서 제외 (v0.8.79)
 		if stat_is_atk:
 			used.append(int(p.atk))
 		else:
@@ -527,7 +527,7 @@ func _on_root_input(event: InputEvent) -> void:
 		return
 	_handle_press(mb)
 
-## 클릭 공용 처리 — GUI(root.gui_input)와 저수준(_input) 양쪽 경로에서 호출 (v0.8.78)
+## 클릭 공용 처리 — GUI(root.gui_input)와 저수준(_input) 양쪽 경로에서 호출 (v0.8.79)
 func _handle_press(mb: InputEventMouseButton) -> void:
 	# 진행 버튼 우선 라우팅
 	if btn_next != null and btn_next.is_visible_in_tree() and btn_next.get_global_rect().has_point(mb.position):
@@ -572,7 +572,7 @@ func _find_button_at(pos: Vector2) -> Button:
 			found = b
 	return found
 
-## ── 저수준 입력 경로 (v0.8.78) — 에디터(4.8)에서 GUI 클릭 전달이 소실되어도 동작 ──
+## ── 저수준 입력 경로 (v0.8.79) — 에디터(4.8)에서 GUI 클릭 전달이 소실되어도 동작 ──
 ## Enter/Space = 다음, A = 자동 배정, 클릭 = 좌표 직접 판정 (GUI 완전 우회)
 func _input(event: InputEvent) -> void:
 	if not visible or btn_next == null:
