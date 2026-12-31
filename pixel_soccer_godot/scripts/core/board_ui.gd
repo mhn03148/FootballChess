@@ -14,26 +14,51 @@ class DonutRing extends Node2D:
 		draw_arc(Vector2.ZERO, 13.0, 0.0, TAU, 40, Color(col, 0.35), 2.5, true)
 
 class EyeChipGrid extends Control:
-	## 머리 위 성공 조건 주사위 눈 — 작은 네모 주사위 칸 그리드, 한 줄 최대 5개 / 그 이상은 두 줄
-	## v0.8.117 추가 · v0.8.118 시인성 개선: 18px 칸 / 검정 숫자(밝은 칸 위 흰 숫자는 대비 1.4:1) / 그림자 + 흰 테두리
+	## 머리 위 성공 조건 주사위 배지 — 게임 HUD 태그처럼: 어두운 판 + 상태 색 테두리 + 말을 가리키는 꼬리 (v0.8.120)
+	## v0.8.117 칸 그리드 추가 · v0.8.118 대비 개선(검정 숫자·그림자) · v0.8.120 판/테두리/꼬리 디자인
 	var eyes: Array = []
-	var col: Color = Color(0.45, 0.96, 0.55, 1.0)
+	var col: Color = Color(0.45, 0.96, 0.55, 1.0)   # 상태 색 — 초록(내 굴림) / 빨강(상대 굴림)
 	var chip: float = 18.0
 	var gap: float = 2.0
 	const PER_ROW := 5
+	const PAD := 3.0          # 판 안쪽 여백
+	const TAIL_H := 5.0       # 말 머리를 가리키는 꼬리 높이
+	const TAIL_W := 12.0
 	const FONT_SIZE := 14
 	const DIGIT_COL := Color(0.05, 0.06, 0.08, 1.0)
+	const PLATE_BG := Color(0.055, 0.065, 0.085, 0.93)
 	func row_count() -> int:
 		return int(ceil(float(eyes.size()) / float(PER_ROW)))
+	func col_count() -> int:
+		return mini(eyes.size(), PER_ROW)
+	func total_size() -> Vector2:
+		var cols: int = col_count()
+		var rows: int = row_count()
+		return Vector2(cols * chip + (cols - 1) * gap + PAD * 2.0,
+			rows * chip + (rows - 1) * gap + PAD * 2.0 + TAIL_H)
 	func _draw() -> void:
 		var font: Font = ThemeDB.fallback_font
+		var gs: Vector2 = total_size()
+		var plate := Rect2(Vector2.ZERO, Vector2(gs.x, gs.y - TAIL_H))
+		# 픽셀 스타일 단단한 그림자 — 잔디·말 위에서 판을 띄운다
+		draw_rect(Rect2(plate.position + Vector2(2, 3), plate.size), Color(0.0, 0.0, 0.0, 0.45))
+		# 판 + 상태 색 테두리
+		draw_rect(plate, PLATE_BG)
+		draw_rect(plate, col, false, 2.0)
+		# 꼬리 — 판 아래 중앙에서 말 머리 쪽으로 내려오는 삼각형
+		var cx: float = gs.x * 0.5
+		var tl := Vector2(cx - TAIL_W * 0.5, plate.end.y - 1.0)
+		var tr := Vector2(cx + TAIL_W * 0.5, plate.end.y - 1.0)
+		var tip := Vector2(cx, gs.y)
+		draw_colored_polygon(PackedVector2Array([tl, tr, tip]), PLATE_BG)
+		draw_polyline(PackedVector2Array([tl + Vector2(-1.0, 1.0), tip + Vector2(0.0, -1.0), tr + Vector2(1.0, 1.0)]), col, 2.0)
+		# 눈 칸 — 밝은 상태 색 칸 + 검정 숫자
 		for i: int in eyes.size():
-			var px: float = float(i % PER_ROW) * (chip + gap)
-			var py: float = float(i / PER_ROW) * (chip + gap)
+			var px: float = PAD + float(i % PER_ROW) * (chip + gap)
+			var py: float = PAD + float(i / PER_ROW) * (chip + gap)
 			var r := Rect2(Vector2(px, py), Vector2(chip, chip))
-			draw_rect(Rect2(Vector2(px + 1.0, py + 2.0), Vector2(chip, chip)), Color(0.0, 0.0, 0.0, 0.5))  # 그림자 — 잔디·말 위에서 분리
 			draw_rect(r, col)
-			draw_rect(r.grow(-1.0), Color(0.98, 0.98, 1.0, 1.0), false, 2.0)   # 흰 테두리(안쪽 2px)
+			draw_rect(r.grow(-0.5), Color(0.0, 0.0, 0.0, 0.30), false, 1.0)
 			var txt: String = str(eyes[i])
 			var ts: Vector2 = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE)
 			draw_string(font, Vector2(px + (chip - ts.x) * 0.5, py + chip * 0.5 + 5.0), txt,
@@ -167,9 +192,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.119 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.120 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.119 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.120 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1397,20 +1422,18 @@ func _set_contact_eyes(sel: Player, opp: Player) -> void:
 	grid.col = col
 	grid.chip = chip
 	grid.gap = gap
-	var n: int = eyes.size()
-	var cols: int = mini(n, EyeChipGrid.PER_ROW)
-	var rows: int = grid.row_count()
-	var gs := Vector2(cols * chip + (cols - 1) * gap, rows * chip + (rows - 1) * gap)
+	var gs: Vector2 = grid.total_size()
 	grid.custom_minimum_size = gs
 	grid.size = gs
-	grid.position = _cell_to_px(opp.pos) + Vector2(-gs.x / 2.0, -12.0 - gs.y)   # 말 머리 바로 위, 가로 가운데 정렬
+	# 꼬리 끝을 말 머리 위(칸 중앙 -10px)에 붙이고 가로 가운데 정렬 — 픽셀 크리스프하게 반올림 (v0.8.120)
+	grid.position = (_cell_to_px(opp.pos) + Vector2(-gs.x / 2.0, -10.0 - gs.y)).round()
 	grid.z_index = 25
-	grid.pivot_offset = gs / 2.0
-	grid.scale = Vector2(0.7, 0.7)
+	grid.pivot_offset = Vector2(gs.x / 2.0, gs.y)   # 꼬리 끝을 축으로 팝
+	grid.scale = Vector2(0.72, 0.72)
 	grid.modulate = Color(1, 1, 1, 0)
 	hint_root.add_child(grid)
 	var tw := grid.create_tween().set_parallel(true)
-	tw.tween_property(grid, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(grid, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(grid, "modulate:a", 1.0, 0.10)
 	contact_eye_nodes[opp.id] = grid
 
