@@ -174,6 +174,10 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 		return gres
 	return { "goal": true }
 
+## v0.8.138 특례(§3): 한쪽이 1, 상대가 10 이면 1 쪽이 주사위 없이 무조건 이긴다 — 드리블·태클 전용 (슛·패스 제외)
+func is_1_vs_10(a: int, b: int) -> bool:
+	return (a == 1 and b == 10) or (a == 10 and b == 1)
+
 ## 수비 판정 통합 체계 (규칙집 v1.12 §3) — 슛 경로 수비·드리블·패스 차단 공용
 ## ATK > DEF: 공격자가 굴림 — 성공 눈 DEF ~ ATK (수비 능력 값 눈도 성공에 포함)
 ## ATK = DEF (동률, v0.8.115): 공격자가 굴림 — 그 값(눈)을 뽑아야 성공 (10%) — 태클·드리블과 동일 규칙
@@ -238,6 +242,16 @@ func try_tackle(board: Board, ball: Ball, tackler: Player, carrier: Player, play
 	if rear_tackle:
 		tackler.sent_off = true
 		return { "outcome": "red", "ball_owner": carrier, "reason": "rear_tackle" }
+
+	# v0.8.138 특례(§3): 태클러 DEF vs 소지자 ATK 가 1·10 조합이면 주사위 없이 1 쪽이 무조건 이긴다
+	if is_1_vs_10(tackler.def_, carrier.atk):
+		if tackler.def_ == 1:
+			return _tackle_success(tackler, carrier, ball).merged({ "auto": true,
+				"message": "1 vs 10 — 무조건 태클 성공 (주사위 없음)" })
+		var r_auto: Dictionary = _tackle_fail(tackler, carrier)
+		r_auto["auto"] = true
+		r_auto["message"] = "1 vs 10 — 무조건 태클 실패 (주사위 없음)"
+		return r_auto
 
 	# v0.8.112: 태클러 DEF == 소지자 ATK (동률) — 태클러가 d10 굴림, 그 값(눈)을 뽑아야 성공 (10%)
 	if tackler.def_ == carrier.atk:
@@ -344,6 +358,19 @@ func try_dribble(board: Board, ball: Ball, dribbler: Player, defender: Player, p
 	# GK 존 안의 GK 상대로는 드리블 불가 (§6)
 	if defender.is_goalkeeper() and board.in_gk_zone(defender.pos, defender.team):
 		return { "success": false, "ball_owner": ball.owner, "reason": "gk_zone" }
+
+	# v0.8.138 특례(§3): 드리블러 ATK vs 수비수 DEF 가 1·10 조합이면 주사위 없이 1 쪽이 무조건 이긴다
+	if is_1_vs_10(dribbler.atk, defender.def_):
+		if dribbler.atk == 1:
+			var tmp_x: Vector2i = dribbler.pos
+			dribbler.pos = defender.pos
+			defender.pos = tmp_x
+			ball.with_owner(dribbler)
+			return { "success": true, "ball_owner": dribbler, "auto": true,
+				"message": "1 vs 10 — 무조건 드리블 성공 (주사위 없음)" }
+		ball.with_owner(defender)
+		return { "success": false, "ball_owner": defender, "auto": true,
+			"message": "1 vs 10 — 무조건 드리블 실패 (주사위 없음)" }
 
 	# 수비 판정 통합 체계 (v1.12 / v0.8.115): ATK>DEF → 성공 눈 DEF~ATK (양끝 포함) / ATK==DEF(동률) → 그 눈만 성공 /
 	# ATK<DEF → 수비자 굴림 1~DEF 실패 — 모두 공용 판정 하나로 처리

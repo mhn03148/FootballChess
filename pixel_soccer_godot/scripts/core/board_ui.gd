@@ -24,6 +24,7 @@ class EyeChipGrid extends Control:
 	var gap: float = 2.0
 	var compact: bool = false        # v0.8.121: 요약 캡슐(범위 표기) 모드 — 대상이 여럿일 때 겹침 방지
 	var range_text: String = ""      # 예: "1~7" / "6"
+	var auto_text: String = ""       # v0.8.138: 1 vs 10 특례 — 주사위 없이 확정(예: "무조건 성공")
 	const PER_ROW := 5
 	const PAD := 3.0          # 판 안쪽 여백
 	const TAIL_H := 5.0       # 말 머리를 가리키는 꼬리 높이
@@ -39,17 +40,19 @@ class EyeChipGrid extends Control:
 		return int(ceil(float(eyes.size()) / float(PER_ROW)))
 	func col_count() -> int:
 		return mini(eyes.size(), PER_ROW)
+	func label_text() -> String:
+		return auto_text if auto_text != "" else range_text   # v0.8.138
 	func total_size() -> Vector2:
-		if compact:
+		if compact or auto_text != "":
 			var f: Font = ThemeDB.fallback_font
-			var tw: float = f.get_string_size(range_text, HORIZONTAL_ALIGNMENT_LEFT, -1, CAP_FONT).x
+			var tw: float = f.get_string_size(label_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, CAP_FONT).x
 			return Vector2(maxf(36.0, ceilf(tw) + CAP_PAD_X * 2.0), CAP_H + CAP_TAIL_H)
 		var cols: int = col_count()
 		var rows: int = row_count()
 		return Vector2(cols * chip + (cols - 1) * gap + PAD * 2.0,
 			rows * chip + (rows - 1) * gap + PAD * 2.0 + TAIL_H)
 	func _draw() -> void:
-		if compact:
+		if compact or auto_text != "":
 			_draw_compact()
 			return
 		_draw_full()
@@ -74,8 +77,9 @@ class EyeChipGrid extends Control:
 		sb.anti_aliasing = true
 		draw_style_box(sb, plate)
 		draw_polyline(PackedVector2Array([Vector2(cx - 7.0, ph), Vector2(cx, gs.y - 1.0), Vector2(cx + 7.0, ph)]), col, 2.0)
-		var ts: Vector2 = font.get_string_size(range_text, HORIZONTAL_ALIGNMENT_LEFT, -1, CAP_FONT)
-		draw_string(font, Vector2((gs.x - ts.x) * 0.5, ph * 0.5 + 4.5), range_text,
+		var ltxt: String = label_text()
+		var ts: Vector2 = font.get_string_size(ltxt, HORIZONTAL_ALIGNMENT_LEFT, -1, CAP_FONT)
+		draw_string(font, Vector2((gs.x - ts.x) * 0.5, ph * 0.5 + 4.5), ltxt,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, CAP_FONT, col.lightened(0.30))
 	func _draw_full() -> void:
 		var font: Font = ThemeDB.fallback_font
@@ -237,6 +241,7 @@ var info_detail_lbl: Label
 var chips := {}
 var ui_layer: CanvasLayer
 var _panel_sel_id: int = -2
+var _panel_shown_id: int = -1     # v0.8.138: 정보 패널에 실제로 그려 둔 선수 id — 선택 해제 시 기본 안내로 되돌리는 판단용
 var dice_rows: VBoxContainer
 var path_dots: Node2D
 var path_dots_on := false
@@ -291,9 +296,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.137 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.138 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.137 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.138 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1343,7 +1348,8 @@ func _input(event: InputEvent) -> void:
 					var r2: Dictionary = res2.get("result", res2)
 					var oc: String = str(r2.get("outcome", ""))
 					# ① 주사위 확정 → ② 결과 표시·동기화 (v0.6.4)
-					_dice_then(Dice.last_eye, Dice.last_is_sum, func() -> void:
+					# v0.8.138: 1 vs 10 특례(auto=true)는 주사위를 굴리지 않았으므로 모션 없이 바로 처리
+					var tackle_cont := func() -> void:
 						resolving = false
 						_show_result("태클", r2)
 						# v0.8.130: 감정 이모트 — 성공은 별(태클러)·화남(소지자), 실패는 X
@@ -1382,7 +1388,11 @@ func _input(event: InputEvent) -> void:
 										nd.visible = false
 								_show_result("카드", { "type": "레드 카드 — 퇴장" if oc == "red" else "옐로 카드" })
 								_update_info())
-						_update_info())
+						_update_info()
+					if bool(r2.get("auto", false)):
+						tackle_cont.call()   # v0.8.138: 1 vs 10 — 주사위 없음
+					else:
+						_dice_then(Dice.last_eye, Dice.last_is_sum, tackle_cont)
 				elif tm.ball.owner == selected_player:
 					var att: Player = selected_player
 					var dfn: Player = occupant
@@ -1400,18 +1410,22 @@ func _input(event: InputEvent) -> void:
 						return
 					# 수비 판정 통합 체계 (v1.12) — ATK>DEF: 성공 눈 DEF~ATK (양끝 포함) / ATK<DEF: 수비자 굴림 1~DEF 실패
 					# v0.8.112: ATK == DEF (동률) — 굴려서 그 값(눈)이 나와야 성공
-					# ① 주사위 굴림 → 모션으로 눈 확정 → ② 성공/실패 동작 실행 (v0.6.3)
-					var eye: int = Dice.roll_d10()
-					var success: bool = false
-					if att.atk > dfn.def_:
-						success = eye >= dfn.def_ and eye <= att.atk
-					elif att.atk == dfn.def_:
-						success = eye == att.atk
-					else:
-						success = eye > dfn.def_
+					# v0.8.138 특례(§3): 1 vs 10 이면 주사위 없이 1 쪽이 무조건 이긴다 (슛 제외)
+					var auto_x: bool = Rules.is_1_vs_10(att.atk, dfn.def_)
+					var eye: int = 0
+					var success: bool = att.atk == 1
+					if not auto_x:
+						# ① 주사위 굴림 → 모션으로 눈 확정 → ② 성공/실패 동작 실행 (v0.6.3)
+						eye = Dice.roll_d10()
+						if att.atk > dfn.def_:
+							success = eye >= dfn.def_ and eye <= att.atk
+						elif att.atk == dfn.def_:
+							success = eye == att.atk
+						else:
+							success = eye > dfn.def_
 					tm.dribble_used = true   # v0.8.113: 시도한 턴부터 드리블 소진
 					att.moved_this_turn = true   # v0.8.119: 드리블도 이동 1회로 소모 (성공 후 같은 선수 재이동 불가)
-					_apply_dribble_result(att, dfn, eye, success)
+					_apply_dribble_result(att, dfn, eye, success, auto_x)
 			_update_info()
 		get_viewport().set_input_as_handled()
 		return
@@ -1617,13 +1631,18 @@ func _contact_roll_info(sel: Player, opp: Player) -> Dictionary:
 		theirs = opp.atk
 	else:
 		return {}            # 드리블·태클 대상이 되는 상대가 아님
-	return _roll_info_vals(mine, theirs)
+	return _roll_info_vals(mine, theirs, true)   # v0.8.138: 접촉(태클·드리블)은 1 vs 10 특례 적용
 
 ## 성공 눈 정보 — 내 값(a) vs 상대 값(d) (v0.8.124 분리: 접촉·슛 경로 공용)
 ##  · a > d : 초록 = 내가 굴려 d ~ a (양끝 포함) / a == d : 초록 = 그 눈 하나 / a < d : 빨강 = 상대가 굴려 1 ~ d
-func _roll_info_vals(a: int, d: int) -> Dictionary:
+func _roll_info_vals(a: int, d: int, allow_extreme: bool = false) -> Dictionary:
 	var eyes: Array = []
 	var col := Color(0.45, 0.96, 0.55, 1.0)
+	# v0.8.138 특례(§3): 1 과 10 이 맞붙으면 주사위 없이 1 쪽이 무조건 이긴다 — 슛·패스(allow_extreme=false)는 제외
+	if allow_extreme and Rules.is_1_vs_10(a, d):
+		var win: bool = a == 1
+		return { "eyes": [], "col": Color(0.45, 0.96, 0.55, 1.0) if win else Color(1.0, 0.36, 0.36, 1.0),
+			"text": "무조건 성공" if win else "무조건 실패", "a": a, "d": d, "auto": true }
 	if a > d:
 		for e: int in range(d, a + 1):
 			eyes.append(e)
@@ -1639,16 +1658,19 @@ func _roll_info_vals(a: int, d: int) -> Dictionary:
 ## 대상 머리 위 성공 조건 주사위 눈 표시 (v0.8.116 · v0.8.121 요약 캡슐 · v0.8.124 a/d 직접 받음)
 ##  · compact_mode=true → "1~7" 요약 캡슐(폭 36~52px, 칸 안에 들어가 겹치지 않음)
 ##  · compact_mode=false → 주사위 눈 전부(한 줄 5개, 그 이상은 두 줄)
-func _set_contact_eyes(opp: Player, a: int, d: int, compact_mode: bool = false) -> void:
+func _set_contact_eyes(opp: Player, a: int, d: int, compact_mode: bool = false, extreme: bool = false) -> void:
 	if hint_root == null or contact_eye_nodes.has(opp.id):
 		return
-	var info: Dictionary = _roll_info_vals(a, d)
+	var info: Dictionary = _roll_info_vals(a, d, extreme)
 	var grid := EyeChipGrid.new()
 	_no_mouse(grid)
 	grid.eyes = info["eyes"]
 	grid.col = info["col"]
 	grid.compact = compact_mode
 	grid.range_text = info["text"]
+	if bool(info.get("auto", false)):
+		grid.auto_text = str(info["text"])   # v0.8.138: 1 vs 10 — 눈 대신 "무조건 성공/실패" 캡슐
+		compact_mode = false
 	var gs: Vector2 = grid.total_size()
 	grid.custom_minimum_size = gs
 	grid.size = gs
@@ -1679,7 +1701,7 @@ func _rebuild_eye_markers() -> void:
 	var multi: bool = eye_list.size() > 1
 	for e: Dictionary in eye_list:
 		var p: Player = e["p"]
-		_set_contact_eyes(p, int(e["a"]), int(e["d"]), multi and p.id != _contact_hover_id)
+		_set_contact_eyes(p, int(e["a"]), int(e["d"]), multi and p.id != _contact_hover_id, bool(e.get("extreme", false)))
 
 ## 접촉 대상(태클·드리블) 배지 다시 그리기 (v0.8.121 → v0.8.124 eye_list 사용)
 func _rebuild_contact_eyes() -> void:
@@ -1688,7 +1710,7 @@ func _rebuild_contact_eyes() -> void:
 		for opp: Player in contact_targets:
 			var info: Dictionary = _contact_roll_info(selected_player, opp)
 			if not info.is_empty():
-				eye_list.append({ "p": opp, "a": int(info["a"]), "d": int(info["d"]) })
+				eye_list.append({ "p": opp, "a": int(info["a"]), "d": int(info["d"]), "extreme": bool(info.get("auto", false)) })
 	_rebuild_eye_markers()
 
 ## 마우스가 올라간 대상 추적 — 바뀔 때만 배지 재구성 (v0.8.121)
@@ -2163,9 +2185,10 @@ func _end_turn_if_ball_stolen(msg: String = "공을 뺏겼습니다 — 상대 �
 		_update_info()
 
 ## 드리블 판정 적용 — 주사위 모션이 끝난 뒤 성공/실패 동작 실행 (v0.6.3)
-func _apply_dribble_result(att: Player, dfn: Player, eye: int, success: bool) -> void:
+## v0.8.138: 1 vs 10 특례(auto=true)는 주사위 모션 없이 결과 동작만 실행
+func _apply_dribble_result(att: Player, dfn: Player, eye: int, success: bool, auto: bool = false) -> void:
 	# ① 주사위 모션 → ② 결과 동작 (v0.6.3)
-	_dice_then(eye, false, func() -> void:
+	var body := func() -> void:
 		if success:
 			# 성공: 데이터 위치 교환 후 슬라이드 모션 (§6 확정)
 			var tmp: Vector2i = att.pos
@@ -2174,7 +2197,10 @@ func _apply_dribble_result(att: Player, dfn: Player, eye: int, success: bool) ->
 			tm.ball.with_owner(att)
 			tm.moves_left -= 1
 			tm._check_phase_transition()
-			_show_result("드리블 성공", { "eye": eye, "message": "눈 %d — 위치 교환 성공" % eye })
+			if auto:
+				_show_result("드리블 성공", { "message": "1 vs 10 — 무조건 드리블 성공 (주사위 없음)" })
+			else:
+				_show_result("드리블 성공", { "eye": eye, "message": "눈 %d — 위치 교환 성공" % eye })
 			_emote(att, "star")
 			_spin(att)
 			_animate_swap(att, dfn)
@@ -2185,7 +2211,10 @@ func _apply_dribble_result(att: Player, dfn: Player, eye: int, success: bool) ->
 			tm._check_phase_transition()
 			_clear_selection()
 			_animate_dribble_fail(att, dfn)
-			_show_result("드리블", { "success": false, "eye": eye, "message": "눈 %d — 실패, %s에게 공을 뺏겼습니다" % [eye, dfn.label()] })
+			if auto:
+				_show_result("드리블", { "success": false, "message": "1 vs 10 — 무조건 드리블 실패 (주사위 없음), %s에게 공을 뺏겼습니다" % dfn.label() })
+			else:
+				_show_result("드리블", { "success": false, "eye": eye, "message": "눈 %d — 실패, %s에게 공을 뺏겼습니다" % [eye, dfn.label()] })
 			_emote(att, "sweat")
 			_droop(att)
 			_emote(dfn, "star")
@@ -2193,7 +2222,11 @@ func _apply_dribble_result(att: Player, dfn: Player, eye: int, success: bool) ->
 			var oc3: String = str(tm.last_action_outcome if "last_action_outcome" in tm else "")
 			if oc3 == "yellow" or oc3 == "red":
 				_show_card_animation(oc3 == "red")
-		_update_info())
+		_update_info()
+	if auto:
+		body.call()
+	else:
+		_dice_then(eye, false, body)
 
 ## 드리블 실패 후: 공이 수비수에게 넘어간 것을 표시하고 상대 턴으로 전환 (§6)
 func _dribble_fail_turn_switch(defender: Player) -> void:
@@ -2442,6 +2475,7 @@ func _apply_formation_reset() -> void:
 func _on_setup_finished() -> void:
 	## 셋업 완료 — 능력치·배치 확정 후 경기 (재)시작 (v0.8.70)
 	tm.setup_match(tm.players, Vector2i(4, 7))
+	_sync_board()   # v0.8.138: setup_match 가 새 Board 를 만들었다 — UI 보드 참조 갱신
 	tm.start_turn()
 	_apply_formation_reset()
 	_begin_kickoff()
@@ -2473,6 +2507,7 @@ func _on_action_resolved(res: Dictionary) -> void:
 
 ## 후반 시작 — 미러 전환된 선수 위치를 화면에 동기화하고 중앙 킥오프 (v0.8.22)
 func _on_half_ended(half: int) -> void:
+	_sync_board()   # v0.8.138: swap_sides 는 tm.board 에만 적용 — 참조부터 맞춘다
 	_clear_selection()
 	_clear_path_dots()
 	for p: Player in tm.players:
@@ -2501,8 +2536,15 @@ func _on_turn_started(team: int, half: int, turn_in_half: int) -> void:
 	_swap_hand_if_team_changed()  # 턴 종료 시 현재 카드 숙이고 상대 카드 올리기 (v0.8.47)
 	_update_info()
 
+## v0.8.138: tm.setup_match() 가 Board 를 새로 만들기 때문에 UI 가 들고 있는 board 참조가 옛 보드를 가리킨다.
+## 후반 진영 교체·재시작 뒤에도 슛 도넛·경로·카드 밴드가 tm.board 와 같은 골대를 보도록 항상 동기화한다.
+func _sync_board() -> void:
+	if tm != null and board != tm.board:
+		board = tm.board
+
 ## ── UI 텍스트 ──
 func _update_info() -> void:
+	_sync_board()   # v0.8.138
 	_clear_path_dots()  # 어떤 행동이든 실행되면 슛 경로 표시 off (v0.8.17)
 	_update_ball_marker()
 	_update_player_panel()
@@ -2781,11 +2823,14 @@ func _update_player_panel() -> void:
 	if sel == null:
 		_card_out(_pin_card)
 		_clear_shot_donuts()
-		if prev_id != -1:  # 선택 해제 시 기본 안내로 갱신
+		# v0.8.138: _clear_selection 이 _panel_sel_id 를 먼저 -1 로 만들기 때문에 prev_id 가드가 풀려
+		# 선택 해제(후반 시작 포함) 뒤에도 이전 선수 정보가 패널에 남던 문제 — 실제로 그려 둔 id 로 판단
+		if prev_id != -1 or _panel_shown_id != -1:
 			info_title_lbl.text = "선수 정보"
 			info_stats_lbl.text = "내 말을 클릭하면 능력치와\n행동 판정이 표시됩니다"
 			info_detail_lbl.text = ""
 			_clear_dice_rows()
+		_panel_shown_id = -1
 		return
 	if sel.id != prev_id:
 		info_detail_lbl.text = ""
@@ -2794,6 +2839,7 @@ func _update_player_panel() -> void:
 	var tname: String = "A팀(빨강)" if sel.team == Board.Team.A else "B팀(파랑)"
 	info_title_lbl.text = "%s — %s" % [sel.label(), tname]   # v0.8.130: 이름(역할) — 팀 · '공 소유' 문구 제거
 	info_stats_lbl.text = "공격력(ATK): %d    수비력(DEF): %d" % [sel.atk, sel.def_]
+	_panel_shown_id = sel.id   # v0.8.138
 	if sel.id != prev_id:
 		_card_show(_pin_card, sel)
 
@@ -3349,7 +3395,9 @@ func _card_geo(p: Player) -> Dictionary:
 	var s: float = clampf(card_h / 336.0, 0.7, 2.4)
 	var w: float = 240.0 * s
 	var fx: float = maxf(2.0, br.position.x - w - 10.0)
-	var cy: float = (br.position.y + 6.0) if p.team == Board.Team.B else (br.end.y - 336.0 * s - 6.0)
+	# v0.8.138: 밴드는 팀이 아니라 '지금 아래 골대를 지키는 팀' 기준 — 후반 진영 교체 때 카드가 선수를 따라간다
+	var bottom_team: int = Board.Team.A if board.defend_goal_y[Board.Team.A] == Board.HEIGHT else Board.Team.B
+	var cy: float = (br.end.y - 336.0 * s - 6.0) if p.team == bottom_team else (br.position.y + 6.0)
 	return { "s": s, "w": w, "fx": fx, "cy": cy }
 
 ## 슬라이드 인 — 팀 밴드 고정: A=경기장 하단, B=상단. 선수가 바뀌면 나왔다가 다시 들어간다 (v0.8.107)
