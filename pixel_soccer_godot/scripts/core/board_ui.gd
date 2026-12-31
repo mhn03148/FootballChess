@@ -239,9 +239,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.125 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.127 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.125 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.127 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -623,6 +623,7 @@ func _build_pieces() -> void:
 			continue
 		var node := _make_piece(p)
 		node.position = _cell_to_px(p.pos)
+		_row_z(node)   # v0.8.127: 생성 때부터 그라운드 UI 위
 		piece_nodes[p.id] = node
 		pieces_root.add_child(node)
 
@@ -693,7 +694,7 @@ func _make_piece(p: Player) -> Node2D:
 ## ── 공 ──
 func _build_ball() -> void:
 	ball_node = Node2D.new()
-	ball_node.z_index = 13
+	ball_node.z_index = BALL_Z
 	# 공 — 모션 프로젝트 시트(64x16, 16px 4프레임) 우선, 없으면 기존 ball_0~2 (v0.8.46)
 	var fxball: Texture2D = _load_tex("assets/soccer_sprites/ball.png")
 	if fxball != null:
@@ -722,7 +723,7 @@ func _build_ball() -> void:
 	add_child(ball_node)
 	# 공 소유 표시 마커 (소유 선수 칸 모서리에 흰 공)
 	ball_marker = Node2D.new()
-	ball_marker.z_index = 12
+	ball_marker.z_index = BALL_Z
 	if not _ball_texs.is_empty():
 		_marker_spr = Sprite2D.new()
 		_marker_spr.texture = _ball_texs[0]
@@ -886,7 +887,7 @@ func _build_ui() -> void:
 
 	# ── 카드 오버레이 (옐로/레드) — 판정 시 중앙에 크게 표시 후 사라짐 (v0.8.0) ──
 	card_overlay = Node2D.new()
-	card_overlay.z_index = 32
+	card_overlay.z_index = CARD_Z
 	card_overlay.visible = false
 	card_overlay.position = _cell_to_px(Vector2i(4, 7))
 	card_overlay.draw.connect(func() -> void:
@@ -963,7 +964,7 @@ func _build_ui() -> void:
 
 	# 주사위 오버레이 — 판정 시 중앙에 굴러가는 주사위 표시
 	dice_overlay = Node2D.new()
-	dice_overlay.z_index = 30
+	dice_overlay.z_index = DICE_Z
 	dice_overlay.visible = false
 	dice_overlay.position = _cell_to_px(Vector2i(4, 7))
 	dice_overlay.draw.connect(func() -> void:
@@ -1640,6 +1641,33 @@ func _show_pass_paths(passer: Player, targets: Array) -> void:
 		add_child(pv)
 		_pass_path_nodes.append(pv)
 
+## 패스 경로 위 '최강 수비수'에게 성공 눈 배지 + 코너 브래킷 (v0.8.126) — 슛 경로와 같은 방식
+##  · 규칙(§7): 패스 차단은 경로 위 가장 높은 DEF 한 명 기준 — 그 수비수에게만 표시(패서 ATK vs 그 DEF)
+func _show_pass_eyes(passer: Player, targets: Array) -> void:
+	if passer == null or hint_root == null:
+		return
+	var seen := {}
+	for t: Player in targets:
+		var pp: Dictionary = board.pass_path(passer.pos, t.pos)
+		var best_def: int = 0
+		var blocker: Player = null
+		for cell: Vector2i in pp["cells"]:
+			var d: Player = _occupant_at(cell)
+			if d == null or d.team == passer.team:
+				continue
+			if d.def_ > best_def:
+				best_def = d.def_
+				blocker = d
+		if blocker == null or seen.has(blocker.id):
+			continue
+		seen[blocker.id] = true
+		var info: Dictionary = _roll_info_vals(passer.atk, best_def)
+		eye_list.append({ "p": blocker, "a": int(info["a"]), "d": int(info["d"]) })
+		if not hint_nodes.has(blocker.pos):
+			var bc: Color = info["col"]
+			_set_hint(blocker.pos, Color(bc.r, bc.g, bc.b, 0.95), true)
+	_rebuild_eye_markers()
+
 func _toggle_pass_hints() -> void:
 	if pass_mode:
 		_clear_hints()
@@ -1663,6 +1691,8 @@ func _toggle_pass_hints() -> void:
 		_set_hint(t.pos, Color(0.3, 0.95, 0.5, 0.95), true)   # v0.8.122: 초록 코너 브래킷 (말을 가리지 않음)
 	# v0.8.125: 슛 경로처럼 패스 경로도 점선 사각형 + 화살표로 표시
 	_show_pass_paths(tm.ball.owner, targets)
+	# v0.8.126: 경로 위 최강 수비수에게 성공 눈 배지 + 코너 브래킷 (슛 경로와 동일)
+	_show_pass_eyes(tm.ball.owner, targets)
 	pass_mode = true
 	_show_result("패스", { "message": "사거리 %d — 초록 표시 선수가 패스 가능, 클릭해 패스" % rng })
 
@@ -1713,12 +1743,20 @@ func _execute_pass(pt: Player) -> void:
 		finish.call()
 
 
-## ── 말 그리기 순서: 아래쪽(큰 y) 말이 위 — 겹침 시 자연스러운 앞뒤 관계 ──
+## ── 말 그리기 순서 (v0.8.127): 선수 말은 그라운드의 모든 UI(힌트·링·경로·배지)보다 항상 위 ──
+##    그라운드 UI: 힌트 10 · 도넛 12 · 경로 15 · 링 18 · 이펙트 20 · 눈 배지 25(힌트 10 기준 상대 → 35) / 모달: 주사위 70 · 카드 72
+const PIECE_Z := 40          # 말 기본 z — 줄(y)마다 +0..17 → 40~57
+const PIECE_TOP_Z := 58      # 모션 중 말(이동·스왑·드리블 실패) 임시 z — 다른 말 위
+const BALL_Z := 60           # 공 — 말 위
+const DICE_Z := 70           # 주사위 오버레이 — 말 위
+const CARD_Z := 72           # 카드 오버레이 — 말 위
+
+## 아래쪽(큰 y) 말이 위 — 겹침 시 자연스러운 앞뒤 관계
 func _row_z(node: Node2D) -> void:
-	node.z_index = clampi(int(node.position.y / 60.0), 0, 17)
+	node.z_index = PIECE_Z + clampi(int(node.position.y / 60.0), 0, 17)
 
 func _row_z_val(y: float) -> int:
-	return clampi(int(y / 60.0), 0, 17)
+	return PIECE_Z + clampi(int(y / 60.0), 0, 17)
 
 ## ── 창 크기 자동 맞춤: 콘텐츠(1240x600 설계)를 창에 맞게 등비 축소/확대 + 중앙 정렬 ──
 const CONTENT_MIN := Vector2(60, -10)
@@ -1789,7 +1827,7 @@ func _handle_kickoff_click(cell: Vector2i) -> bool:
 		# 공 비행 모션: 중앙 → 선택 선수 칸 (v0.5.2)
 		ball_flying = true
 		ball_node.visible = true
-		ball_node.z_index = 26
+		ball_node.z_index = BALL_Z
 		ball_marker.visible = false
 		var from_px := _cell_to_px(CENTER)
 		ball_node.position = from_px
@@ -1798,7 +1836,7 @@ func _handle_kickoff_click(cell: Vector2i) -> bool:
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		fly.tween_callback(func() -> void:
 			ball_flying = false
-			ball_node.z_index = 13
+			ball_node.z_index = BALL_Z
 			ball_node.visible = false
 			_update_ball_marker()
 			_update_info())
@@ -1856,7 +1894,7 @@ func _animate_dribble_fail(dribbler: Player, defender: Player, dur := 0.22) -> v
 		return
 	var home := _cell_to_px(dribbler.pos)   # 원래 위치 (판정 후 데이터는 원위치 상태)
 	var target := _cell_to_px(defender.pos)
-	node.z_index = 25
+	node.z_index = PIECE_TOP_Z
 	var fw := create_tween()
 	fw.tween_property(node, "position", target + (target - home).normalized() * (CELL * 0.25), dur) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
@@ -1936,7 +1974,7 @@ func _fly_ball(from_px: Vector2, to_px: Vector2, on_done: Callable) -> void:
 		_kick_motion(_kp, "shoot" if _is_goal else "pass")
 	ball_flying = true
 	ball_node.visible = true
-	ball_node.z_index = 26
+	ball_node.z_index = BALL_Z
 	ball_marker.visible = false
 	ball_node.position = from_px
 	var fly_dur: float = maxf(0.15, from_px.distance_to(to_px) * 0.0025)
@@ -1950,7 +1988,7 @@ func _fly_ball(from_px: Vector2, to_px: Vector2, on_done: Callable) -> void:
 			.set_trans(Tween.TRANS_LINEAR)
 	fly.tween_callback(func() -> void:
 		ball_flying = false
-		ball_node.z_index = 13
+		ball_node.z_index = BALL_Z
 		ball_node.visible = false
 		if _ball_spr != null:
 			_ball_spr.rotation = 0.0
@@ -2040,8 +2078,8 @@ func _animate_swap(a: Player, b: Player, dur := 0.3) -> void:
 		return
 	var pa := na.position
 	var pb := nb.position
-	na.z_index = 25
-	nb.z_index = 24
+	na.z_index = PIECE_TOP_Z
+	nb.z_index = PIECE_TOP_Z - 1
 	# 겹침 방지 — 수비수가 먼저 비켜서고, 그 뒤 공격자가 제자리로 슬라이드 (v0.8.47)
 	var t1 := create_tween()
 	var t2 := create_tween()
@@ -2163,7 +2201,7 @@ func _move_piece_visual(p: Player) -> void:
 		opp_ring.visible = true
 	var node: Node2D = piece_nodes.get(p.id)
 	if node != null:
-		node.z_index = 25
+		node.z_index = PIECE_TOP_Z
 		var tw := create_tween()
 		tw.tween_property(node, "position", _cell_to_px(p.pos), 0.15) \
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
@@ -2429,7 +2467,7 @@ func _rec_turn(team: int, turn_no: int) -> void:
 func _animate_shot_wide(from_px: Vector2, attacking_y: int, on_done: Callable) -> void:
 	ball_flying = true
 	ball_node.visible = true
-	ball_node.z_index = 26
+	ball_node.z_index = BALL_Z
 	ball_marker.visible = false
 	var goal_px: Vector2 = _cell_to_px(Vector2i(4, attacking_y))  # 공격 골대 중앙 (y=-1 또는 15)
 	var veer_dir: float = 1.0 if from_px.x <= goal_px.x else -1.0
@@ -2444,7 +2482,7 @@ func _animate_shot_wide(from_px: Vector2, attacking_y: int, on_done: Callable) -
 	tw.tween_callback(func() -> void:
 		ball_flying = false
 		ball_node.visible = false
-		ball_node.z_index = 13
+		ball_node.z_index = BALL_Z
 		on_done.call())
 
 ## 키보드 키 느낌의 네모 행동 칩 (v0.8.5)
