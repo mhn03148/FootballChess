@@ -236,6 +236,8 @@ var path_dots_on := false
 var _path_dot_cells: Array[Vector2i] = []
 var player_card: Control
 var _card_tex: TextureRect
+var _card_spr: TextureRect       # v0.8.133: 선수 외형 초상 (128x128)
+var _card_spr_bg: Panel          # v0.8.133: 초상 배경 판 (아트의 범용 일러스트를 덮음)
 var _card_name_lbl: Label
 var _card_atk_lbl: Label
 var _card_def_lbl: Label
@@ -279,9 +281,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.132 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.133 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.132 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.133 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1153,12 +1155,21 @@ func _input(event: InputEvent) -> void:
 		if _handle_kickoff_click(cell):
 			get_viewport().set_input_as_handled()
 			return
-		# ── 패스 모드: 초록 타깃 클릭 → 패스 실행, 그 외 클릭 → 모드 해제 ──
+		# ── 패스 모드: 초록 타깃 클릭 → 패스 실행 / 선택 선수 재클릭=선택 해제 / 그 외 → 모드 해제 ──
 		if pass_mode:
 			var pt = pass_cells.get(cell)
 			if pt != null:
 				_execute_pass(pt)
-			_clear_hints()
+				_clear_hints()
+			elif selected_player != null and cell == selected_player.pos:
+				# v0.8.133: 패스 페이즈에서 선택 선수를 한 번 더 클릭 = 선택 해제 로직
+				_clear_hints()
+				_clear_selection()
+				_clear_shot_donuts()
+				if click_debug != null:
+					click_debug.text = "선택 취소됨"
+			else:
+				_clear_hints()
 			get_viewport().set_input_as_handled()
 			return
 		# ── 골대 도넛: 클릭=경로 프리뷰, 같은 도넛 재클릭=슛 발사 (v0.8.107) ──
@@ -1177,7 +1188,13 @@ func _input(event: InputEvent) -> void:
 			var hit: Player = _occupant_at(cell)
 			if hit != null:   # v0.8.107: 상대 말도 핀 경로로 — 선택 중 가드 제거
 				if hit == selected_player:
-					# 같은 말을 다시 클릭 = 선택 취소 (원래 화면으로 복귀)
+					# v0.8.133: 선택한 선수를 다시 클릭 — 패스 가능하면 패스 페이즈로, 아니면 선택 취소
+					if _can_enter_pass_phase(hit):
+						_enter_pass_phase()
+						get_viewport().set_input_as_handled()
+						return
+					if hit.team == tm.current_team and tm.ball.owner == hit and not tm.pass_used:
+						_show_result("안내", { "message": "사거리 %d 안에 직선상 아군이 없어 패스 불가 — 선택 해제" % Rules.pass_range(hit) }, false)
 					_clear_selection()
 					_clear_shot_donuts()
 					if click_debug != null:
@@ -1332,11 +1349,9 @@ func _input(event: InputEvent) -> void:
 			_update_info()
 		get_viewport().set_input_as_handled()
 		return
-	# ── 키보드 단축키: P=패스 S=슛 C=카드 E=턴종료 (킥오프 중엔 차단) ──
+	# ── 키보드 단축키: S=슛 C=카드 E=턴종료 (킥오프 중엔 차단) — 패스는 선택 선수 재클릭 (v0.8.133) ──
 	if event is InputEventKey and event.pressed and not event.echo and not kickoff_mode and (setup_screen == null or not setup_screen.visible):
 		match event.keycode:
-			KEY_P:
-				_toggle_pass_hints()
 			KEY_S:
 				_do_shot()
 			KEY_E:
@@ -1731,33 +1746,37 @@ func _show_pass_eyes(passer: Player, targets: Array) -> void:
 			_set_hint(blocker.pos, Color(bc.r, bc.g, bc.b, 0.95), true)
 	_rebuild_eye_markers()
 
-func _toggle_pass_hints() -> void:
-	if pass_mode:
-		_clear_hints()
-		return
-	# v0.8.114: 패스는 턴당 1회 — 이미 사용한 턴에는 패스 가능 선수(초록)를 띄우지 않음
+## v0.8.133: 패스 페이즈 진입 조건 — 선택 선수가 공 소유자이고 이번 턴 패스 미사용 + 사거리 내 타깃 존재
+func _can_enter_pass_phase(p: Player) -> bool:
+	if p == null or pass_mode:
+		return false
+	if p.team != tm.current_team or tm.ball.owner != p:
+		return false
 	if tm.pass_used:
-		_show_result("패스", { "message": "패스는 한 턴에 한 번만 사용할 수 있습니다" }, false)
+		return false
+	return not Rules.pass_targets(board, tm.ball, p, tm.players).is_empty()
+
+## v0.8.133: 패스 페이즈 — 선택한 선수를 다시 클릭했을 때만 진입 (P 키 즉시 표시 제거)
+func _enter_pass_phase() -> void:
+	var passer: Player = tm.ball.owner
+	if passer == null:
 		return
-	if tm.ball.owner == null or tm.ball.owner.team != tm.current_team:
-		_show_result("안내", { "message": "공을 가진 선수를 먼저 클릭한 뒤 P를 누르세요" }, false)
-		return
-	var rng: int = Rules.pass_range(tm.ball.owner)
-	var targets: Array = Rules.pass_targets(board, tm.ball, tm.ball.owner, tm.players)
+	var rng: int = Rules.pass_range(passer)
+	var targets: Array = Rules.pass_targets(board, tm.ball, passer, tm.players)
 	_clear_hints()
 	if targets.is_empty():
 		_show_result("안내", { "message": "사거리 %d 안에 직선상 아군이 없습니다 — 패스 불가. 행동이 남지 않으면 E(턴종료)를 누르세요" % rng }, false)
 		return
-	print("[패스] passer=", tm.ball.owner.label(), " 사거리=", rng, " 타깃=", targets.map(func(p): return p.label()))
+	print("[패스] passer=", passer.label(), " 사거리=", rng, " 타깃=", targets.map(func(p): return p.label()))
 	for t: Player in targets:
 		pass_cells[t.pos] = t
 		_set_hint(t.pos, Color(0.3, 0.95, 0.5, 0.95), true)   # v0.8.122: 초록 코너 브래킷 (말을 가리지 않음)
 	# v0.8.125: 슛 경로처럼 패스 경로도 점선 사각형 + 화살표로 표시
-	_show_pass_paths(tm.ball.owner, targets)
+	_show_pass_paths(passer, targets)
 	# v0.8.126: 경로 위 최강 수비수에게 성공 눈 배지 + 코너 브래킷 (슛 경로와 동일)
-	_show_pass_eyes(tm.ball.owner, targets)
+	_show_pass_eyes(passer, targets)
 	pass_mode = true
-	_show_result("패스", { "message": "사거리 %d — 초록 표시 선수가 패스 가능, 클릭해 패스" % rng }, false)
+	_show_result("패스", { "message": "사거리 %d — 초록 표시 선수를 클릭해 패스 (선수 한 번 더 클릭=선택 해제)" % rng }, false)
 
 func _execute_pass(pt: Player) -> void:
 	var passer: Player = tm.ball.owner
@@ -2436,7 +2455,7 @@ func _update_info() -> void:
 		("사용" if tm.card_used else "보유") + (": " + ", ".join(tm.deck.hands[tm.current_team].map(func(c: int): return tm.deck.card_name(c))) if not tm.card_used and not tm.deck.hands[tm.current_team].is_empty() else ""),
 		"자유 공" if tm.ball.is_free() else str(tm.ball.owner.label()),
 	]
-	info_label.text += "\n[조작법] 클릭=선택/이동 · P패스 S슛 C카드 E종료 · 머리 위 눈: 초록=내 성공 / 빨강=상대 성공"
+	info_label.text += "\n[조작법] 클릭=선택/이동 · 선택 선수 한 번 더 클릭=패스 · S슛 C카드 E종료 · 머리 위 눈: 초록=내 성공 / 빨강=상대 성공"
 
 func half_text(h: int) -> String:
 	return "전반" if h == 1 else "후반"
@@ -3026,6 +3045,15 @@ func _build_player_card() -> void:
 	_card_cover(Vector2(17, 17), Vector2(206, 39), cream, 6)                          # 아트의 합친 제목 띠 지움
 	_card_cover(Vector2(21, 21), Vector2(111, 31), Color(0.12, 0.11, 0.14), 7)      # 이름 전용 배경
 	_card_cover(Vector2(34, 218), Vector2(172, 52), cream, 6)                         # 이미지 아래 ATK·DEF 박스 삭제
+	# v0.8.133: 아트의 '범용 선수' 그림을 지우고 이 선수의 외형 초상(128x128)을 그 자리에 — 선수마다 다른 그림
+	_card_spr_bg = _card_cover(Vector2(35, 65), Vector2(170, 140), Color(0.99, 0.98, 0.96), 5)
+	_card_spr = TextureRect.new()
+	_no_mouse(_card_spr)
+	_card_spr.position = Vector2(56, 71)
+	_card_spr.size = Vector2(128, 128)
+	_card_spr.stretch_mode = TextureRect.STRETCH_SCALE
+	_card_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	player_card.add_child(_card_spr)
 	# 배지·정보 칸은 PNG 위에 그려야 보인다 (v0.8.52)
 	_card_badge(Vector2(138, 24), Vector2(38, 25), Color(1, 0.85, 0.35))   # ATK 배지 — 자기 배경 따로
 	_card_badge(Vector2(179, 24), Vector2(38, 25), Color(0.55, 0.8, 1))    # DEF 배지 — 자기 배경 따로
@@ -3089,7 +3117,7 @@ func _card_label(r: Rect2, fs: int, col: Color) -> Label:
 	return l
 
 func _capture_card_refs() -> Dictionary:
-	return { "root": player_card, "tex": _card_tex, "name": _card_name_lbl, "atk": _card_atk_lbl, "def": _card_def_lbl, "stats": _card_stats_lbl, "frame": _card_frame_panel, "shown": false, "pid": -1, "band_team": -2, "twn": null }
+	return { "root": player_card, "tex": _card_tex, "spr": _card_spr, "spr_bg": _card_spr_bg, "name": _card_name_lbl, "atk": _card_atk_lbl, "def": _card_def_lbl, "stats": _card_stats_lbl, "frame": _card_frame_panel, "shown": false, "pid": -1, "band_team": -2, "twn": null }
 
 ## 카드 내용 갱신 — 아트·프레임색·능력치 + "적용된 카드" 칸 (v0.8.107)
 func _card_content(cd: Dictionary, p: Player) -> void:
@@ -3110,6 +3138,20 @@ func _card_content(cd: Dictionary, p: Player) -> void:
 	if frame != null:
 		var sb: StyleBoxFlat = frame.get_theme_stylebox("panel")
 		sb.bg_color = colors[key]
+	# v0.8.133: 선수 외형별 고해상도 초상 — 등번호로 p1~p10 (GK는 gk), 팀 색(red/blue)별 시트의 idle_down 프레임
+	var team_txt: String = "red" if p.team == Board.Team.A else "blue"
+	var vname: String = "gk"
+	if not p.is_goalkeeper():
+		vname = "p%d" % mini(p.number - 1, 10) if p.number >= 2 else ["p1", "p2", "p3"][p.id % 3]
+	var port: Texture2D = _load_tex("assets/card_ports/%s_%s.png" % [team_txt, vname])
+	var sp := cd.get("spr") as TextureRect
+	if sp != null:
+		sp.texture = port
+		sp.visible = port != null
+	var sbg := cd.get("spr_bg") as Panel
+	if sbg != null:
+		var sb2: StyleBoxFlat = sbg.get_theme_stylebox("panel")
+		sb2.bg_color = Color(0.99, 0.965, 0.915) if p.team == Board.Team.A else Color(0.915, 0.945, 0.995)
 	var role_only: String = "GK" if p.is_goalkeeper() else ["DF", "MF", "FW"][p.role - 1]
 	# v0.8.130: 카드 이름 칸에 등번호 + 애칭 (없으면 포지션)
 	(cd["name"] as Label).text = ("%d %s" % [p.number, p.pname]) if p.pname != "" else role_only
