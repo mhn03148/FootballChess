@@ -379,6 +379,7 @@ var _card_slot: Panel            # v0.8.136: 작은 능력 카드 칸 (능력 �
 var _card_slot_cap: Label        # v0.8.136: 칸 머리글 '능력 카드'
 var _card_atk_cap: Label         # v0.8.159: ATK 배지 캡션
 var _card_def_cap: Label         # v0.8.159: DEF 배지 캡션
+var _card_empty_lbl: Label       # v0.8.160: 적용 카드가 없을 때 칸 안 안내 문구
 var _card_bg_root: Control
 var _card_frame_panel: Panel
 var card_hand_root: Control
@@ -426,9 +427,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.159 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.160 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.159 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.160 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -3989,10 +3990,10 @@ func _build_player_card() -> void:
 	#           선수 이미지 아래 ATK·DEF 박스는 지우고, 아래 칸은 '적용된 능력 카드 이름' 전용으로
 	var cream := Color(0.97, 0.95, 0.9)
 	_card_cover(Vector2(15, 15), Vector2(210, 44), cream, 8)                        # 아트의 합친 제목 띠 지움 (v0.8.159)
-	_card_cover(Vector2(20, 20), Vector2(104, 34), Color(0.12, 0.11, 0.14), 8)      # 이름 전용 배경
+	_card_cover(Vector2(20, 20), Vector2(104, 34), Color(0.14, 0.12, 0.16), 8, Color(0.72, 0.58, 0.28), 1)   # 이름 전용 배경 (v0.8.160 금색 얇은 테두리)
 	_card_cover(Vector2(34, 218), Vector2(172, 52), cream, 6)                         # 이미지 아래 ATK·DEF 박스 삭제
 	# v0.8.133: 아트의 '범용 선수' 그림을 지우고 이 선수의 외형 초상(128x128)을 그 자리에 — 선수마다 다른 그림
-	_card_spr_bg = _card_cover(Vector2(35, 65), Vector2(170, 140), Color(0.99, 0.98, 0.96), 5)
+	_card_spr_bg = _card_cover(Vector2(35, 65), Vector2(170, 140), Color(0.99, 0.98, 0.96), 6, Color(0.78, 0.16, 0.14), 2)   # v0.8.160 팀 색 테두리
 	_card_spr = TextureRect.new()
 	_no_mouse(_card_spr)
 	_card_spr.position = Vector2(40, 70)     # v0.8.134: 컨셉 시트 상반신 컷 320x260 → 160x130
@@ -4052,13 +4053,21 @@ func _build_player_card() -> void:
 	_card_note_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_card_note_lbl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_card_note_lbl.text = ""
+	# v0.8.160: 적용 카드가 없을 때 칸 가운데 안내 (빈 검은 상자만 남지 않게)
+	_card_empty_lbl = _card_label(Rect2(26, 262, 188, 28), 10, Color(0.52, 0.55, 0.66))
+	_card_empty_lbl.text = "적용 중인 능력 카드 없음"
+	# v0.8.160: 정보 칸 위쪽 안쪽 하이라이트 선
+	_card_cover(Vector2(24, 212), Vector2(192, 1), Color(1, 1, 1, 0.07), 0)
 ## PNG 아트 위에 덧칠하는 판 (v0.8.128) — _card_tex 뒤에 추가되어 아트를 가린다
-func _card_cover(pos: Vector2, sz: Vector2, col: Color, radius: int = 6) -> Panel:
+func _card_cover(pos: Vector2, sz: Vector2, col: Color, radius: int = 6, border: Color = Color(0, 0, 0, 0), bw: int = 0) -> Panel:
 	var pn := Panel.new()
 	_no_mouse(pn)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = col
 	sb.set_corner_radius_all(radius)
+	if bw > 0:
+		sb.border_color = border
+		sb.set_border_width_all(bw)
 	pn.add_theme_stylebox_override("panel", sb)
 	pn.position = pos
 	pn.size = sz
@@ -4083,13 +4092,23 @@ func _card_badge(pos: Vector2, sz: Vector2, border: Color) -> Panel:
 	_no_mouse(pn)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.12, 0.11, 0.14)
-	sb.set_corner_radius_all(5)
+	sb.set_corner_radius_all(7)
 	sb.border_color = border
 	sb.set_border_width_all(2)
 	pn.add_theme_stylebox_override("panel", sb)
 	pn.position = pos
 	pn.size = sz
 	player_card.add_child(pn)
+	# v0.8.160: 배지 위쪽 유리 광택 (반투명 흰 띠)
+	var gl := Panel.new()
+	_no_mouse(gl)
+	var sbg := StyleBoxFlat.new()
+	sbg.bg_color = Color(1, 1, 1, 0.09)
+	sbg.set_corner_radius_all(2)
+	gl.add_theme_stylebox_override("panel", sbg)
+	gl.position = Vector2(4, 3)
+	gl.size = Vector2(maxf(4.0, sz.x - 8.0), 3)
+	pn.add_child(gl)
 	return pn
 
 func _card_label(r: Rect2, fs: int, col: Color) -> Label:
@@ -4105,7 +4124,7 @@ func _card_label(r: Rect2, fs: int, col: Color) -> Label:
 	return l
 
 func _capture_card_refs() -> Dictionary:
-	return { "root": player_card, "tex": _card_tex, "spr": _card_spr, "spr_bg": _card_spr_bg, "name": _card_name_lbl, "atk": _card_atk_lbl, "def": _card_def_lbl, "atk_cap": _card_atk_cap, "def_cap": _card_def_cap, "stats": _card_stats_lbl, "note": _card_note_lbl, "slot": _card_slot, "slot_cap": _card_slot_cap, "frame": _card_frame_panel, "shown": false, "pid": -1, "band_team": -2, "twn": null }
+	return { "root": player_card, "tex": _card_tex, "spr": _card_spr, "spr_bg": _card_spr_bg, "name": _card_name_lbl, "atk": _card_atk_lbl, "def": _card_def_lbl, "atk_cap": _card_atk_cap, "def_cap": _card_def_cap, "stats": _card_stats_lbl, "note": _card_note_lbl, "slot": _card_slot, "slot_cap": _card_slot_cap, "empty": _card_empty_lbl, "frame": _card_frame_panel, "shown": false, "pid": -1, "band_team": -2, "twn": null }
 
 ## v0.8.159: 정보 패널용 능력치 문자열 — 능력 카드 증가분이 있으면 "7 (+2)" 처럼 붙인다
 func _stat_with_bonus(value: int, bonus: int) -> String:
@@ -4153,10 +4172,19 @@ func _card_content(cd: Dictionary, p: Player) -> void:
 	if sp != null:
 		sp.texture = port
 		sp.visible = port != null
+	# v0.8.160: 초상 테두리·정보 칸 바탕을 팀 색에 맞춘다
+	var team_col: Color = Color(0.78, 0.16, 0.14) if p.team == Board.Team.A else Color(0.18, 0.35, 0.78)
+	if frame != null:
+		team_col = (frame.get_theme_stylebox("panel") as StyleBoxFlat).bg_color
 	var sbg := cd.get("spr_bg") as Panel
 	if sbg != null:
 		var sb2: StyleBoxFlat = sbg.get_theme_stylebox("panel")
 		sb2.bg_color = Color(0.99, 0.965, 0.915) if p.team == Board.Team.A else Color(0.915, 0.945, 0.995)
+		sb2.border_color = team_col.lightened(0.12)
+	var slotp: Panel = cd.get("slot") as Panel
+	if slotp != null:
+		var sb3: StyleBoxFlat = slotp.get_theme_stylebox("panel")
+		sb3.bg_color = Color(0.115, 0.105, 0.14).lerp(team_col, 0.08)
 	var role_only: String = "GK" if p.is_goalkeeper() else ["DF", "MF", "FW"][p.role - 1]
 	# v0.8.130: 카드 이름 칸에 등번호 + 애칭 (없으면 포지션)
 	(cd["name"] as Label).text = ("%d %s" % [p.number, p.pname]) if p.pname != "" else role_only
@@ -4174,13 +4202,60 @@ func _card_content(cd: Dictionary, p: Player) -> void:
 			notes.append(nt)
 	var nm_lbl := cd["stats"] as Label
 	nm_lbl.text = " · ".join(names)
-	nm_lbl.add_theme_font_size_override("font_size", 15 if names.size() <= 1 else 12)
+	var nm_fs: int = 15 if names.size() <= 1 else 12
+	nm_lbl.add_theme_font_size_override("font_size", nm_fs)
 	var nt_lbl := cd.get("note") as Label
+	var nt_txt: String = ""
 	if nt_lbl != null:
-		nt_lbl.text = " · ".join(notes) if notes.size() <= 1 else "\n".join(notes)
+		nt_txt = " · ".join(notes) if notes.size() <= 1 else "\n".join(notes)
+		nt_lbl.text = nt_txt
 	var cap_lbl := cd.get("slot_cap") as Label
 	if cap_lbl != null:
 		cap_lbl.text = "능력 카드" if names.size() <= 1 else "능력 카드 %d장" % names.size()
+	# v0.8.160: 이름·효과 문구를 칸 안 남은 영역(239~313)에 세로 가운데로 모은다 (빈 칸이면 안내 문구)
+	var has_any: bool = names.size() > 0
+	var nm_wrap: bool = names.size() > 1
+	nm_lbl.visible = has_any
+	nm_lbl.clip_text = not nm_wrap
+	nm_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if nm_wrap else TextServer.AUTOWRAP_OFF
+	nm_lbl.vertical_alignment = VERTICAL_ALIGNMENT_TOP if nm_wrap else VERTICAL_ALIGNMENT_CENTER
+	var nm_h: float = 24.0
+	if nm_wrap:
+		nm_h = clampf(_card_text_h(nm_lbl, nm_lbl.text, 188.0, nm_fs, true) + 2.0, 24.0, 44.0)
+	var nt_h: float = 0.0
+	if nt_lbl != null:
+		nt_lbl.visible = has_any and nt_txt != ""
+		if nt_lbl.visible:
+			nt_h = clampf(_card_text_h(nt_lbl, nt_txt, 188.0, 10, true) + 2.0, 16.0, 50.0)
+	var empt := cd.get("empty") as Label
+	if empt != null:
+		empt.visible = not has_any
+	var total: float = nm_h + (4.0 + nt_h if nt_h > 0.0 else 0.0)
+	var area_top: float = 239.0
+	var area_bot: float = 313.0
+	var y0: float = area_top + maxf(0.0, (area_bot - area_top - total) * 0.5)
+	nm_lbl.position = Vector2(26.0, y0)
+	nm_lbl.size = Vector2(188.0, nm_h)
+	if nt_lbl != null and nt_lbl.visible:
+		nt_lbl.position = Vector2(26.0, y0 + nm_h + 4.0)
+		nt_lbl.size = Vector2(188.0, nt_h)
+	if empt != null:
+		empt.position = Vector2(26.0, area_top + (area_bot - area_top - 28.0) * 0.5)
+		empt.size = Vector2(188.0, 28.0)
+
+## v0.8.160: 카드 칸 글자 높이 측정 (줄바꿈 포함)
+func _card_text_h(lbl: Label, txt: String, width: float, fs: int, wrap: bool) -> float:
+	if txt == "" or lbl == null:
+		return 0.0
+	var f: Font = lbl.get_theme_font("font")
+	if f == null:
+		return float(fs) * 1.4
+	if not wrap:
+		return f.get_height(fs)
+	var sz: Vector2 = f.get_multiline_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, width, fs)
+	if sz.y <= 0.0:
+		sz.y = float(fs) * 1.5
+	return sz.y
 
 ## 보드의 화면상 사각형 — _apply_fit 변환 포함 (v0.8.107)
 func _board_screen_rect() -> Rect2:
