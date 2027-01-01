@@ -322,6 +322,7 @@ var turn_ind_b: ColorRect
 var clock_lbl: Label
 var dice_overlay: Node2D
 var dice_num: Label
+var _dice_team: int = Board.Team.A   # v0.8.151: 지금 굴리는 주사위의 팀 — 그 팀 유니폼 색으로 칠한다 (A 빨강 / B 파랑)
 var dice_animating := false
 var kickoff_mode := false
 var pass_cells: Dictionary = {}
@@ -419,9 +420,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.150 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.151 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.150 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.151 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1312,16 +1313,18 @@ func _build_ui() -> void:
 	dice_overlay.visible = false
 	dice_overlay.position = _cell_to_px(Vector2i(4, 7))
 	dice_overlay.draw.connect(func() -> void:
+		# v0.8.151: 굴리는 팀의 유니폼 색 — A 빨강 / B 파랑
 		var sz := 44.0
-		dice_overlay.draw_rect(Rect2(Vector2(-sz / 2, -sz / 2), Vector2(sz, sz)), Color(1, 1, 1, 0.97))
-		dice_overlay.draw_rect(Rect2(Vector2(-sz / 2, -sz / 2), Vector2(sz, sz)), Color(0.1, 0.1, 0.1), false, 3)
+		var dc: Color = Color(0.84, 0.23, 0.23) if _dice_team == Board.Team.A else Color(0.23, 0.44, 0.84)
+		dice_overlay.draw_rect(Rect2(Vector2(-sz / 2, -sz / 2), Vector2(sz, sz)), dc)
+		dice_overlay.draw_rect(Rect2(Vector2(-sz / 2, -sz / 2), Vector2(sz, sz)), Color(1, 1, 1, 0.9), false, 3)
 	)
 	add_child(dice_overlay)
 	dice_num = Label.new()
 	dice_num.position = Vector2(-22, -16)
 	dice_num.size = Vector2(44, 32)
 	dice_num.add_theme_font_size_override("font_size", 24)
-	dice_num.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	dice_num.add_theme_color_override("font_color", Color(1, 1, 1))   # v0.8.151: 팀 색 바탕 위 흰 숫자
 	dice_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dice_overlay.add_child(dice_num)
 
@@ -1614,7 +1617,9 @@ func _input(event: InputEvent) -> void:
 					if bool(r2.get("auto", false)):
 						tackle_cont.call()   # v0.8.138: 1 vs 10 — 주사위 없음
 					else:
-						_dice_then(Dice.last_eye, Dice.last_is_sum, tackle_cont)
+						# v0.8.151: 주사위 색 = 굴리는 팀 (수비수가 굴리는 경우면 상대 팀 색)
+						var t_roller: int = occupant.team if str(r2.get("roller", "")) == "carrier" else selected_player.team
+						_dice_then(Dice.last_eye, Dice.last_is_sum, tackle_cont, 1.8, t_roller)
 				elif tm.ball.owner == selected_player:
 					var att: Player = selected_player
 					var dfn: Player = occupant
@@ -1716,7 +1721,15 @@ func _do_shot() -> void:
 		return
 
 	# ① 거리 주사위 모션 확정 → ② 결과 목적지로 공 비행 → ③ 결과 연출 (v0.8.6)
-	_dice_then(Dice.last_eye, Dice.last_is_sum, func() -> void:
+	# v0.8.151: 주사위 색 = 굴리는 팀 (경로 수비 차단은 basis def, GK 저지는 언제나 수비 팀)
+	var s_roller: int = shooter.team
+	if res.has("gk_eye") or str(res.get("reason", "")) == "gk_save":
+		s_roller = 1 - shooter.team
+	elif str(res.get("reason", "")) == "intercepted" and str(res.get("basis", "")) == "def":
+		var s_blk = res.get("ball_owner")
+		if s_blk != null:
+			s_roller = s_blk.team
+	var shot_done := func() -> void:
 		resolving = false
 		if res.get("goal") == true:
 			# 골 — 공이 공격 골대로 날아간 뒤 배너·포메이션 리셋
@@ -1741,7 +1754,8 @@ func _do_shot() -> void:
 					_update_info())
 			else:
 				_on_action_resolved(res)
-				_update_info())
+				_update_info()
+	_dice_then(Dice.last_eye, Dice.last_is_sum, shot_done, 1.8, s_roller)
 
 ## ── 체스 스타일 힌트: 파랑=이동 가능 칸, 빨강=태클/드리블 상대, 초록=패스 타깃 ──
 func _ensure_hints() -> void:
@@ -2136,7 +2150,13 @@ func _execute_pass(pt: Player) -> void:
 			_update_info())
 	if has_blocker:
 		# ① 차단 주사위 확정 → ② 공 비행 (단일 모션 체인)
-		_dice_then(Dice.last_eye, Dice.last_is_sum, finish)
+		# v0.8.151: 주사위 색 = 굴리는 팀 (패서 ATK < 수비 DEF 면 차단 수비수가 굴린다)
+		var p_roller: int = passer.team
+		if str(r.get("basis", "")) == "def":
+			var p_blk = r.get("interceptor")
+			if p_blk != null:
+				p_roller = p_blk.team
+		_dice_then(Dice.last_eye, Dice.last_is_sum, finish, 1.8, p_roller)
 	else:
 		# 차단 수비수 없음 — 주사위 없이 바로 공 비행 (§7 규정)
 		finish.call()
@@ -2394,9 +2414,12 @@ func _animate_dribble_fail(dribbler: Player, defender: Player, dur := 0.22) -> v
 	_animate_shake(defender)
 
 ## 주사위 굴리기 모션: 중앙 등장→회전하며 눈 교체→실제 눈 확정→페이드아웃 (v0.6.0 재작성판)
-func _on_dice_rolled(eye: int, is_sum: bool) -> void:
+func _on_dice_rolled(eye: int, is_sum: bool, team: int = -1) -> void:
 	if dice_overlay == null:
 		return
+	# v0.8.151: 굴리는 팀 색 — 지정이 없으면 지금 턴 팀
+	_dice_team = team if team >= 0 else tm.current_team
+	dice_overlay.queue_redraw()
 	dice_animating = true
 	dice_overlay.visible = true
 	dice_overlay.modulate.a = 1.0
@@ -2449,8 +2472,8 @@ func _show_card_animation(is_red: bool, on_done: Callable = Callable()) -> void:
 			on_done.call())
 
 ## 주사위 모션 재생 → 완료 후 콜백 실행 (모든 판정의 공통 순서: ①눈 확정 ②동작)
-func _dice_then(eye: int, is_sum: bool, on_done: Callable, wait := 1.8) -> void:
-	_on_dice_rolled(eye, is_sum)
+func _dice_then(eye: int, is_sum: bool, on_done: Callable, wait := 1.8, team: int = -1) -> void:
+	_on_dice_rolled(eye, is_sum, team)
 	get_tree().create_timer(wait).timeout.connect(on_done)
 
 ## 공 비행 모션 공용 — from→to 날아간 뒤 콜백
@@ -2535,7 +2558,9 @@ func _apply_dribble_result(att: Player, dfn: Player, eye: int, success: bool, au
 	if auto:
 		body.call()
 	else:
-		_dice_then(eye, false, body)
+		# v0.8.151: 주사위 색 = 굴리는 팀 (드리블러 ATK < 수비 DEF 면 수비수가 굴린다)
+		var d_roller: int = dfn.team if att.atk < dfn.def_ else att.team
+		_dice_then(eye, false, body, 1.8, d_roller)
 
 ## 드리블 실패 후: 공이 수비수에게 넘어간 것을 표시하고 상대 턴으로 전환 (§6)
 func _dribble_fail_turn_switch(defender: Player) -> void:
