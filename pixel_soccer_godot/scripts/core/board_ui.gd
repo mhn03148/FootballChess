@@ -403,6 +403,9 @@ var _donut_nodes: Array = []
 var _preview_on := false
 var _preview_goal := Vector2i(999, 999)
 var _shot_preview: Node2D = null
+var _gk_cover_id: int = -1              # v0.8.150: 슛 경로 미리보기에서 경로 위로 끌어낸 수비 GK id
+var _gk_cover_cell: Vector2i = Vector2i(-1, -1)   # GK 가 이동한 경로 칸 (연출용 — 데이터 위치는 그대로)
+var _gk_eye_node: Control = null        # v0.8.150: GK 저지 주사위 눈 배지
 var hand_open := false
 
 func _ready() -> void:
@@ -416,9 +419,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.149 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.150 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.149 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.150 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1764,6 +1767,7 @@ func _clear_hints() -> void:
 	eye_list.clear()
 	_shot_hint_cells.clear()
 	_shot_eyes_on = false
+	_clear_gk_cover()   # v0.8.150: 경로 미리보기 GK 연출 정리
 
 ## v0.8.122: 코너 브래킷 공용 빌더 — 선택한 선수(노랑) / 고정한 상대(청록) / 패스 대상(초록) / 접촉 대상(초록·빨강) 공통
 ##  · 옅은 셀 틴트 + 네 모서리 ㄱ자(팔 15px, 두께 4px, 어두운 받침) — 말을 가리지 않는다
@@ -3371,6 +3375,8 @@ func _show_shot_preview(goal_cell: Vector2i) -> void:
 	_preview_goal = goal_cell
 	# v0.8.124: 경로상 상대 선수에게 태클·드리블과 같은 성공 눈 배지 + 코너 브래킷
 	_show_shot_eyes(best["cells"])
+	# v0.8.150: GK 가 골키퍼 존 안에 있으면 경로 위로 자동 이동(연출) + GK 저지 주사위 눈 배지
+	_show_gk_cover(best["cells"], int(best["distance"]))
 
 ## 슛 경로 수비수 눈 배지 — 태클·드리블과 같은 방식: 코너 브래킷(굴리는 쪽 색) + 머리 위 눈 배지 (v0.8.124)
 ##  · 슛터 ATK vs 수비수 DEF — 초록 = 내가 굴려 DEF~ATK / 동률 그 눈 하나 / 빨강 = 상대가 굴려 1~DEF
@@ -3386,6 +3392,8 @@ func _show_shot_eyes(path_cells: Array) -> void:
 		var d: Player = _occupant_at(cell)
 		if d == null or d.team == selected_player.team:
 			continue
+		if d.is_goalkeeper() and board.in_gk_zone(d.pos, d.team):
+			continue   # v0.8.150: GK 존의 골키퍼는 GK 저지 전용 눈 배지(_show_gk_cover)로 따로 표시
 		var info: Dictionary = _roll_info_vals(selected_player.atk, d.def_)
 		eye_list.append({ "p": d, "a": int(info["a"]), "d": int(info["d"]) })
 		if not hint_nodes.has(cell):
@@ -3404,7 +3412,89 @@ func _clear_shot_eyes() -> void:
 	_shot_hint_cells.clear()
 	_shot_eyes_on = false
 	eye_list.clear()
+	_clear_gk_cover()   # v0.8.150
 	_rebuild_contact_eyes()
+
+## v0.8.150: 수비 GK 가 골키퍼 존(골키퍼 라인) 안에 있으면 슛 경로 위로 자동으로 이동하는 연출 +
+## GK 저지 주사위 눈 배지. GK 는 경로와 무관하게 저지 판정을 하므로(v0.8.20) 경로상 가장 골문에 가까운
+## GK 존 칸으로 미끄러져 들어간다. 실제 데이터 위치(gk.pos)는 바꾸지 않는다 — 미리보기 연출 전용.
+func _show_gk_cover(path_cells: Array, distance: int) -> void:
+	_clear_gk_cover()
+	if selected_player == null or tm == null or board == null:
+		return
+	var gk: Player = tm._find_goalkeeper_of(1 - selected_player.team)
+	if gk == null or not gk.is_on_field():
+		return
+	if not board.in_gk_zone(gk.pos, gk.team):
+		return   # 골키퍼 존 밖이면 저지 주사위 자체가 없다 (v0.8.20)
+	# 경로 중 GK 존에 드는 칸 — 골문에 가장 가까운 칸
+	var target := Vector2i(-1, -1)
+	var best_d: int = 999
+	var def_y: int = int(board.defend_goal_y[gk.team])
+	for c: Vector2i in path_cells:
+		if not board.in_gk_zone(c, gk.team):
+			continue
+		var dd: int = absi(c.y - def_y)
+		if dd < best_d:
+			best_d = dd
+			target = c
+	if target == Vector2i(-1, -1):
+		return
+	_ensure_hints()
+	_gk_cover_id = gk.id
+	_gk_cover_cell = target
+	var node: Node2D = piece_nodes.get(gk.id)
+	if node != null and node.visible and gk.pos != target:
+		var tw := create_tween()
+		tw.tween_property(node, "position", _cell_to_px(target), 0.22) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_show_gk_eye_badge(gk, target, distance)
+
+## v0.8.150: GK 저지 주사위 눈 배지 — 골 눈 = 5 ~ (슈터 ATK − 거리 보정 제거 수)
+##  · 초록 = 이 눈이 나오면 골 (GK 를 뚫는 눈) · 골 눈이 5 미만이면 "골 불가" 캡슐
+func _show_gk_eye_badge(gk: Player, cell: Vector2i, distance: int) -> void:
+	if hint_root == null or selected_player == null:
+		return
+	var rem: int = Rules._gk_range_removal(distance)
+	var high: int = selected_player.atk - rem
+	var grid := EyeChipGrid.new()
+	_no_mouse(grid)
+	if high < 5:
+		grid.auto_text = "골 불가"
+		grid.col = Color(1.0, 0.36, 0.36, 1.0)
+	else:
+		var eyes: Array = []
+		for e: int in range(5, mini(high, 10) + 1):
+			eyes.append(e)
+		grid.eyes = eyes
+		grid.col = Color(0.45, 0.96, 0.55, 1.0)
+		grid.range_text = "%d~%d" % [5, mini(high, 10)]
+	var gs: Vector2 = grid.total_size()
+	grid.custom_minimum_size = gs
+	grid.size = gs
+	grid.position = (_cell_to_px(cell) + Vector2(-gs.x / 2.0, -10.0 - gs.y)).round()
+	grid.z_index = 25
+	grid.pivot_offset = Vector2(gs.x / 2.0, gs.y)
+	grid.scale = Vector2(0.72, 0.72)
+	grid.modulate = Color(1, 1, 1, 0)
+	hint_root.add_child(grid)
+	var tw := grid.create_tween().set_parallel(true)
+	tw.tween_property(grid, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(grid, "modulate:a", 1.0, 0.10)
+	_gk_eye_node = grid
+
+## v0.8.150: GK 경로 커버 연출 정리 — GK 말을 제자리(데이터 위치)로 되돌리고 눈 배지 제거
+func _clear_gk_cover() -> void:
+	if _gk_eye_node != null and is_instance_valid(_gk_eye_node):
+		_gk_eye_node.queue_free()
+	_gk_eye_node = null
+	if _gk_cover_id != -1:
+		var gk: Player = _player_by_id(_gk_cover_id)
+		var node: Node2D = piece_nodes.get(_gk_cover_id)
+		if gk != null and node != null and node.visible:
+			node.position = _cell_to_px(gk.pos)
+	_gk_cover_id = -1
+	_gk_cover_cell = Vector2i(-1, -1)
 
 func _clear_shot_preview() -> void:
 	if _shot_preview != null:
@@ -3431,6 +3521,8 @@ func _toggle_shot_path(sel: Player) -> void:
 	_ensure_path_dots()
 	path_dots.visible = true
 	path_dots.queue_redraw()
+	# v0.8.150: GK 가 골키퍼 존 안에 있으면 이 경로로 자동 이동(연출) + GK 저지 주사위 눈 배지
+	_show_gk_cover(cells, cells.size() + 1)
 
 func _ensure_path_dots() -> void:
 	if path_dots != null:
@@ -3449,6 +3541,7 @@ func _clear_path_dots() -> void:
 	if path_dots != null:
 		path_dots.visible = false
 		path_dots.queue_redraw()
+	_clear_gk_cover()   # v0.8.150
 
 ## 2칸 이동의 중간 칸 탐색 — from의 8이웃 중 비어 있고 to와 인접한 첫 칸 (v0.8.17)
 func _two_step_mid(from: Vector2i, to: Vector2i) -> Vector2i:
