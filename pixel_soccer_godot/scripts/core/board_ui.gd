@@ -494,7 +494,7 @@ var _gk_cover_id: int = -1              # v0.8.150: 슛 경로 미리보기의 �
 var _gk_cover_cell: Vector2i = Vector2i(-1, -1)   # v0.8.152: GK 가 막을 때 점프해 들어갈 경로 칸 (골문에 가장 가까운 GK 존 칸)
 var _gk_eye_node: Control = null        # v0.8.150: GK 저지 주사위 눈 배지
 var _gk_jumping: bool = false           # v0.8.152: GK 선방 점프 애니메이션 재생 중
-const GK_SAVE_JUMP_TIME := 0.56         # v0.8.153: GK 선방 점프(솟구침→접근→착지 스쿼시→팔 내림) 길이(초)
+const GK_SAVE_JUMP_TIME := 0.74         # v0.8.171: GK 선방 다이빙(발사→날아가 눕기→착지·먼지→누워 머묾→일어서기) 길이(초)
 const GK_SAVE_JUMP_RETURN := 0.24       # v0.8.153: 막은 칸으로 못 옮길 때 제자리 복귀에 드는 추가 시간(초)
 var _gk_arms: Array = []                 # v0.8.153: 선방 점프 동안 GK 말에 붙는 팔 오버레이 [왼팔, 오른팔]
 var hand_open := false
@@ -510,9 +510,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.170 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.171 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.170 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.171 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1881,6 +1881,10 @@ func _do_shot() -> void:
 				save_cell = _gk_save_jump_target(shooter)
 				save_stay = _gk_cell_free_for(fly_to, save_cell)
 				save_dur = _gk_save_jump(fly_to, save_cell, save_stay)
+				# v0.8.171: 세이브 직후 공 데이터 위치도 GK 가 다이빙해 들어갈 칸으로 — 공 마커가
+				#  점프 전 칸에 남아 '공은 옛 자리, GK 는 새 자리'가 되던 버그 수정
+				if save_dur > 0.0 and save_stay and tm != null and tm.ball != null and tm.ball.owner == fly_to:
+					tm.ball.pos = save_cell
 			if fly_to != null and fly_to != shooter:
 				# 세이브/차단 — 결과 수령자(상대 GK·수비수) 칸으로 공 비행
 				var fly_px: Vector2 = _cell_to_px(save_cell) if (save_dur > 0.0 and save_stay) else _cell_to_px(fly_to.pos)
@@ -3889,9 +3893,11 @@ func _gk_save_jump_target(shooter: Player) -> Vector2i:
 		target = Vector2i(clampi(gc.x, Board.GOAL_WIDTH_MIN, Board.GOAL_WIDTH_MAX), zone_y)
 	return target
 
-## v0.8.152: GK 선방 점프 — 막은 순간 골키퍼 말이 그 경로 칸으로 포물선 점프해 막는다
-## v0.8.153: 팔 동작(솟구칠 때 양팔을 벌려 뻗고 착지 후 내림) + 착지 모션(납작 스쿼시·튀어오름·흙먼지)
-##  · stay = true 면 착지한 그 칸에 그대로 자리 잡는다(제자리 복귀 없음, 데이터 gk.pos 도 그 칸으로).
+## v0.8.152: GK 선방 점프 — 막은 순간 골키퍼 말이 그 경로 칸으로 다이빙해 막는다
+## v0.8.171: '점프' → '다이빙(넘어지듯이)' — 몸을 목표 칸 쪽으로 눕히며 날아가 바닥에 누워 머물다 일어선다
+##  · 좌우 다이빙은 몸을 크게 눕히고(~77°), 위아래 다이빙은 앞으로 넘어지듯 살짝 기울인다
+##  · 팔 오버레이(양팔을 목표 쪽으로 뻗음) + 착지 먼지 + 누운 자세 → 일어서기
+##  · stay = true 면 착지한 그 칸에 그대로 자리 잡는다(제자리 복귀 없음, 데이터 gk.pos·공 위치도 그 칸으로).
 ##  · 반환값 = 전체 연출 길이(초). 연출을 못 했으면 0.0.
 func _gk_save_jump(gk: Player, cell: Vector2i, stay: bool = true) -> float:
 	if gk == null or cell == Vector2i(-1, -1):
@@ -3907,58 +3913,62 @@ func _gk_save_jump(gk: Player, cell: Vector2i, stay: bool = true) -> float:
 	var vis: Node2D = _piece_vis(gk)
 	var base_scale: Vector2 = vis.scale if vis != null else Vector2.ONE
 	var base_pos: Vector2 = vis.position if vis != null else Vector2.ZERO
-	# ① 팔 오버레이 — 점프 동안만 보이는 양팔 (접힘 → 위로 활짝 → 착지 후 내려 페이드)
+	# v0.8.171: 다이빙 방향 — 목표 칸 쪽으로 몸을 눕힌다 (라디안, +는 시계 방향 = 오른쪽으로 눕기)
+	var delta: Vector2 = tgt - home
+	var lay: float = 0.0
+	if absf(delta.x) >= absf(delta.y):
+		lay = signf(delta.x) * 1.35     # 좌우 다이빙 — 거의 눕는다 (~77°)
+	elif delta.y != 0.0:
+		lay = signf(delta.y) * 0.45     # 위아래 다이빙 — 앞으로 넘어지듯 기울인다 (~26°)
+	# ① 팔 오버레이 — 다이빙 동안 목표 쪽으로 뻗는 양팔 (접힘 → 뻗음 → 머무는 동안 유지 → 내리며 페이드)
 	_gk_make_arms(gk, node)
 	for arm: ColorRect in _gk_arms:
 		if not is_instance_valid(arm):
 			continue
 		var side: float = -1.0 if int(arm.get_meta("side", -1)) < 0 else 1.0
 		var atw := arm.create_tween()
-		atw.tween_property(arm, "rotation", -side * 0.95, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		atw.parallel().tween_property(arm, "scale", Vector2(1.0, 1.0), 0.14) \
+		atw.tween_property(arm, "rotation", -side * 0.95, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		atw.parallel().tween_property(arm, "scale", Vector2(1.0, 1.0), 0.12) \
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		atw.tween_property(arm, "rotation", -side * 1.25, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		atw.parallel().tween_property(arm, "scale", Vector2(1.0, 1.10), 0.12) \
+		atw.tween_property(arm, "rotation", -side * 1.25, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		atw.parallel().tween_property(arm, "scale", Vector2(1.0, 1.14), 0.14) \
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		atw.tween_interval(0.05)
-		atw.tween_property(arm, "rotation", -side * 0.50, 0.10).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-		atw.parallel().tween_property(arm, "scale", Vector2(1.0, 0.62), 0.10) \
+		# v0.8.171: 누워 머무는 동안(≈0.32s)까지만 뻗어 있고, 일어서기 시작(0.52s) 전에 접히며 사라진다
+		atw.tween_interval(0.06)
+		atw.tween_property(arm, "rotation", -side * 0.40, 0.10).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		atw.parallel().tween_property(arm, "scale", Vector2(1.0, 0.60), 0.10) \
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-		atw.tween_property(arm, "modulate:a", 0.0, 0.12)
+		atw.parallel().tween_property(arm, "modulate:a", 0.0, 0.10)
 		atw.tween_callback(func() -> void: arm.queue_free())
-	# ② 몸 — 포물선 점프 → 착지 스쿼시&스트레치 → (복귀 시에만) 홈으로
+	# ② 몸 — 발사(살짝 뜨며 기울기) → 목표 칸으로 날아가 눕기 → 착지(먼지·반동) → 누워 머묾 → 일어서기 → (복귀 시에만) 홈으로
 	var tw := create_tween()
-	tw.tween_property(node, "position", (home + tgt) * 0.5 + Vector2(0, -26), 0.14) \
+	tw.tween_property(node, "position", home + delta * 0.30 + Vector2(0, -16), 0.12) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(node, "scale", Vector2(1.06, 0.94), 0.14) \
+	tw.parallel().tween_property(node, "rotation", lay * 0.50, 0.12) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tw.tween_property(node, "position", tgt + Vector2(0, -8), 0.12) \
+	tw.parallel().tween_property(node, "scale", Vector2(1.06, 0.96), 0.12) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(node, "position", tgt + Vector2(0, 2), 0.15) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(node, "scale", Vector2(1.0, 1.0), 0.12) \
+	tw.parallel().tween_property(node, "rotation", lay, 0.15) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-	tw.tween_property(node, "position", tgt, 0.05)
-	# 착지 모션 — 발밑 흙먼지 + 납작하게 눌렸다가 다시 튀어오름
+	tw.parallel().tween_property(node, "scale", Vector2(1.12, 0.86), 0.15) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	# 착지 — 발밑 흙먼지 + 눕는 반동 (살짝 더 눌렸다가 바닥에 눕는다)
 	tw.tween_callback(func() -> void: _spawn_dust(tgt))
-	if vis != null:
-		tw.tween_property(vis, "scale", base_scale * Vector2(1.18, 0.80), 0.06) \
-			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		tw.parallel().tween_property(vis, "position:y", base_pos.y + 5.0, 0.06) \
-			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		tw.tween_property(vis, "scale", base_scale * Vector2(0.95, 1.07), 0.07) \
-			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		tw.parallel().tween_property(vis, "position:y", base_pos.y - 2.0, 0.07) \
-			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		tw.tween_property(vis, "scale", base_scale, 0.07).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		tw.parallel().tween_property(vis, "position:y", base_pos.y, 0.07) \
-			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	else:
-		tw.tween_interval(0.20)
-	tw.tween_interval(0.05)
+	tw.tween_property(node, "position", tgt + Vector2(0, 4), 0.05).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(node, "scale", Vector2(1.16, 0.82), 0.05).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(0.20)   # 바닥에 누워 잠깐 머묾
+	# 일어서기 — 몸을 세우며 원래 자세·크기로 (살짝 반동)
+	tw.tween_property(node, "rotation", 0.0, 0.17).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(node, "scale", Vector2.ONE, 0.17).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(node, "position", tgt, 0.17).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(0.04)
 	var dur: float = GK_SAVE_JUMP_TIME
 	if not stay:
 		# 막은 칸으로 옮길 수 없을 때(다른 선수가 서 있음)만 제자리로 돌아온다
 		dur += GK_SAVE_JUMP_RETURN
-		tw.tween_property(node, "position", (tgt + home) * 0.5 + Vector2(0, -18), 0.12) \
+		tw.tween_property(node, "position", (tgt + home) * 0.5 + Vector2(0, -14), 0.12) \
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		tw.tween_property(node, "position", home, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func() -> void:
@@ -3966,9 +3976,12 @@ func _gk_save_jump(gk: Player, cell: Vector2i, stay: bool = true) -> float:
 			vis.scale = base_scale
 			vis.position = base_pos
 		node.scale = Vector2.ONE
+		node.rotation = 0.0
 		_gk_jumping = false
 		if stay:
 			gk.pos = cell   # v0.8.153: 막은 칸에 그대로 자리 잡는다 (제자리 복귀 없음)
+			if tm != null and tm.ball != null and tm.ball.owner == gk:
+				tm.ball.pos = cell   # v0.8.171: 공 데이터 위치도 GK 와 함께 이동
 		node.position = _cell_to_px(gk.pos))
 	return dur
 
