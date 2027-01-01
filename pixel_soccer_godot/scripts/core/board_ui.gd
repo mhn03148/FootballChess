@@ -376,6 +376,9 @@ var eye_list: Array = []                 # 현재 표시 중인 눈 배지 대�
 var _shot_hint_cells: Array[Vector2i] = []   # 슛 경로 프리뷰가 추가한 코너 브래킷 셀 (v0.8.124)
 var _pass_path_nodes: Array = []         # 패스 모드 경로 점선 표시 노드들 (v0.8.125)
 var _shot_eyes_on := false               # 슛 경로 눈 배지 표시 중 여부 (v0.8.124)
+var _contact_hint_cells: Array[Vector2i] = []   # v0.8.170: 접촉(드리블·태클) 대상 코너 브래킷 셀 — 슛 경로 표시 중 숨김용
+var _contact_marks_hidden := false              # v0.8.170: 슛 경로 표시 때문에 접촉 안내를 숨겨 둔 상태
+var _hidden_contact_cells: Array[Vector2i] = [] # v0.8.170: 숨길 때의 접촉 브래킷 셀 스냅샷 — 닫으면 그대로 복원
 var _contact_hover_id: int = -1          # 마우스가 올라가 있는 대상 id — 이 대상만 주사위 배지로 확대
 var pass_mode := false
 var swapping := false
@@ -507,9 +510,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.169 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.170 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.169 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.170 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1930,6 +1933,9 @@ func _clear_hints() -> void:
 	eye_list.clear()
 	_shot_hint_cells.clear()
 	_shot_eyes_on = false
+	_contact_hint_cells.clear()   # v0.8.170
+	_hidden_contact_cells.clear()  # v0.8.170
+	_contact_marks_hidden = false  # v0.8.170
 	_clear_gk_cover()   # v0.8.150: 경로 미리보기 GK 연출 정리
 
 ## v0.8.122: 코너 브래킷 공용 빌더 — 선택한 선수(노랑) / 고정한 상대(청록) / 패스 대상(초록) / 접촉 대상(초록·빨강) 공통
@@ -2142,26 +2148,11 @@ func _show_move_hints() -> void:
 			var c: Vector2i = selected_player.pos + Vector2i(dx, dy)
 			if not board.in_play(c):
 				continue
-			var occ: Player = _occupant_at(c)
-			if occ == null:
+			if _occupant_at(c) == null:
 				_set_hint(c, Color(0.25, 0.55, 1.0, 0.4))
-			elif occ.team != selected_player.team:
-				# v0.8.114: 공 소유 선수의 드리블이 이번 턴에 소진됐으면 드리블 대상(상대 칸) 힌트 미표시
-				if selected_player == tm.ball.owner and tm.dribble_used:
-					continue
-				# v0.8.166: 골키퍼 머리 위 성공 눈 배지(1~5) 삭제 — GK 는 슛 저지 전용 배지만 쓴다
-				if occ.is_goalkeeper():
-					_set_hint(c, Color(0.95, 0.95, 0.95, 0.95), true)
-					continue
-				# v0.8.121: 꽉 찬 검정 테두리 → 상태 색 코너 브래킷 (초록=내 굴림 / 빨강=상대 굴림, 머리 위 배지 색과 동일)
-				var cinfo: Dictionary = _contact_roll_info(selected_player, occ)
-				var bcol: Color = cinfo["col"] if not cinfo.is_empty() else Color(0.95, 0.95, 0.95, 1.0)
-				_set_hint(c, Color(bcol.r, bcol.g, bcol.b, 0.95), true)
-				if not cinfo.is_empty():
-					contact_targets.append(occ)
 
-	# v0.8.121: 대상이 하나면 주사위 배지, 여럿이면 요약 캡슐 + 호버 대상만 확대
-	_rebuild_contact_eyes()
+	# v0.8.121/170: 접촉 대상(드리블·태클 가능 상대) 코너 브래킷 + 성공 눈 배지 — 빈 칸 힌트와 분리
+	_show_contact_marks()
 
 	# 공 미소유 선수 — 2칸 이동 힌트(옅은 파랑): 직선·대각 혼합 2스텝, 중간 칸 비어 있어야 함 (v0.8.17)
 	if tm.ball.owner != selected_player and tm.moves_left > 0:
@@ -2172,6 +2163,89 @@ func _show_move_hints() -> void:
 				var c2: Vector2i = selected_player.pos + Vector2i(dx2, dy2)
 				if board.in_play(c2) and _occupant_at(c2) == null and _two_step_mid(selected_player.pos, c2) != Vector2i(999, 999):
 					_set_hint(c2, Color(0.25, 0.55, 1.0, 0.22))
+
+## v0.8.170: 접촉(드리블·태클) 대상 한 칸 — 상대 칸 코너 브래킷 + 대상 목록 기록 (빈 칸 이동 힌트와 분리)
+func _add_contact_bracket(occ: Player, c: Vector2i) -> void:
+	# v0.8.114: 공 소유 선수의 드리블이 이번 턴에 소진됐으면 드리블 대상(상대 칸) 힌트 미표시
+	if selected_player == tm.ball.owner and tm.dribble_used:
+		return
+	# v0.8.166: 골키퍼 머리 위 성공 눈 배지(1~5) 삭제 — GK 는 슛 저지 전용 배지만 쓴다
+	if occ.is_goalkeeper():
+		_set_hint(c, Color(0.95, 0.95, 0.95, 0.95), true)
+		_contact_hint_cells.append(c)
+		return
+	# v0.8.121: 꽉 찬 검정 테두리 → 상태 색 코너 브래킷 (초록=내 굴림 / 빨강=상대 굴림, 머리 위 배지 색과 동일)
+	var cinfo: Dictionary = _contact_roll_info(selected_player, occ)
+	var bcol: Color = cinfo["col"] if not cinfo.is_empty() else Color(0.95, 0.95, 0.95, 1.0)
+	_set_hint(c, Color(bcol.r, bcol.g, bcol.b, 0.95), true)
+	_contact_hint_cells.append(c)
+	if not cinfo.is_empty():
+		contact_targets.append(occ)
+
+## v0.8.170: 선택 선수의 인접 상대(드리블·태클 대상) 브래킷 + 성공 눈 배지 표시 (호버 확대 포함)
+##  슛 경로를 켜는 동안에는 _hide_contact_marks() 로 숨기고, 끄면 이 함수로 복원한다.
+func _show_contact_marks() -> void:
+	if selected_player == null or game_over or hint_root == null:
+		return
+	if selected_player.moved_this_turn or tm.moves_left <= 0:
+		return
+	if tm.state == tm.State.GOAL_KICK and selected_player == tm.ball.owner:
+		return
+	contact_targets.clear()
+	_contact_hint_cells.clear()
+	_hidden_contact_cells.clear()
+	for dx: int in range(-1, 2):
+		for dy: int in range(-1, 2):
+			if dx == 0 and dy == 0:
+				continue
+			var c: Vector2i = selected_player.pos + Vector2i(dx, dy)
+			if not board.in_play(c):
+				continue
+			var occ: Player = _occupant_at(c)
+			if occ == null or occ.team == selected_player.team:
+				continue
+			_add_contact_bracket(occ, c)
+	_contact_marks_hidden = false
+	# v0.8.121: 대상이 하나면 주사위 배지, 여럿이면 요약 캡슐 + 호버 대상만 확대
+	_rebuild_contact_eyes()
+
+## v0.8.170: 슛 경로 표시 중 — 드리블·태클 가능 주사위 안내(코너 브래킷 + 머리 위 눈 배지)를 숨긴다.
+##  contact_targets 는 남겨 두어, 경로를 닫으면 _show_contact_marks() 가 그대로 복원한다.
+func _hide_contact_marks() -> void:
+	if _contact_marks_hidden:
+		return
+	# 숨기기 직전 상태를 스냅샷 — 경로를 닫으면 '숨겼던 그대로' 되돌린다 (지금 선택된 선수 기준으로 새로 만들지 않음)
+	_hidden_contact_cells.clear()
+	for c0: Vector2i in _contact_hint_cells:
+		_hidden_contact_cells.append(c0)
+		if hint_nodes.has(c0):
+			hint_nodes[c0].queue_free()
+			hint_nodes.erase(c0)
+	_contact_hint_cells.clear()
+	for k2: int in contact_eye_nodes:
+		contact_eye_nodes[k2].queue_free()
+	contact_eye_nodes.clear()
+	eye_list.clear()
+	_contact_hover_id = -1
+	_contact_marks_hidden = true
+
+## v0.8.170: 숨겨 둔 접촉 안내를 스냅샷 그대로 복원 (슛 경로 미리보기가 아닐 때만)
+func _restore_contact_marks() -> void:
+	if not _contact_marks_hidden:
+		return
+	_contact_marks_hidden = false
+	var cells: Array[Vector2i] = _hidden_contact_cells.duplicate()
+	_hidden_contact_cells.clear()
+	contact_targets.clear()
+	_contact_hint_cells.clear()
+	if selected_player == null or game_over or hint_root == null:
+		return
+	for c0: Vector2i in cells:
+		var occ: Player = _occupant_at(c0)
+		if occ == null or occ.team == selected_player.team:
+			continue
+		_add_contact_bracket(occ, c0)
+	_rebuild_contact_eyes()
 
 ## 패스 경로 점선 표시 정리 (v0.8.125)
 func _clear_pass_paths() -> void:
@@ -3652,6 +3726,8 @@ func _show_shot_preview(goal_cell: Vector2i) -> void:
 func _show_shot_eyes(path_cells: Array) -> void:
 	if selected_player == null or hint_root == null:
 		return
+	# v0.8.170: 슛 경로 주사위 값만 보여준다 — 드리블·태클 가능 주사위(접촉 대상 브래킷·눈 배지)는 숨김
+	_hide_contact_marks()
 	for c0: Vector2i in _shot_hint_cells:
 		if hint_nodes.has(c0):
 			hint_nodes[c0].queue_free()
@@ -3682,7 +3758,7 @@ func _clear_shot_eyes() -> void:
 	_shot_eyes_on = false
 	eye_list.clear()
 	_clear_gk_cover()   # v0.8.150
-	_rebuild_contact_eyes()
+	_restore_contact_marks()   # v0.8.170: 숨겼던 접촉(드리블·태클) 브래킷·눈 배지를 그대로 복원
 
 ## v0.8.150: 수비 GK 가 골키퍼 존(골키퍼 라인) 안에 있으면 슛 경로 위로 자동으로 이동하는 연출 +
 ## GK 저지 주사위 눈 배지. GK 는 경로와 무관하게 저지 판정을 하므로(v0.8.20) 경로상 가장 골문에 가까운
@@ -3964,6 +4040,7 @@ func _toggle_shot_path(sel: Player) -> void:
 	path_dots.queue_redraw()
 	# v0.8.150: GK 가 골키퍼 존 안에 있으면 이 경로로 자동 이동(연출) + GK 저지 주사위 눈 배지
 	_show_gk_cover(cells, int(best.get("distance", cells.size() + 1)), best["goal"])
+	_hide_contact_marks()   # v0.8.170: 슛 경로 주사위(슈터·수비·GK)만 — 드리블·태클 가능 주사위 안내는 숨김
 
 func _ensure_path_dots() -> void:
 	if path_dots != null:
@@ -3983,6 +4060,8 @@ func _clear_path_dots() -> void:
 		path_dots.visible = false
 		path_dots.queue_redraw()
 	_clear_gk_cover()   # v0.8.150
+	if not _preview_on:
+		_restore_contact_marks()   # v0.8.170: 슛 경로 표시로 숨겼던 접촉 안내 복원
 
 ## 2칸 이동의 중간 칸 탐색 — from의 8이웃 중 비어 있고 to와 인접한 첫 칸 (v0.8.17)
 func _two_step_mid(from: Vector2i, to: Vector2i) -> Vector2i:
