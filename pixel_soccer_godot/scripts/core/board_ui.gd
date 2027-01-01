@@ -346,6 +346,9 @@ var dice_overlay2: Node2D    # v0.8.164: 두 번째 주사위 — 두 번 연속
 var dice_num2: Label
 var _dice_team: int = Board.Team.A   # v0.8.151: 지금 굴리는 주사위의 팀 — 그 팀 유니폼 색으로 칠한다 (A 빨강 / B 파랑)
 var dice_animating := false
+var _dice_gen: int = 0        # v0.8.165: 주사위 모션 세대 — 새 굴림이 시작되면 이전 트윈·콜백은 무시
+var _dice_tween: Tween = null
+const DICE_SIDE_DX := 42.0    # v0.8.165: 주사위를 대결하는 선수 오른쪽에 띄우는 거리(px)
 var kickoff_mode := false
 var pass_cells: Dictionary = {}
 var selected_player: Player = null
@@ -449,9 +452,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.164 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.165 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.164 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.165 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1679,7 +1682,9 @@ func _input(event: InputEvent) -> void:
 					else:
 						# v0.8.151: 주사위 색 = 굴리는 팀 (수비수가 굴리는 경우면 상대 팀 색)
 						var t_roller: int = occupant.team if str(r2.get("roller", "")) == "carrier" else selected_player.team
-						_dice_then(Dice.last_eye, Dice.last_is_sum, tackle_cont, 1.8, t_roller)
+						# v0.8.165: 주사위는 굴리는 선수(대결하는 선수) 오른쪽에
+						var t_anchor: Player = occupant if str(r2.get("roller", "")) == "carrier" else selected_player
+						_dice_then(Dice.last_eye, Dice.last_is_sum, tackle_cont, 1.8, t_roller, 0, _cell_to_px(t_anchor.pos))
 				elif tm.ball.owner == selected_player:
 					var att: Player = selected_player
 					var dfn: Player = occupant
@@ -1835,9 +1840,15 @@ func _do_shot() -> void:
 			else:
 				_on_action_resolved(res)
 				_update_info()
-	var s_eye2: int = int(res.get("eye2", 0))
-	# v0.8.164: 두 번 굴림이면 주사위 두 개가 차례로 굴러가므로 대기를 길게
-	_dice_then(int(res.get("eye", Dice.last_eye)), Dice.last_is_sum, shot_done, 2.6 if s_eye2 > 0 else 1.8, s_roller, s_eye2)
+	var s_seq: Array = res.get("roll_seq", [])
+	if not s_seq.is_empty():
+		# v0.8.165: 슛 주사위 순차 연출 — 공격자에서 가까운 수비수부터 한 명씩, 통과하면 다음 주사위로
+		_play_shot_rolls(s_seq, shot_done)
+	elif res.has("eye") and int(res.get("rolls", 0)) > 0:
+		var s_eye2: int = int(res.get("eye2", 0))
+		_dice_then(int(res.get("eye", Dice.last_eye)), Dice.last_is_sum, shot_done, 2.6 if s_eye2 > 0 else 1.8, s_roller, s_eye2, _cell_to_px(shooter.pos))
+	else:
+		shot_done.call()   # 굴릴 주사위가 없으면 바로 결과
 
 ## ── 체스 스타일 힌트: 파랑=이동 가능 칸, 빨강=태클/드리블 상대, 초록=패스 타깃 ──
 func _ensure_hints() -> void:
@@ -2235,11 +2246,14 @@ func _execute_pass(pt: Player) -> void:
 		# ① 차단 주사위 확정 → ② 공 비행 (단일 모션 체인)
 		# v0.8.151: 주사위 색 = 굴리는 팀 (패서 ATK < 수비 DEF 면 차단 수비수가 굴린다)
 		var p_roller: int = passer.team
+		var p_anchor: Player = passer
 		if str(r.get("basis", "")) == "def":
 			var p_blk = r.get("interceptor")
 			if p_blk != null:
 				p_roller = p_blk.team
-		_dice_then(Dice.last_eye, Dice.last_is_sum, finish, 1.8, p_roller)
+				p_anchor = p_blk
+		# v0.8.165: 주사위는 굴리는 선수(대결하는 선수) 오른쪽에
+		_dice_then(Dice.last_eye, Dice.last_is_sum, finish, 1.8, p_roller, 0, _cell_to_px(p_anchor.pos))
 	else:
 		# 차단 수비수 없음 — 주사위 없이 바로 공 비행 (§7 규정)
 		finish.call()
@@ -2465,30 +2479,45 @@ func _animate_dribble_fail(dribbler: Player, defender: Player, dur := 0.22) -> v
 	fw.tween_callback(func() -> void: _row_z(node))
 	_animate_shake(defender)
 
-## 주사위 굴리기 모션: 중앙 등장→회전하며 눈 교체→실제 눈 확정→페이드아웃 (v0.6.0 재작성판)
-func _on_dice_rolled(eye: int, is_sum: bool, team: int = -1, eye2: int = 0) -> void:
+## 주사위 굴리기 모션: 등장→회전하며 눈 교체→실제 눈 확정→페이드아웃 (v0.6.0 / v0.8.165 위치·세대 가드)
+##  v0.8.165: 주사위는 판 중앙이 아니라 대결하는 선수 오른쪽에 뜬다(anchor_px).
+func _on_dice_rolled(eye: int, is_sum: bool, team: int = -1, eye2: int = 0, anchor_px: Vector2 = Vector2.INF) -> void:
+	_animate_dice(eye, eye2, eye2 > 0 and not is_sum, team, anchor_px, is_sum)
+
+func _animate_dice(eye: int, eye2: int, two: bool, team: int, anchor_px: Vector2 = Vector2.INF, is_sum: bool = false) -> void:
 	if dice_overlay == null:
 		return
+	_dice_gen += 1
+	var gen: int = _dice_gen
+	if _dice_tween != null and _dice_tween.is_valid():
+		_dice_tween.kill()   # 이전 굴림 트윈이 새 모션을 덮어쓰지 않도록 정리
 	# v0.8.151: 굴리는 팀 색 — 지정이 없으면 지금 턴 팀
 	_dice_team = team if team >= 0 else tm.current_team
 	dice_overlay.queue_redraw()
 	if dice_overlay2 != null:
 		dice_overlay2.queue_redraw()
 	dice_animating = true
-	# v0.8.164: 두 번 연속 굴림이면 주사위 두 개가 나란히 등장해 하나씩 차례로 굴러간다
-	var two: bool = eye2 > 0 and dice_overlay2 != null and not is_sum
 	var base: Vector2 = _cell_to_px(Vector2i(4, 7))
+	if anchor_px != Vector2.INF:
+		base = anchor_px + Vector2(DICE_SIDE_DX, 0)   # v0.8.165: 대결하는 선수 오른쪽
+	elif two:
+		base = base - Vector2(24, 0)
 	dice_overlay.visible = true
 	dice_overlay.modulate.a = 1.0
-	dice_overlay.position = base + (Vector2(-32, 0) if two else Vector2.ZERO)
+	dice_overlay.position = base
 	dice_num.text = "?"
-	if two:
+	if two and dice_overlay2 != null:
+		# v0.8.164: 두 번 연속 굴림이면 주사위 두 개가 나란히 등장해 하나씩 차례로 굴러간다
 		dice_overlay2.visible = true
 		dice_overlay2.modulate.a = 1.0
-		dice_overlay2.position = base + Vector2(32, 0)
+		dice_overlay2.position = base + Vector2(48, 0)
+		dice_overlay2.rotation = 0.0
+		dice_overlay2.scale = Vector2.ONE
 		dice_num2.text = "?"
-	# 안전 리셋 — 어떤 상황에서도 반드시 초기화
+	# 안전 리셋 — 어떤 상황에서도 반드시 초기화 (세대 가드: 새 굴림이 시작됐으면 건드리지 않는다)
 	get_tree().create_timer(4.2 if two else 3.0).timeout.connect(func() -> void:
+		if gen != _dice_gen:
+			return
 		dice_animating = false
 		dice_overlay.visible = false
 		dice_overlay.modulate.a = 1.0
@@ -2496,14 +2525,17 @@ func _on_dice_rolled(eye: int, is_sum: bool, team: int = -1, eye2: int = 0) -> v
 			dice_overlay2.visible = false
 			dice_overlay2.modulate.a = 1.0)
 	var tw := create_tween()
-	_roll_die_tween(tw, dice_overlay, dice_num, eye, is_sum, two)
-	if two:
-		_roll_die_tween(tw, dice_overlay2, dice_num2, eye2, false, true)
+	_dice_tween = tw
+	_roll_die_tween(tw, dice_overlay, dice_num, eye, is_sum, gen)
+	if two and dice_overlay2 != null:
+		_roll_die_tween(tw, dice_overlay2, dice_num2, eye2, false, gen)
 	tw.tween_interval(0.8)
 	tw.tween_property(dice_overlay, "modulate:a", 0.0, 0.3)
-	if two:
+	if two and dice_overlay2 != null:
 		tw.parallel().tween_property(dice_overlay2, "modulate:a", 0.0, 0.3)
 	tw.tween_callback(func() -> void:
+		if gen != _dice_gen:
+			return
 		dice_overlay.visible = false
 		dice_overlay.modulate.a = 1.0
 		if dice_overlay2 != null:
@@ -2511,22 +2543,23 @@ func _on_dice_rolled(eye: int, is_sum: bool, team: int = -1, eye2: int = 0) -> v
 			dice_overlay2.modulate.a = 1.0
 		dice_animating = false)
 
-## 주사위 한 개 굴리기 트윈 — 팝 등장 → 회전 → 눈 깜빡임 → 확정 (v0.8.164: 두 개 순차 연출용으로 분리)
-func _roll_die_tween(tw: Tween, die: Node2D, lbl: Label, eye: int, is_sum: bool, short: bool) -> void:
-	var spin: float = 0.4 if short else 0.5
-	var flicks: int = 4 if short else 5
-	var gap: float = 0.08 if short else 0.09
+## 주사위 한 개 굴리기 트윈 — 팝 등장 → 회전 → 눈 깜빡임 → 확정 (v0.8.164 분리 / v0.8.165 세대 가드)
+func _roll_die_tween(tw: Tween, die: Node2D, lbl: Label, eye: int, is_sum: bool, gen: int = -1) -> void:
 	die.rotation = 0.0
 	die.scale = Vector2(0.4, 0.4)
 	tw.tween_property(die, "scale", Vector2(1.0, 1.0), 0.2) \
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(die, "rotation", TAU, spin) \
+	tw.parallel().tween_property(die, "rotation", TAU, 0.4) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	for i: int in flicks:
+	for i: int in 4:
 		tw.tween_callback(func() -> void:
+			if gen >= 0 and gen != _dice_gen:
+				return
 			lbl.text = str(randi_range(1, 10)) if not is_sum else "+%d" % randi_range(2, 12))
-		tw.tween_interval(gap)
+		tw.tween_interval(0.08)
 	tw.tween_callback(func() -> void:
+		if gen >= 0 and gen != _dice_gen:
+			return
 		die.rotation = 0.0
 		lbl.text = str(eye) if not is_sum else "합 %d" % eye)
 
@@ -2552,9 +2585,40 @@ func _show_card_animation(is_red: bool, on_done: Callable = Callable()) -> void:
 			on_done.call())
 
 ## 주사위 모션 재생 → 완료 후 콜백 실행 (모든 판정의 공통 순서: ①눈 확정 ②동작)
-func _dice_then(eye: int, is_sum: bool, on_done: Callable, wait := 1.8, team: int = -1, eye2: int = 0) -> void:
-	_on_dice_rolled(eye, is_sum, team, eye2)
+func _dice_then(eye: int, is_sum: bool, on_done: Callable, wait := 1.8, team: int = -1, eye2: int = 0, anchor_px: Vector2 = Vector2.INF) -> void:
+	_on_dice_rolled(eye, is_sum, team, eye2, anchor_px)
 	get_tree().create_timer(wait).timeout.connect(on_done)
+
+## v0.8.165: 슛 주사위 순차 연출 — 슈터(공격자)에서 가까운 선수부터 한 명씩 굴리고,
+## 그 판정을 통과했을 때만 다음 주사위(다음 수비수 → GK 저지)로 넘어간다.
+## roll_seq 는 규칙(rules.try_shot)이 이미 "통과한 순서대로, 막힌 곳에서 끝"으로 잘라 둔 목록이다.
+func _play_shot_rolls(seq: Array, on_done: Callable) -> void:
+	var team_default: int = tm.current_team
+	for i: int in seq.size():
+		if not resolving:
+			break
+		var step: Dictionary = seq[i]
+		var anchor: Vector2 = Vector2.INF
+		var ap = step.get("anchor")
+		if ap is Player and (ap as Player).is_on_field():
+			anchor = _cell_to_px((ap as Player).pos)
+		var eye: int = int(step.get("eye", 0))
+		var eye2: int = int(step.get("eye2", 0))
+		var rolls: int = int(step.get("rolls", 1))
+		var team: int = int(step.get("team", team_default))
+		if rolls >= 2 and eye2 > 0:
+			if bool(step.get("first_ok", true)):
+				# 두 번 굴림 — 첫 주사위가 성공했으므로 두 번째 주사위도 굴러간다
+				_animate_dice(eye, eye2, true, team, anchor)
+				await get_tree().create_timer(2.6).timeout
+			else:
+				# 첫 주사위가 이미 실패 — 두 번째 주사위는 굴리지 않는다
+				_animate_dice(eye, 0, false, team, anchor)
+				await get_tree().create_timer(1.7).timeout
+		else:
+			_animate_dice(eye, 0, false, team, anchor)
+			await get_tree().create_timer(1.7).timeout
+	on_done.call()
 
 ## 공 비행 모션 공용 — from→to 날아간 뒤 콜백
 func _fly_ball(from_px: Vector2, to_px: Vector2, on_done: Callable) -> void:
@@ -2640,7 +2704,9 @@ func _apply_dribble_result(att: Player, dfn: Player, eye: int, success: bool, au
 	else:
 		# v0.8.151: 주사위 색 = 굴리는 팀 (드리블러 ATK < 수비 DEF 면 수비수가 굴린다)
 		var d_roller: int = dfn.team if att.atk < dfn.def_ else att.team
-		_dice_then(eye, false, body, 1.8, d_roller)
+		# v0.8.165: 주사위는 굴리는 선수(대결하는 선수) 오른쪽에
+		var d_anchor: Player = dfn if att.atk < dfn.def_ else att
+		_dice_then(eye, false, body, 1.8, d_roller, 0, _cell_to_px(d_anchor.pos))
 
 ## 드리블 실패 후: 공이 수비수에게 넘어간 것을 표시하고 상대 턴으로 전환 (§6)
 func _dribble_fail_turn_switch(defender: Player) -> void:

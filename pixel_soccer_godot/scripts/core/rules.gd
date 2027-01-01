@@ -120,8 +120,15 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 				break  # 한 칸에 수비수 1명
 
 	var roll_log: Array[String] = []
+	# v0.8.165: UI 순차 주사위 연출용 — 슈터(공격자)에서 가까운 수비수부터 차례대로 한 눈씩 기록.
+	#  판정 자체는 규칙 그대로(통과해야 다음 수비수·GK 로 넘어간다) — 결과 필드 "roll_seq".
+	var roll_seq: Array = []
 	for d: Player in defenders:
 		var blocked: Dictionary = _attack_vs_def_roll(shooter.atk, d.def_)
+		roll_seq.append({ "kind": "def", "eye": int(blocked["eye"]), "eye2": 0, "rolls": 1,
+			"lo": int(blocked["lo"]), "hi": int(blocked["hi"]), "basis": str(blocked["basis"]),
+			"success": bool(blocked["success"]),
+			"team": shooter.team if str(blocked["basis"]) == "atk" else d.team, "anchor": d })
 		if not blocked["success"]:
 			ball.with_owner(d)
 			var msg := ""
@@ -134,7 +141,8 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 				rng_txt = "수비자 굴림 — 1~%d 이면 차단" % int(blocked["hi"])
 			msg += "DEF%d에게 차단 (눈 %d / %s)" % [d.def_, int(blocked["eye"]), rng_txt]
 			return { "goal": false, "reason": "intercepted", "ball_owner": d, "message": "경로 수비 %d명 판정 — %s" % [defenders.size(), msg],
-				"eye": int(blocked["eye"]), "lo": int(blocked["lo"]), "hi": int(blocked["hi"]), "basis": str(blocked["basis"]) }
+				"eye": int(blocked["eye"]), "lo": int(blocked["lo"]), "hi": int(blocked["hi"]), "basis": str(blocked["basis"]),
+				"roll_seq": roll_seq }
 		roll_log.append("DEF%d 눈%d 통과" % [d.def_, int(blocked["eye"])])
 
 	# 4) GK 저지 판정 — 슛 순간 GK가 골대 칸 안에 있을 때만 성립 (§8)
@@ -163,6 +171,13 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 		gk_hi = int(gk_roll["hi"])
 		gk_basis = str(gk_roll["basis"])
 		goal_high = eff_atk
+		# v0.8.165: GK 저지도 순차 주사위 목록의 마지막 단계로 — 두 번 굴림이면 첫 눈이 성공해야 둘째 주사위를 굴린다
+		var gk_first_ok: bool = true
+		if gk_rolls >= 2:
+			gk_first_ok = gk_eye >= gk_lo and gk_eye <= gk_hi
+		roll_seq.append({ "kind": "gk", "eye": gk_eye, "eye2": gk_eye2, "rolls": gk_rolls,
+			"lo": gk_lo, "hi": gk_hi, "basis": gk_basis, "success": bool(gk_roll["success"]),
+			"first_ok": gk_first_ok, "team": shooter.team, "anchor": shooter })
 		var gk_double: bool = gk_rolls >= 2
 		var gk_impossible: bool = eff_atk < 1
 		var gk_rng_txt: String = str(gk_lo) if gk_lo == gk_hi else ("%d~%d" % [gk_lo, gk_hi])   # "성공 눈 %s" 뒤에 붙는다
@@ -188,7 +203,8 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 			return { "goal": false, "reason": "gk_save", "goal_kick": true, "ball_owner": gk, "message": gk_msg,
 				"gk_eye": gk_eye, "gk_eye2": gk_eye2, "gk_rolls": gk_rolls, "gk_double": gk_double,
 				"goal_low": gk_lo, "goal_high": gk_hi, "range_removed": rem, "gk_impossible": gk_impossible,
-				"eye": gk_eye, "eye2": gk_eye2, "rolls": gk_rolls, "lo": gk_lo, "hi": gk_hi, "basis": gk_basis }
+				"eye": gk_eye, "eye2": gk_eye2, "rolls": gk_rolls, "lo": gk_lo, "hi": gk_hi, "basis": gk_basis,
+				"roll_seq": roll_seq }
 
 	# 골! — 판정 로그 첨부 (v1.12: 경로 수비 + GK 눈)
 	var gmsg := ""
@@ -199,7 +215,7 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 			gmsg += " → "
 		gmsg += gk_note
 	if gmsg != "":
-		var gres := { "goal": true, "message": gmsg + " → 골!" }
+		var gres := { "goal": true, "message": gmsg + " → 골!", "roll_seq": roll_seq }
 		if gk_note != "":
 			gres["gk_eye"] = gk_eye
 			gres["gk_eye2"] = gk_eye2
@@ -213,7 +229,7 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 			gres["hi"] = gk_hi
 			gres["basis"] = gk_basis
 		return gres
-	return { "goal": true }
+	return { "goal": true, "roll_seq": roll_seq }
 
 ## v0.8.163 GK 저지 전용 판정 (§8) — GK 능력치 4. GK 는 굴리지 않고 슈터만 d10 을 굴린다.
 ##   · eff_atk >= 4: d10 한 번 — 성공 눈 4 ~ eff_atk (양끝 포함; 동률이면 그 눈 하나만 성공)
