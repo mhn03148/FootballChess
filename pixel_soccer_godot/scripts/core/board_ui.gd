@@ -337,12 +337,12 @@ var _turn_badge_lbl: Label
 var _turn_min_lbl: Label
 var _turn_bar: TurnBar = null
 var _turn_lbl: Label
-var _foul_lbl_a: Label            # v0.8.149: 통합 바 아랫줄 팀 스탯 — A팀 파울 수
-var _yel_lbl_a: Label
-var _red_lbl_a: Label
-var _foul_lbl_b: Label
-var _yel_lbl_b: Label
-var _red_lbl_b: Label
+var _card_sq_a: Array = []        # v0.8.153: 점수판 팀 박스 안 카드 네모 스택 — A팀 (옐로=노랑 · 레드=빨강)
+var _card_sq_b: Array = []        # v0.8.153: 같은 것 B팀
+const CARD_SQ_W := 7.0            # 카드 네모 크기(가로) — 작은 카드 모양
+const CARD_SQ_H := 10.0
+const CARD_SQ_GAP := 3.0
+var _gk_cover_dist: int = 0       # v0.8.153: 눈 배지 재생성용 — 현재 프리뷰의 슛 거리
 var _mini_panel: Panel            # v0.8.137: 미니맵 블록 배경 판
 var _mini_cap: Label
 var _mini_sub: Label
@@ -408,7 +408,9 @@ var _gk_cover_id: int = -1              # v0.8.150: 슛 경로 미리보기의 �
 var _gk_cover_cell: Vector2i = Vector2i(-1, -1)   # v0.8.152: GK 가 막을 때 점프해 들어갈 경로 칸 (골문에 가장 가까운 GK 존 칸)
 var _gk_eye_node: Control = null        # v0.8.150: GK 저지 주사위 눈 배지
 var _gk_jumping: bool = false           # v0.8.152: GK 선방 점프 애니메이션 재생 중
-const GK_SAVE_JUMP_TIME := 0.81         # v0.8.152: GK 선방 점프 전체 길이(초)
+const GK_SAVE_JUMP_TIME := 0.56         # v0.8.153: GK 선방 점프(솟구침→접근→착지 스쿼시→팔 내림) 길이(초)
+const GK_SAVE_JUMP_RETURN := 0.24       # v0.8.153: 막은 칸으로 못 옮길 때 제자리 복귀에 드는 추가 시간(초)
+var _gk_arms: Array = []                 # v0.8.153: 선방 점프 동안 GK 말에 붙는 팔 오버레이 [왼팔, 오른팔]
 var hand_open := false
 
 func _ready() -> void:
@@ -422,9 +424,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.152 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.153 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.152 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.153 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1091,10 +1093,10 @@ func _build_ui() -> void:
 	tss.set_corner_radius_all(8)
 	_turn_strip.add_theme_stylebox_override("panel", tss)
 	_turn_strip.position = Vector2(col_x, 10)
-	_turn_strip.size = Vector2(300, 124)
+	_turn_strip.size = Vector2(300, 96)   # v0.8.153: 파울 스탯 줄 삭제 — 원래 높이로 (카드는 팀 박스 안 네모로)
 	add_child(_turn_strip)
 
-	rec_panel.position = Vector2(col_x, 148)   # v0.8.149: 바(124)+14 아래 · 폭은 점수판과 같은 300
+	rec_panel.position = Vector2(col_x, 120)   # v0.8.153: 바(96)+14 아래 · 폭은 점수판과 같은 300
 	rec_panel.custom_minimum_size = Vector2(300, 0)
 	add_child(rec_panel)
 	_rec_panel = rec_panel
@@ -1133,7 +1135,7 @@ func _build_ui() -> void:
 	mps.set_border_width_all(2)
 	mps.set_corner_radius_all(6)
 	_mini_panel.add_theme_stylebox_override("panel", mps)
-	_mini_panel.position = Vector2(col_x, 370)   # v0.8.149: 기록 아래 · 폭은 점수판과 같은 300
+	_mini_panel.position = Vector2(col_x, 342)   # v0.8.153: 기록 아래 · 폭은 점수판과 같은 300
 	_mini_panel.size = Vector2(300, 476)
 	add_child(_mini_panel)
 	_mini_cap = Label.new()
@@ -1141,19 +1143,19 @@ func _build_ui() -> void:
 	_mini_cap.text = "미니맵"
 	_mini_cap.add_theme_font_size_override("font_size", 13)
 	_mini_cap.add_theme_color_override("font_color", Color(0.95, 0.8, 0.25))
-	_mini_cap.position = Vector2(col_x + 12, 376)
+	_mini_cap.position = Vector2(col_x + 12, 348)
 	add_child(_mini_cap)
 	_mini_sub = Label.new()
 	_no_mouse(_mini_sub)
 	_mini_sub.text = "칸 안 두 숫자 = ATK / DEF"
 	_mini_sub.add_theme_font_size_override("font_size", 10)
 	_mini_sub.add_theme_color_override("font_color", Color(0.58, 0.61, 0.69))
-	_mini_sub.position = Vector2(col_x + 64, 380)
+	_mini_sub.position = Vector2(col_x + 64, 352)
 	add_child(_mini_sub)
 	minimap = Control.new()
 	_no_mouse(minimap)
 	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	minimap.position = Vector2(col_x + 24, 398)
+	minimap.position = Vector2(col_x + 24, 370)
 	minimap.size = Vector2(252, 420)   # v0.8.147: 미니맵 격자 폭은 그대로 252 — 넓어진 판 안에 가운데 정렬
 	minimap.draw.connect(_draw_minimap)
 	add_child(minimap)
@@ -1162,7 +1164,7 @@ func _build_ui() -> void:
 	_mini_legend.text = "금색=ATK · 하늘색=DEF · 흰 점=공 소유 · 노랑 테두리=선택"
 	_mini_legend.add_theme_font_size_override("font_size", 9)
 	_mini_legend.add_theme_color_override("font_color", Color(0.58, 0.61, 0.69))
-	_mini_legend.position = Vector2(col_x + 12, 826)
+	_mini_legend.position = Vector2(col_x + 12, 798)
 	add_child(_mini_legend)
 
 	click_debug = Label.new()
@@ -1205,20 +1207,20 @@ func _build_ui() -> void:
 	scoreboard_root.add_child(b_side)
 	var a_name := Label.new()
 	_no_mouse(a_name)
-	a_name.position = Vector2(6, 12)
-	a_name.size = Vector2(108, 22)
+	a_name.position = Vector2(6, 6)
+	a_name.size = Vector2(108, 18)
 	a_name.text = "A RED"
 	a_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	a_name.add_theme_font_size_override("font_size", 14)
+	a_name.add_theme_font_size_override("font_size", 13)
 	a_name.add_theme_color_override("font_color", Color.WHITE)
 	scoreboard_root.add_child(a_name)
 	var b_name := Label.new()
 	_no_mouse(b_name)
-	b_name.position = Vector2(186, 12)
-	b_name.size = Vector2(108, 22)
+	b_name.position = Vector2(186, 6)
+	b_name.size = Vector2(108, 18)
 	b_name.text = "B BLUE"
 	b_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	b_name.add_theme_font_size_override("font_size", 14)
+	b_name.add_theme_font_size_override("font_size", 13)
 	b_name.add_theme_color_override("font_color", Color.WHITE)
 	scoreboard_root.add_child(b_name)
 	var score_lbl := Label.new()
@@ -1300,14 +1302,6 @@ func _build_ui() -> void:
 	_turn_bar.segments = TurnMachine.TURNS_PER_HALF
 	scoreboard_root.add_child(_turn_bar)
 	# v0.8.149: 팀 파울·카드 스탯 줄 — 구분선 + 좌(A)·우(B) 그룹
-	var sc_sep2 := ColorRect.new()
-	_no_mouse(sc_sep2)
-	sc_sep2.position = Vector2(10, 94)
-	sc_sep2.size = Vector2(280, 1)
-	sc_sep2.color = Color(1, 1, 1, 0.16)
-	scoreboard_root.add_child(sc_sep2)
-	_build_bar_stats_row(0)
-	_build_bar_stats_row(1)
 
 	# 주사위 오버레이 — 판정 시 중앙에 굴러가는 주사위 표시
 	dice_overlay = Node2D.new()
@@ -1723,11 +1717,12 @@ func _do_shot() -> void:
 		return
 
 	# ① 거리 주사위 모션 확정 → ② 결과 목적지로 공 비행 → ③ 결과 연출 (v0.8.6)
-	# v0.8.151: 주사위 색 = 굴리는 팀 (경로 수비 차단은 basis def, GK 저지는 언제나 수비 팀)
+	# v0.8.151: 주사위 색 = 굴리는 팀
+	# v0.8.153 수정: 슛의 GK 저지 눈금(5 ~ 슈터 ATK 보정 상한 = '골 눈')은 슈터 성공 범위 판정이다
+	#   → 굴리는 쪽은 공격(슈터) 팀. 세이브(gk_save)도 그 성공 눈을 못 뽑은 것이라 같은 색.
+	#   경로 수비수가 굴리는 차단(basis def)만 수비 팀 색.
 	var s_roller: int = shooter.team
-	if res.has("gk_eye") or str(res.get("reason", "")) == "gk_save":
-		s_roller = 1 - shooter.team
-	elif str(res.get("reason", "")) == "intercepted" and str(res.get("basis", "")) == "def":
+	if str(res.get("reason", "")) == "intercepted" and str(res.get("basis", "")) == "def":
 		var s_blk = res.get("ball_owner")
 		if s_blk != null:
 			s_roller = s_blk.team
@@ -1749,18 +1744,26 @@ func _do_shot() -> void:
 			else:
 				_show_result("슛", res)
 			# v0.8.152: GK 선방이면 골키퍼가 경로 칸으로 점프해 막는 연출 + 공도 그 칸에서 멈춘다
+			# v0.8.153: 착지한 그 칸에 그대로 자리 잡는다(제자리 복귀 없음) · 칸이 막혀 있으면 그때만 복귀
 			var save_cell := Vector2i(-1, -1)
-			var save_jumped := false
+			var save_dur := 0.0
+			var save_stay := false
 			if str(res.get("reason", "")) == "gk_save" and fly_to != null and fly_to.is_goalkeeper():
 				save_cell = _gk_save_jump_target(shooter)
-				save_jumped = _gk_save_jump(fly_to, save_cell)
+				save_stay = _gk_cell_free_for(fly_to, save_cell)
+				save_dur = _gk_save_jump(fly_to, save_cell, save_stay)
 			if fly_to != null and fly_to != shooter:
 				# 세이브/차단 — 결과 수령자(상대 GK·수비수) 칸으로 공 비행
-				var fly_px: Vector2 = _cell_to_px(save_cell) if save_jumped else _cell_to_px(fly_to.pos)
+				var fly_px: Vector2 = _cell_to_px(save_cell) if (save_dur > 0.0 and save_stay) else _cell_to_px(fly_to.pos)
+				var fly_dur: float = maxf(0.15, from_px.distance_to(fly_px) * 0.0025)
 				_fly_ball(from_px, fly_px, func() -> void:
-					if save_jumped:
-						# GK 가 제자리로 돌아온 뒤에 공 표시를 맞춘다
-						await get_tree().create_timer(maxf(0.0, GK_SAVE_JUMP_TIME - 0.3)).timeout
+					if save_dur > 0.0:
+						# 점프·착지 연출이 완전히 끝날 때까지 기다린다 (v0.8.153: 타이머 경합으로
+						# 결과 동기화가 먼저 돌면 GK 말이 제자리로 되돌아가 버리는 문제 수정)
+						var t_wait: float = 0.0
+						while _gk_jumping and t_wait < save_dur + 1.0:
+							await get_tree().create_timer(0.02).timeout
+							t_wait += 0.02
 					_on_action_resolved(res)
 					_update_ball_marker()
 					_update_info())
@@ -2285,83 +2288,55 @@ func _handle_kickoff_click(cell: Vector2i) -> bool:
 	return true
 
 ## v0.8.149: 통합 바 아랫줄 팀 스탯 한 줄 — [A] 파울 n · 옐로 n · 레드 n (side 0=A 왼쪽 정렬 / 1=B 오른쪽 정렬)
-func _build_bar_stats_row(side: int) -> void:
-	var row := HBoxContainer.new()
-	_no_mouse(row)
-	row.add_theme_constant_override("separation", 5)
-	row.position = Vector2(10, 98) if side == 0 else Vector2(150, 98)
-	row.size = Vector2(140, 22)
-	row.alignment = BoxContainer.ALIGNMENT_BEGIN if side == 0 else BoxContainer.ALIGNMENT_END
-	scoreboard_root.add_child(row)
-	# 팀 태그 A / B — 점수판 팀 색과 같은 색
-	var tag := Panel.new()
-	_no_mouse(tag)
-	var ts := StyleBoxFlat.new()
-	ts.bg_color = Color(0.84, 0.23, 0.23) if side == 0 else Color(0.23, 0.44, 0.84)
-	ts.set_corner_radius_all(3)
-	tag.add_theme_stylebox_override("panel", ts)
-	tag.custom_minimum_size = Vector2(18, 16)
-	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(tag)
-	var tag_lbl := Label.new()
-	_no_mouse(tag_lbl)
-	tag_lbl.text = "A" if side == 0 else "B"
-	tag_lbl.size = Vector2(18, 16)
-	tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	tag_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	tag_lbl.add_theme_font_size_override("font_size", 10)
-	tag_lbl.add_theme_color_override("font_color", Color.WHITE)
-	tag.add_child(tag_lbl)
-	# 파울 수
-	var foul_lbl := Label.new()
-	_no_mouse(foul_lbl)
-	foul_lbl.text = "파울 0"
-	foul_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	foul_lbl.add_theme_font_size_override("font_size", 12)
-	foul_lbl.add_theme_color_override("font_color", Color(0.86, 0.88, 0.94))
-	row.add_child(foul_lbl)
-	# 옐로 카드 칩 + 수
-	var yel_chip := Panel.new()
-	_no_mouse(yel_chip)
-	var ys := StyleBoxFlat.new()
-	ys.bg_color = Color(1.0, 0.84, 0.28)
-	ys.set_corner_radius_all(2)
-	yel_chip.add_theme_stylebox_override("panel", ys)
-	yel_chip.custom_minimum_size = Vector2(10, 14)
-	yel_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(yel_chip)
-	var yel_lbl := Label.new()
-	_no_mouse(yel_lbl)
-	yel_lbl.text = "0"
-	yel_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	yel_lbl.add_theme_font_size_override("font_size", 13)
-	yel_lbl.add_theme_color_override("font_color", Color(1.0, 0.98, 0.9))
-	row.add_child(yel_lbl)
-	# 레드 카드 칩 + 수
-	var red_chip := Panel.new()
-	_no_mouse(red_chip)
-	var rs := StyleBoxFlat.new()
-	rs.bg_color = Color(0.90, 0.24, 0.24)
-	rs.set_corner_radius_all(2)
-	red_chip.add_theme_stylebox_override("panel", rs)
-	red_chip.custom_minimum_size = Vector2(10, 14)
-	red_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(red_chip)
-	var red_lbl := Label.new()
-	_no_mouse(red_lbl)
-	red_lbl.text = "0"
-	red_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	red_lbl.add_theme_font_size_override("font_size", 13)
-	red_lbl.add_theme_color_override("font_color", Color(1.0, 0.98, 0.9))
-	row.add_child(red_lbl)
-	if side == 0:
-		_foul_lbl_a = foul_lbl
-		_yel_lbl_a = yel_lbl
-		_red_lbl_a = red_lbl
-	else:
-		_foul_lbl_b = foul_lbl
-		_yel_lbl_b = yel_lbl
-		_red_lbl_b = red_lbl
+## v0.8.153: 팀 박스 안 카드 네모 스택 — 한 카드당 작은 네모 한 개(옐로=노랑, 레드=빨강)
+##  A팀은 박스 왼쪽부터, B팀은 박스 오른쪽부터 쌓는다 (점수 쪽과 대칭).
+func _rebuild_card_squares(team: int) -> void:
+	var arr: Array = _card_sq_a if team == Board.Team.A else _card_sq_b
+	for n: Variant in arr:
+		if n != null and is_instance_valid(n):
+			n.queue_free()
+	arr.clear()
+	if scoreboard_root == null or tm == null:
+		return
+	var cols: Array = []
+	for i: int in tm.team_yellows(team):
+		cols.append(Color(1.0, 0.84, 0.28))    # 옐로 카드 — 노란 네모
+	for i: int in tm.team_reds(team):
+		cols.append(Color(0.92, 0.22, 0.22))   # 레드 카드 — 빨간 네모
+	if cols.is_empty():
+		return
+	var box_x: float = 6.0 if team == Board.Team.A else 186.0
+	var box_w: float = 108.0
+	var max_n: int = int((box_w - 8.0) / (CARD_SQ_W + CARD_SQ_GAP))
+	var n_show: int = mini(cols.size(), max_n)
+	for i: int in n_show:
+		var sq := Panel.new()
+		_no_mouse(sq)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = cols[i]
+		sb.set_corner_radius_all(1)
+		sq.add_theme_stylebox_override("panel", sb)
+		# 두 팀 모두 왼쪽→오른쪽으로 읽히게(옐로 먼저, 레드 나중) — A 는 왼쪽 정렬, B 는 오른쪽 정렬
+		var step: float = CARD_SQ_W + CARD_SQ_GAP
+		var x: float = box_x + 4.0 + float(i) * step
+		if team == Board.Team.B:
+			x = box_x + box_w - 4.0 - float(n_show) * step + float(i) * step + CARD_SQ_GAP
+		sq.position = Vector2(x, 26.0)
+		sq.size = Vector2(CARD_SQ_W, CARD_SQ_H)
+		sq.tooltip_text = "옐로 카드" if i < tm.team_yellows(team) else "레드 카드"
+		scoreboard_root.add_child(sq)
+		arr.append(sq)
+
+## v0.8.153: 프리뷰 유지 중 눈 배지가 사라졌으면 다시 붙인다 (다른 갱신이 힌트를 지운 경우 대비)
+func _rearm_gk_badge() -> void:
+	if not _preview_on or _gk_cover_id == -1 or _gk_eye_node != null:
+		return
+	if hint_root == null or selected_player == null or board == null:
+		return
+	var gk: Player = _player_by_id(_gk_cover_id)
+	if gk == null or not gk.is_on_field() or not board.in_gk_zone(gk.pos, gk.team):
+		return
+	_show_gk_eye_badge(gk, gk.pos, _gk_cover_dist)
 
 ## 점수판 갱신 — 점수와 현재 턴 표시 (v0.7.0)
 func _update_scoreboard() -> void:
@@ -2371,13 +2346,9 @@ func _update_scoreboard() -> void:
 	num.text = "%d : %d" % [tm.score[Board.Team.A], tm.score[Board.Team.B]]
 	turn_ind_a.color.a = 0.95 if tm.current_team == Board.Team.A else 0.0
 	turn_ind_b.color.a = 0.95 if tm.current_team == Board.Team.B else 0.0
-	if _foul_lbl_a != null:   # v0.8.149: 팀 파울·카드 스탯
-		_foul_lbl_a.text = "파울 %d" % tm.team_fouls(Board.Team.A)
-		_yel_lbl_a.text = str(tm.team_yellows(Board.Team.A))
-		_red_lbl_a.text = str(tm.team_reds(Board.Team.A))
-		_foul_lbl_b.text = "파울 %d" % tm.team_fouls(Board.Team.B)
-		_yel_lbl_b.text = str(tm.team_yellows(Board.Team.B))
-		_red_lbl_b.text = str(tm.team_reds(Board.Team.B))
+	# v0.8.153: 팀 박스 안 카드 네모 스택 (파울 수 스탯 줄은 삭제)
+	_rebuild_card_squares(Board.Team.A)
+	_rebuild_card_squares(Board.Team.B)
 
 func _update_ball_marker() -> void:
 	if ball_marker == null:
@@ -3480,6 +3451,7 @@ func _show_gk_cover(path_cells: Array, distance: int) -> void:
 	_ensure_hints()
 	_gk_cover_id = gk.id
 	_gk_cover_cell = target
+	_gk_cover_dist = distance
 	# v0.8.152: 미리보기에서는 골키퍼를 옮기지 않는다 — 말은 제자리, 눈 배지도 GK 자리 위에 그대로
 	_show_gk_eye_badge(gk, gk.pos, distance)
 
@@ -3505,18 +3477,18 @@ func _show_gk_eye_badge(gk: Player, cell: Vector2i, distance: int) -> void:
 	var gs: Vector2 = grid.total_size()
 	grid.custom_minimum_size = gs
 	grid.size = gs
-	grid.position = (_cell_to_px(cell) + Vector2(-gs.x / 2.0, -10.0 - gs.y)).round()
-	grid.z_index = 25
+	grid.position = (_cell_to_px(cell) + Vector2(-gs.x / 2.0, -14.0 - gs.y)).round()
+	grid.z_index = 60          # v0.8.153: 말(40~57)·공(60) 위 — GK 머리와 겹쳐도 가려지지 않는다
 	grid.pivot_offset = Vector2(gs.x / 2.0, gs.y)
 	grid.scale = Vector2(0.72, 0.72)
-	grid.modulate = Color(1, 1, 1, 0)
+	grid.modulate = Color(1, 1, 1, 1)   # v0.8.153: 페이드인 의존 제거 — 트윈이 끊겨도 반드시 보인다
 	hint_root.add_child(grid)
-	var tw := grid.create_tween().set_parallel(true)
+	var tw := grid.create_tween()
 	tw.tween_property(grid, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(grid, "modulate:a", 1.0, 0.10)
 	_gk_eye_node = grid
 
 ## v0.8.150: GK 경로 커버 연출 정리 — 눈 배지 제거 (v0.8.152: 말은 미리보기에서 움직이지 않는다)
+##  (v0.8.153: 선방 점프 중에는 _gk_jumping 이라 제자리 리셋을 건너뛴다)
 func _clear_gk_cover() -> void:
 	if _gk_eye_node != null and is_instance_valid(_gk_eye_node):
 		_gk_eye_node.queue_free()
@@ -3549,33 +3521,125 @@ func _gk_save_jump_target(shooter: Player) -> Vector2i:
 			target = c
 	return target
 
-## v0.8.152: GK 선방 점프 — 막은 순간 골키퍼 말이 그 경로 칸으로 포물선 점프해 막고 제자리로 돌아온다
-##  · 연출 전용(데이터 gk.pos 불변). 실제로 점프했으면 true.
-func _gk_save_jump(gk: Player, cell: Vector2i) -> bool:
+## v0.8.152: GK 선방 점프 — 막은 순간 골키퍼 말이 그 경로 칸으로 포물선 점프해 막는다
+## v0.8.153: 팔 동작(솟구칠 때 양팔을 벌려 뻗고 착지 후 내림) + 착지 모션(납작 스쿼시·튀어오름·흙먼지)
+##  · stay = true 면 착지한 그 칸에 그대로 자리 잡는다(제자리 복귀 없음, 데이터 gk.pos 도 그 칸으로).
+##  · 반환값 = 전체 연출 길이(초). 연출을 못 했으면 0.0.
+func _gk_save_jump(gk: Player, cell: Vector2i, stay: bool = true) -> float:
 	if gk == null or cell == Vector2i(-1, -1):
-		return false
+		return 0.0
 	var node: Node2D = piece_nodes.get(gk.id)
 	if node == null or not node.visible:
-		return false
+		return 0.0
 	var home: Vector2 = _cell_to_px(gk.pos)
 	var tgt: Vector2 = _cell_to_px(cell)
 	if home.distance_to(tgt) < 1.0:
-		return false
+		return 0.0
 	_gk_jumping = true
+	var vis: Node2D = _piece_vis(gk)
+	var base_scale: Vector2 = vis.scale if vis != null else Vector2.ONE
+	var base_pos: Vector2 = vis.position if vis != null else Vector2.ZERO
+	# ① 팔 오버레이 — 점프 동안만 보이는 양팔 (접힘 → 위로 활짝 → 착지 후 내려 페이드)
+	_gk_make_arms(gk, node)
+	for arm: ColorRect in _gk_arms:
+		if not is_instance_valid(arm):
+			continue
+		var side: float = -1.0 if int(arm.get_meta("side", -1)) < 0 else 1.0
+		var atw := arm.create_tween()
+		atw.tween_property(arm, "rotation", -side * 0.95, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		atw.parallel().tween_property(arm, "scale", Vector2(1.0, 1.0), 0.14) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		atw.tween_property(arm, "rotation", -side * 1.25, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		atw.parallel().tween_property(arm, "scale", Vector2(1.0, 1.10), 0.12) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		atw.tween_interval(0.05)
+		atw.tween_property(arm, "rotation", -side * 0.50, 0.10).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		atw.parallel().tween_property(arm, "scale", Vector2(1.0, 0.62), 0.10) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		atw.tween_property(arm, "modulate:a", 0.0, 0.12)
+		atw.tween_callback(func() -> void: arm.queue_free())
+	# ② 몸 — 포물선 점프 → 착지 스쿼시&스트레치 → (복귀 시에만) 홈으로
 	var tw := create_tween()
-	tw.tween_property(node, "position", (home + tgt) * 0.5 + Vector2(0, -24), 0.14) \
+	tw.tween_property(node, "position", (home + tgt) * 0.5 + Vector2(0, -26), 0.14) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(node, "scale", Vector2(1.06, 0.94), 0.14) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	tw.tween_property(node, "position", tgt + Vector2(0, -8), 0.12) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-	tw.tween_property(node, "position", tgt, 0.05)
-	tw.tween_interval(0.22)
-	tw.tween_property(node, "position", (tgt + home) * 0.5 + Vector2(0, -18), 0.14) \
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tw.tween_property(node, "position", home, 0.14) \
+	tw.parallel().tween_property(node, "scale", Vector2(1.0, 1.0), 0.12) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_property(node, "position", tgt, 0.05)
+	# 착지 모션 — 발밑 흙먼지 + 납작하게 눌렸다가 다시 튀어오름
+	tw.tween_callback(func() -> void: _spawn_dust(tgt))
+	if vis != null:
+		tw.tween_property(vis, "scale", base_scale * Vector2(1.18, 0.80), 0.06) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(vis, "position:y", base_pos.y + 5.0, 0.06) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.tween_property(vis, "scale", base_scale * Vector2(0.95, 1.07), 0.07) \
+			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(vis, "position:y", base_pos.y - 2.0, 0.07) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.tween_property(vis, "scale", base_scale, 0.07).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(vis, "position:y", base_pos.y, 0.07) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	else:
+		tw.tween_interval(0.20)
+	tw.tween_interval(0.05)
+	var dur: float = GK_SAVE_JUMP_TIME
+	if not stay:
+		# 막은 칸으로 옮길 수 없을 때(다른 선수가 서 있음)만 제자리로 돌아온다
+		dur += GK_SAVE_JUMP_RETURN
+		tw.tween_property(node, "position", (tgt + home) * 0.5 + Vector2(0, -18), 0.12) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.tween_property(node, "position", home, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func() -> void:
+		if vis != null:
+			vis.scale = base_scale
+			vis.position = base_pos
+		node.scale = Vector2.ONE
 		_gk_jumping = false
+		if stay:
+			gk.pos = cell   # v0.8.153: 막은 칸에 그대로 자리 잡는다 (제자리 복귀 없음)
 		node.position = _cell_to_px(gk.pos))
+	return dur
+
+## v0.8.153: 선방 점프용 양팔 오버레이 — 어깨를 축으로 접힌 상태로 붙였다가 트윈으로 펼친다
+func _gk_make_arms(gk: Player, node: Node2D) -> void:
+	for a: Variant in _gk_arms:
+		if a != null and is_instance_valid(a):
+			a.queue_free()
+	_gk_arms.clear()
+	var col: Color = Color(0.84, 0.23, 0.23) if gk.team == Board.Team.A else Color(0.23, 0.44, 0.84)
+	for side: int in [-1, 1]:
+		var arm := ColorRect.new()
+		_no_mouse(arm)
+		arm.color = col
+		arm.size = Vector2(4, 15)
+		arm.pivot_offset = Vector2(2, 2)          # 어깨(위쪽 끝)가 회전축
+		arm.position = Vector2(side * 9 - 2, -13)
+		arm.rotation = -side * 0.22               # 시작 — 몸에 붙어 살짝 벌어진 자세
+		arm.scale = Vector2(1.0, 0.55)            # 접힌 팔
+		arm.z_index = 3
+		arm.set_meta("side", side)
+		var glove := ColorRect.new()
+		_no_mouse(glove)
+		glove.color = Color(0.98, 0.90, 0.72)     # 장갑
+		glove.size = Vector2(6, 6)
+		glove.position = Vector2(-1, 11)
+		arm.add_child(glove)
+		node.add_child(arm)
+		_gk_arms.append(arm)
+
+## v0.8.153: 선방 점프 후 GK 가 그 칸에 실제로 자리 잡을 수 있는지 — 다른 선수가 서 있으면 불가
+func _gk_cell_free_for(gk: Player, cell: Vector2i) -> bool:
+	if gk == null or cell == Vector2i(-1, -1):
+		return false
+	if not board.in_play(cell):
+		return false
+	for p: Player in tm.players:
+		if p.id != gk.id and p.is_on_field() and p.pos == cell:
+			return false
 	return true
 
 func _clear_shot_preview() -> void:
@@ -4133,6 +4197,7 @@ func _update_hover_card() -> void:
 			elif setup_screen.visible:
 				why = "셋업 중"
 			click_debug.text = ("호버: - (" + why + ")") if why != "" else "호버: - (선수 위에 마우스를 올리면 카드 표시)"
+	_rearm_gk_badge()   # v0.8.153: 프리뷰 중 GK 눈 배지가 지워졌으면 복구
 
 ## Area2D 호버 진입 — 좌표 계산 없이 엔진이 지목한 말로 카드 표시 (v0.8.107)
 func _piece_hover_enter(p: Player) -> void:
