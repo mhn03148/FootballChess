@@ -452,9 +452,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.165 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.166 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.165 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.166 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -2039,6 +2039,8 @@ func _rebuild_contact_eyes() -> void:
 	eye_list.clear()
 	if hint_root != null and selected_player != null:
 		for opp: Player in contact_targets:
+			if opp.is_goalkeeper():
+				continue   # v0.8.166: 골키퍼 머리 위 성공 눈 배지 없음
 			var info: Dictionary = _contact_roll_info(selected_player, opp)
 			if not info.is_empty():
 				eye_list.append({ "p": opp, "a": int(info["a"]), "d": int(info["d"]), "extreme": bool(info.get("auto", false)) })
@@ -2090,6 +2092,10 @@ func _show_move_hints() -> void:
 			elif occ.team != selected_player.team:
 				# v0.8.114: 공 소유 선수의 드리블이 이번 턴에 소진됐으면 드리블 대상(상대 칸) 힌트 미표시
 				if selected_player == tm.ball.owner and tm.dribble_used:
+					continue
+				# v0.8.166: 골키퍼 머리 위 성공 눈 배지(1~5) 삭제 — GK 는 슛 저지 전용 배지만 쓴다
+				if occ.is_goalkeeper():
+					_set_hint(c, Color(0.95, 0.95, 0.95, 0.95), true)
 					continue
 				# v0.8.121: 꽉 찬 검정 테두리 → 상태 색 코너 브래킷 (초록=내 굴림 / 빨강=상대 굴림, 머리 위 배지 색과 동일)
 				var cinfo: Dictionary = _contact_roll_info(selected_player, occ)
@@ -2152,6 +2158,8 @@ func _show_pass_eyes(passer: Player, targets: Array) -> void:
 			var d: Player = _occupant_at(cell)
 			if d == null or d.team == passer.team:
 				continue
+			if d.is_goalkeeper():
+				continue   # v0.8.166: 골키퍼 머리 위 성공 눈 배지(1~5) 없음
 			if d.def_ > best_def:
 				best_def = d.def_
 				blocker = d
@@ -3588,8 +3596,8 @@ func _show_shot_eyes(path_cells: Array) -> void:
 		var d: Player = _occupant_at(cell)
 		if d == null or d.team == selected_player.team:
 			continue
-		if d.is_goalkeeper() and board.in_gk_zone(d.pos, d.team):
-			continue   # v0.8.150: GK 존의 골키퍼는 GK 저지 전용 눈 배지(_show_gk_cover)로 따로 표시
+		if d.is_goalkeeper():
+			continue   # v0.8.150/166: 골키퍼는 GK 저지 전용 눈 배지(_show_gk_cover)로만 표시 — 경로 수비 눈 배지(1~5) 없음
 		var info: Dictionary = _roll_info_vals(selected_player.atk, d.def_)
 		eye_list.append({ "p": d, "a": int(info["a"]), "d": int(info["d"]) })
 		if not hint_nodes.has(cell):
