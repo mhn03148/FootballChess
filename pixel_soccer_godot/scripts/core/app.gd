@@ -1,5 +1,6 @@
 extends Node
 ## v0.8.172: 게임 흐름 셸 — 타이틀 → 대전 설정 → (셋업 · 킥오프 · 경기) → 일시정지/환경 설정/조작법.
+## v0.8.173: 경기 종료 → 승부차기(동점) → 결과 화면 → 재대전/타이틀/종료.
 ##  경기 화면(board_ui)은 그대로 두고 그 바깥의 화면들만 이 셸이 돌린다.
 ##  FC_SHOT(자동 캡처)·FC_SKIP_TITLE 이 있으면 예전처럼 바로 경기로 들어간다.
 
@@ -10,6 +11,8 @@ var mode_screen: ModeScreen = null
 var howto: HowtoScreen = null
 var settings_screen: SettingsScreen = null
 var pause_screen: PauseScreen = null
+var shootout_screen: ShootoutScreen = null
+var result_screen: ResultScreen = null
 var ui: Node = null                 # board_ui 인스턴스
 var _howto_from := "title"
 var _settings_from := "title"
@@ -31,7 +34,13 @@ func _ready() -> void:
 	pause_screen = PauseScreen.new()
 	pause_screen.name = "PauseScreen"
 	add_child(pause_screen)
-	for s: Node in [title, mode_screen, howto, settings_screen, pause_screen]:
+	shootout_screen = ShootoutScreen.new()
+	shootout_screen.name = "ShootoutScreen"
+	add_child(shootout_screen)
+	result_screen = ResultScreen.new()
+	result_screen.name = "ResultScreen"
+	add_child(result_screen)
+	for s: Node in [title, mode_screen, howto, settings_screen, pause_screen, shootout_screen, result_screen]:
 		(s as CanvasLayer).process_mode = Node.PROCESS_MODE_ALWAYS
 
 	title.start_pressed.connect(_on_title_start)
@@ -47,6 +56,10 @@ func _ready() -> void:
 	pause_screen.settings_pressed.connect(_on_pause_settings)
 	pause_screen.howto_pressed.connect(_on_pause_howto)
 	pause_screen.title_pressed.connect(_on_pause_title)
+	shootout_screen.finished.connect(_on_shootout_finished)   # v0.8.173
+	result_screen.rematch_pressed.connect(_start_match)       # v0.8.173
+	result_screen.title_pressed.connect(_on_result_title)
+	result_screen.quit_pressed.connect(_on_quit)
 
 	if OS.get_environment("FC_SHOT") != "" or OS.get_environment("FC_SKIP_TITLE") != "":
 		_start_match()
@@ -54,7 +67,7 @@ func _ready() -> void:
 		_show_title()
 
 func _hide_all() -> void:
-	for s: CanvasLayer in [title, mode_screen, howto, settings_screen, pause_screen]:
+	for s: CanvasLayer in [title, mode_screen, howto, settings_screen, pause_screen, shootout_screen, result_screen]:
 		s.visible = false
 
 func _show_title() -> void:
@@ -125,12 +138,16 @@ func _start_match() -> void:
 	add_child(ui)
 	if ui.has_signal("pause_requested"):
 		ui.pause_requested.connect(_on_pause_requested)
+	if ui.has_signal("match_finished"):
+		ui.match_finished.connect(_on_match_finished)        # v0.8.173
+	if ui.has_signal("shootout_started_ui"):
+		ui.shootout_started_ui.connect(_on_shootout_started)  # v0.8.173
 
 ## ── 일시정지 ──
 func _on_pause_requested() -> void:
 	if ui == null or not is_instance_valid(ui):
 		return
-	if pause_screen.visible:
+	if pause_screen.visible or shootout_screen.visible or result_screen.visible:
 		return
 	_open_pause()
 
@@ -150,6 +167,55 @@ func _resume() -> void:
 
 func _on_pause_title() -> void:
 	pause_screen.visible = false
+	get_tree().paused = false
+	if ui != null and is_instance_valid(ui):
+		ui.queue_free()
+		ui = null
+	_show_title()
+
+## ── 경기 종료 · 승부차기 · 결과 (v0.8.173) ──
+func _team_stat(key: String, team: int) -> int:
+	if ui == null or not is_instance_valid(ui) or ui.get("tm") == null:
+		return 0
+	var tm: Node = ui.tm
+	var d: Dictionary = tm.get(key)
+	if d == null:
+		return 0
+	return int(d.get(team, 0))
+
+func _match_info(winner: int, shootout: bool = false, pens_a: int = 0, pens_b: int = 0) -> Dictionary:
+	var sa: int = _team_stat("score", Board.Team.A)
+	var sb: int = _team_stat("score", Board.Team.B)
+	var yellow := { 0: 0, 1: 0 }
+	var red := { 0: 0, 1: 0 }
+	if ui != null and is_instance_valid(ui) and ui.get("tm") != null:
+		for p: Player in ui.tm.players:
+			yellow[int(p.team)] += p.yellow_cards
+			if p.sent_off:
+				red[int(p.team)] += 1
+	return {
+		"score_a": sa, "score_b": sb, "winner": winner,
+		"shootout": shootout, "pens_a": pens_a, "pens_b": pens_b,
+		"fouls_a": _team_stat("fouls", Board.Team.A), "fouls_b": _team_stat("fouls", Board.Team.B),
+		"yellow_a": yellow[0], "yellow_b": yellow[1], "red_a": red[0], "red_b": red[1],
+	}
+
+func _on_match_finished(score_a: int, score_b: int) -> void:
+	var w: int = Board.Team.A if score_a > score_b else Board.Team.B
+	result_screen.show_result(_match_info(w))
+
+func _on_shootout_started() -> void:
+	if ui == null or not is_instance_valid(ui):
+		return
+	shootout_screen.setup(ui.tm)
+	shootout_screen.open()
+
+func _on_shootout_finished(winner: int, pens_a: int, pens_b: int) -> void:
+	shootout_screen.visible = false
+	result_screen.show_result(_match_info(winner, true, pens_a, pens_b))
+
+func _on_result_title() -> void:
+	result_screen.visible = false
 	get_tree().paused = false
 	if ui != null and is_instance_valid(ui):
 		ui.queue_free()

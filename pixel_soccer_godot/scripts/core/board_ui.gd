@@ -3,6 +3,8 @@ extends Node2D
 ## 코어 로직(TurnMachine/Rules)을 화면에 붙이는 레이어. 로직 자체는 건드리지 않는다.
 
 signal pause_requested   # v0.8.172: Esc — 바깥 셸(app.gd)이 일시정지 화면을 연다
+signal match_finished(score_a: int, score_b: int)   # v0.8.173: 정규 시간 종료 → 셸이 결과 화면을 연다
+signal shootout_started_ui()                        # v0.8.173: 정규 시간 동점 → 셸이 승부차기 화면을 연다
 
 const CELL := 60            # 칸 픽셀 크기 (픽셀 도트 스타일) — v0.3.7: 1280x720 창에 여유 있게 맞춤
 const ORIGIN := Vector2(60, 50)
@@ -512,9 +514,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.172 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.173 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.172 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.173 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -542,6 +544,8 @@ func _ready() -> void:
 	Dice.rolled.connect(_on_dice_rolled)
 	tm.turn_started.connect(_on_turn_started)
 	tm.half_ended.connect(_on_half_ended)
+	tm.match_ended.connect(_on_match_ended)          # v0.8.173
+	tm.shootout_started.connect(_on_shootout_started)  # v0.8.173
 	tm.start_turn()
 	_begin_kickoff()
 	_update_info()
@@ -3194,6 +3198,22 @@ func _reset_spin(nd: Node2D) -> void:
 	nd.rotation = 0.0
 	nd.scale = Vector2.ONE
 	nd.position = Vector2.ZERO
+
+func _on_match_ended(score_a: int, score_b: int) -> void:
+	## v0.8.173: 경기 종료(정규 시간 또는 승부차기 후) — 입력을 잠그고 셸에 알린다
+	game_over = true
+	_clear_selection()
+	_clear_hints()
+	_clear_path_dots()
+	match_finished.emit(score_a, score_b)
+
+func _on_shootout_started() -> void:
+	## v0.8.173: 정규 시간 동점 — 승부차기 화면은 셸(app.gd)이 띄운다
+	game_over = true
+	_clear_selection()
+	_clear_hints()
+	_clear_path_dots()
+	shootout_started_ui.emit()
 
 func _on_half_ended(half: int) -> void:
 	_sync_board()   # v0.8.138: swap_sides 는 tm.board 에만 적용 — 참조부터 맞춘다
