@@ -281,6 +281,11 @@ var _motion_seen: int = 0
 var _hand_team: int = -1
 var _hand_bx: float = 0.0
 var _hand_bw: float = 0.0   # v0.8.140: 손패 상자 폭 — 펼침 감지 영역 크기용
+var _hand_tip: Panel = null    # v0.8.143: 호버한 능력 카드 정보 말풍선 (이름·설명·사용 가능 여부)
+var _tip_name: Label = null
+var _tip_desc: Label = null
+var _tip_status: Label = null
+var _tip_card: Control = null
 var _hand_sep := -46.0  # 기본: 겹침 / 펼칠 때: 부채꼴 벌어짐 (v0.8.49)
 var setup_screen: SetupScreen = null   # 셋업 오버레이 (v0.8.70)
 var _donut_cells: Array[Vector2i] = []   # 활성 골대 도넛 칸 (v0.8.107)
@@ -301,9 +306,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.142 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.143 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.142 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.143 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -2757,6 +2762,7 @@ func _update_info() -> void:
 		"자유 공" if tm.ball.is_free() else str(tm.ball.owner.label()),
 	]
 	_refresh_minimap()
+	_refresh_hand_marks()
 
 func half_text(h: int) -> String:
 	return "전반" if h == 1 else "후반"
@@ -3755,6 +3761,40 @@ func _build_card_hand() -> void:
 	_hand_zone.mouse_exited.connect(_settle_hand_deferred)
 	card_hand_root.add_child(_hand_zone)
 	card_hand_root.add_child(card_hand_box)
+	# v0.8.143: 호버한 카드 위로 뜨는 정보 말풍선 — 이름·설명·사용 가능 여부
+	_hand_tip = Panel.new()
+	_hand_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hand_tip.z_index = 8
+	_hand_tip.size = Vector2(420, 124)
+	_hand_tip.visible = false
+	var tip_sb := StyleBoxFlat.new()
+	tip_sb.bg_color = Color(0.07, 0.07, 0.11, 0.96)
+	tip_sb.border_color = Color(1, 0.84, 0.35)
+	tip_sb.set_border_width_all(2)
+	tip_sb.set_corner_radius_all(8)
+	_hand_tip.add_theme_stylebox_override("panel", tip_sb)
+	card_hand_root.add_child(_hand_tip)
+	_tip_name = Label.new()
+	_tip_name.position = Vector2(14, 8)
+	_tip_name.size = Vector2(392, 28)
+	_tip_name.add_theme_font_size_override("font_size", 20)
+	_tip_name.add_theme_color_override("font_color", Color(1, 0.96, 0.82))
+	_tip_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hand_tip.add_child(_tip_name)
+	_tip_desc = Label.new()
+	_tip_desc.position = Vector2(14, 38)
+	_tip_desc.size = Vector2(392, 46)
+	_tip_desc.add_theme_font_size_override("font_size", 15)
+	_tip_desc.add_theme_color_override("font_color", Color(0.92, 0.93, 0.97))
+	_tip_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tip_desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hand_tip.add_child(_tip_desc)
+	_tip_status = Label.new()
+	_tip_status.position = Vector2(14, 90)
+	_tip_status.size = Vector2(392, 24)
+	_tip_status.add_theme_font_size_override("font_size", 15)
+	_tip_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hand_tip.add_child(_tip_status)
 	get_viewport().size_changed.connect(_on_viewport_resized)   # 창 크기 변경 시 카드 위치 추적 (v0.8.42)
 
 func _toggle_card_hand(force: Variant = null) -> void:
@@ -3766,6 +3806,7 @@ func _toggle_card_hand(force: Variant = null) -> void:
 		card_hand_root.visible = false
 		_hand_raised = false
 		_hover_card = null
+		_hide_hand_tip()
 		return
 	var hand: Array = tm.deck.hands[tm.current_team]
 	if hand.is_empty():
@@ -3780,6 +3821,7 @@ func _toggle_card_hand(force: Variant = null) -> void:
 	card_hand_root.visible = true
 	_hand_raised = false
 	_layout_card_hand(true, n)
+	_refresh_hand_marks()
 
 func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 	var card := Panel.new()
@@ -3838,6 +3880,23 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 	ds.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	ds.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(ds)
+	# v0.8.143: 사용 가능 여부 배지 — 카드 위에 바로 읽히게 (호버로 펼쳤을 때 보인다)
+	var badge := _sub_panel(card, Vector2(120, 68), Vector2(82, 22), 5, Color(0.10, 0.34, 0.18), Color(0.45, 0.95, 0.55))
+	var blbl := Label.new()
+	blbl.text = "사용 가능"
+	blbl.position = Vector2(0, 0)
+	blbl.size = Vector2(82, 22)
+	blbl.add_theme_font_size_override("font_size", 13)
+	blbl.add_theme_color_override("font_color", Color(0.80, 1.0, 0.85))
+	blbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	blbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	blbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_child(blbl)
+	card.set_meta("ctype", t)
+	card.set_meta("art", art)
+	card.set_meta("badge", badge)
+	card.set_meta("badge_lbl", blbl)
+	_apply_card_avail(card)
 
 	# 호버 확대 — 하단 피벗이라 아래 끝이 그대로라 잘림 없음, 위치 이동 없어 커서 진동도 없음 (v0.8.65)
 	# 호버 — 진입 시 다른 카드를 즉시 축소해 항상 1장만 확대 (느린 이동에서 2장 동시 확대 버그 수정, v0.8.67)
@@ -3855,6 +3914,7 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 			if card.get_global_rect().has_point(mp):
 				return   # 커서가 이 카드에 있음 — 확대 유지
 			_hover_card = null
+			_hide_hand_tip()
 			var z2 := create_tween()
 			z2.tween_property(card, "scale", Vector2.ONE, 0.06).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 			card.z_index = 0))
@@ -3914,6 +3974,7 @@ func _tuck_card_hand() -> void:
 		hand_open = false
 		return
 	hand_open = false
+	_hide_hand_tip()
 	var vs := get_viewport_rect().size
 	var t := create_tween()
 	t.tween_property(card_hand_box, "position:y", vs.y + 24.0, 0.22) \
@@ -3981,6 +4042,8 @@ func _layout_card_hand(animate_rise: bool = false, count: int = -1) -> void:
 	else:
 		card_hand_box.position = _hand_target_pos(vs, bw)   # 기본: 이름 배너만 노출 (v0.8.46)
 	_update_hand_zone()
+	if _hand_tip != null and _hand_tip.visible and _tip_card != null and is_instance_valid(_tip_card):
+		_place_hand_tip(_tip_card)
 
 func _on_viewport_resized() -> void:
 	_place_player_card()
@@ -4170,6 +4233,81 @@ func _raise_hand() -> void:
 	tw.tween_callback(_zoom_hovered_card)   # v0.8.141: 펼친 자리에서 커서 아래 카드 바로 확대
 
 ## v0.8.141: 펼친 상태에서 카드 하나를 확대 (다른 카드는 즉시 축소 — 항상 1장)
+## v0.8.143: 능력 카드 사용 가능 여부 — 지금 이 카드를 쓸 수 있는지와 이유 (use_card·deck.play 판정과 같은 순서)
+func _card_avail(t: int) -> Dictionary:
+	if game_over:
+		return { "ok": false, "text": "사용 불가 — 경기 종료" }
+	if half_cine:
+		return { "ok": false, "text": "사용 불가 — 하프타임 연출 중" }
+	if tm == null:
+		return { "ok": false, "text": "사용 불가" }
+	if tm.deck.used_types[tm.current_team].has(t):
+		return { "ok": false, "text": "사용 불가 — 같은 종류는 경기당 1회" }
+	if tm.card_used:
+		return { "ok": false, "text": "사용 불가 — 이번 턴에 이미 카드를 썼습니다" }
+	if tm.state != tm.State.MOVE_PHASE and tm.state != tm.State.ACTION_PHASE:
+		return { "ok": false, "text": "사용 불가 — 지금은 카드를 쓸 수 없는 단계" }
+	return { "ok": true, "text": "사용 가능 — 클릭해서 사용" }
+
+## 카드 위 '사용 가능/사용 불가' 배지와 그림 밝기 갱신
+func _apply_card_avail(card: Control) -> void:
+	if card == null or not card.has_meta("ctype"):
+		return
+	var av: Dictionary = _card_avail(int(card.get_meta("ctype")))
+	var ok: bool = bool(av["ok"])
+	var lbl: Label = card.get_meta("badge_lbl") as Label
+	if lbl != null:
+		lbl.text = "사용 가능" if ok else "사용 불가"
+		lbl.add_theme_color_override("font_color", Color(0.80, 1.0, 0.85) if ok else Color(1.0, 0.72, 0.72))
+	var badge: Panel = card.get_meta("badge") as Panel
+	if badge != null:
+		var sb := badge.get_theme_stylebox("panel") as StyleBoxFlat
+		if sb != null:
+			sb.bg_color = Color(0.10, 0.34, 0.18) if ok else Color(0.32, 0.10, 0.12)
+			sb.border_color = Color(0.45, 0.95, 0.55) if ok else Color(0.90, 0.45, 0.45)
+	var art := card.get_meta("art") as TextureRect
+	if art != null:
+		art.modulate = Color(1, 1, 1) if ok else Color(0.45, 0.45, 0.52)
+
+## 손패 전체 배지 다시 계산 (턴·단계·카드 사용이 바뀔 때마다)
+func _refresh_hand_marks() -> void:
+	if card_hand_box == null:
+		return
+	for c: Node in card_hand_box.get_children():
+		if c is Control:
+			_apply_card_avail(c as Control)
+	if _hand_tip != null and _hand_tip.visible and _tip_card != null and is_instance_valid(_tip_card) and _tip_card.has_meta("ctype"):
+		_show_hand_tip(_tip_card, int(_tip_card.get_meta("ctype")))
+
+## 호버한 카드 정보 말풍선 — 이름·설명·사용 가능 여부
+func _show_hand_tip(card: Control, t: int) -> void:
+	if _hand_tip == null or card == null:
+		return
+	_tip_card = card
+	var av: Dictionary = _card_avail(t)
+	_tip_name.text = tm.deck.card_name(t)
+	_tip_desc.text = str(CARD_DESCS.get(t, "")).replace("\n", " ")
+	_tip_status.text = str(av["text"])
+	_tip_status.add_theme_color_override("font_color", Color(0.55, 1.0, 0.65) if bool(av["ok"]) else Color(1.0, 0.62, 0.62))
+	_hand_tip.visible = true
+	_place_hand_tip(card)
+
+## 말풍선 자리 — 확대된 카드 바로 위 (손패가 펼쳐진 높이 기준), 화면 안으로 clamp
+func _place_hand_tip(card: Control) -> void:
+	if _hand_tip == null or card == null or not is_instance_valid(card):
+		return
+	var vs := get_viewport_rect().size
+	var raised_y: float = vs.y - 338.0            # 펼친 손패의 목표 높이 (_hand_target_pos 와 동일)
+	var zoom_top: float = raised_y + card.position.y - card.size.y * 0.6   # 1.6배 확대 카드의 윗변
+	var cx: float = _hand_bx + card.position.x + card.size.x * 0.5
+	var ts: Vector2 = _hand_tip.size
+	_hand_tip.position = Vector2(clampf(cx - ts.x * 0.5, 8.0, maxf(8.0, vs.x - ts.x - 8.0)), maxf(8.0, zoom_top - ts.y - 8.0))
+
+func _hide_hand_tip() -> void:
+	_tip_card = null
+	if _hand_tip != null:
+		_hand_tip.visible = false
+
 func _hover_card_zoom(card: Control) -> void:
 	if card == null or not _hand_raised:
 		return
@@ -4194,6 +4332,8 @@ func _hover_card_zoom(card: Control) -> void:
 	elif le - grow < 8.0:
 		px = 0.0
 	card.pivot_offset = Vector2(px, card.size.y)
+	if card.has_meta("ctype"):
+		_show_hand_tip(card, int(card.get_meta("ctype")))   # v0.8.143: 이름·설명·사용 가능 여부
 	var z := create_tween()
 	z.tween_property(card, "scale", Vector2(1.6, 1.6), 0.06).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
@@ -4212,6 +4352,7 @@ func _lower_hand() -> void:
 	if card_hand_root == null or not card_hand_root.visible or not _hand_raised:
 		return
 	_hover_card = null
+	_hide_hand_tip()
 	for c: Node in card_hand_box.get_children():
 		if c is Control:
 			(c as Control).z_index = 0
@@ -4237,6 +4378,8 @@ func _settle_hand_deferred() -> void:
 		var mpos := get_viewport().get_mouse_position()
 		if _hand_zone != null and _hand_zone.get_global_rect().has_point(mpos):
 			return
+		if _hand_tip != null and _hand_tip.visible and _hand_tip.get_global_rect().has_point(mpos):
+			return
 		for c: Node in card_hand_box.get_children():
 			if c is Control and (c as Control).get_global_rect().has_point(mpos):
 				return
@@ -4252,6 +4395,7 @@ func _show_hand_for_team() -> void:
 func _populate_hand() -> void:
 	_hand_sep = -46.0
 	_hover_card = null
+	_hide_hand_tip()
 	for c: Node in card_hand_box.get_children():
 		c.queue_free()
 	var hand: Array = tm.deck.hands[tm.current_team]
@@ -4267,6 +4411,7 @@ func _populate_hand() -> void:
 	hand_open = true
 	card_hand_root.visible = true
 	_layout_card_hand(false, n)
+	_refresh_hand_marks()
 
 func _swap_hand_if_team_changed() -> void:
 	if card_hand_root == null:
