@@ -99,6 +99,9 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 		for cell: Vector2i in p_info["cells"]:
 			for p: Player in players:
 				if p.is_on_field() and p.team != shooter.team and p.pos == cell:
+					# v0.8.169: GK 존 안의 GK는 경로 수비수가 아니다 — GK 저지 판정 한 번으로만 싸운다 (이중 판정 제거)
+					if p.is_goalkeeper() and board.in_gk_zone(p.pos, p.team):
+						break
 					total_def += p.def_
 					break  # 한 칸에 수비수 1명
 		if total_def < best_score or (total_def == best_score and not best_path.is_empty() and int(p_info["distance"]) < int(best_path["distance"])):
@@ -116,6 +119,8 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 	for cell: Vector2i in best_path["cells"]:
 		for p: Player in players:
 			if p.is_on_field() and p.team != shooter.team and p.pos == cell:
+				if p.is_goalkeeper() and board.in_gk_zone(p.pos, p.team):
+					break  # v0.8.169: GK 존 안의 GK는 여기서 굴리지 않는다 — GK 저지 판정에서 한 번만
 				defenders.append(p)
 				break  # 한 칸에 수비수 1명
 
@@ -161,7 +166,7 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 	var gk_basis: String = "atk"
 	if gk_in_goal and gk != null and gk.is_on_field():
 		var dist_to_goal: int = best_path["distance"]
-		var rem: int = _gk_range_removal(dist_to_goal)
+		var rem: int = _gk_range_removal(dist_to_goal, range_bonus)   # v0.8.169: 중거리 슛 보너스는 거리 보정에서 깎는다
 		var eff_atk: int = shooter.atk - rem
 		var gk_roll: Dictionary = _gk_shot_roll(eff_atk)
 		gk_eye = int(gk_roll["eye"])
@@ -280,6 +285,9 @@ func shot_preview_path(board: Board, shooter: Player, players: Array, range_bonu
 		for cell: Vector2i in p_info["cells"]:
 			for p: Player in players:
 				if p.is_on_field() and p.team != shooter.team and p.pos == cell:
+					# v0.8.169: GK 존 안의 GK는 경로 수비수로 세지 않는다 (try_shot 과 같은 기준)
+					if p.is_goalkeeper() and board.in_gk_zone(p.pos, p.team):
+						break
 					total_def += p.def_
 					break  # 한 칸에 수비수 1명
 		if total_def < best_score or (total_def == best_score and not best.is_empty() and int(p_info["distance"]) < int(best["distance"])):
@@ -309,8 +317,11 @@ func shot_preview_cells(board: Board, shooter: Player, players: Array, range_bon
 
 ## 거리 보정 제거 눈 개수 (v0.8.163 선형): 1칸 0개부터 한 칸마다 +1개 — 보정 = 거리 − 1
 ##  (1칸 0 / 2칸 1 / 3칸 2 / … / 10칸 9) — 유효 ATK = ATK − (거리 − 1)
-func _gk_range_removal(shot_distance: int) -> int:
-	return maxi(0, shot_distance - 1)
+## v0.8.169: range_bonus(중거리 슛 +2)는 사거리만 늘리고 보정은 그대로여서 보너스 구간이 전부 0%였다
+##  → 거리 보정 자체를 range_bonus 만큼 줄인다: rem = max(0, 거리 − 1 − range_bonus) · eff = ATK − rem
+##  (중거리 슛 카드: 같은 거리에서 eff +2, 사거리 끝 2칸은 eff 2·1 → 4%·1%)
+func _gk_range_removal(shot_distance: int, range_bonus: int = 0) -> int:
+	return maxi(0, shot_distance - 1 - range_bonus)
 
 ## ──────────────────────────── 3. 태클 (§9) ────────────────────────────
 

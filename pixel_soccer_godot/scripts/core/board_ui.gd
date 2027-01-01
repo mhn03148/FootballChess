@@ -507,9 +507,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.168 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.169 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.168 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.169 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -3743,11 +3743,12 @@ func _gk_roll_vals(eff_atk: int) -> Dictionary:
 
 ## v0.8.150: GK 저지 주사위 눈 배지 — v0.8.163: GK 능력치 4 · 선형 거리보정 · eff 1~3 은 두 번 연속(×2)
 ##  · 거리 보정(제거 눈 = 거리 − 1)은 슛터 ATK 에서 먼저 뺀다 → eff = ATK − 거리 보정
+##  · v0.8.169: 중거리 슛 보너스(+2)는 거리 보정에서 깎는다 → 보정 = max(0, 거리 − 1 − 2)
 ##  · eff >= 4(초록) = 슛터가 굴려 4~eff 면 골 / eff 1~3(주황 ×2) = 1~eff 두 번 연속 / eff <= 0(빨강) = 골 불가
 func _show_gk_eye_badge(gk: Player, cell: Vector2i, distance: int) -> void:
 	if hint_root == null or selected_player == null:
 		return
-	var rem: int = Rules._gk_range_removal(distance)
+	var rem: int = Rules._gk_range_removal(distance, tm._extra_shot_dice)   # v0.8.169: 중거리 슛 보너스 반영
 	var eff_atk: int = selected_player.atk - rem
 	var info: Dictionary = _gk_roll_vals(eff_atk)
 	var grid := EyeChipGrid.new()
@@ -4666,7 +4667,7 @@ func _kick_motion(p: Player, action: String = "pass") -> void:
 ## ── 손패 UI — C키로 하단에서 카드 상승, 호버 시 확대 (하스스톤 스타일, v0.8.32) ──
 const CARD_DESCS := {
 	0: "아무 선수 1명이\n1칸 추가 이동한다",
-	1: "이번 턴 슛의\n유효사거리 +2칸",
+	1: "이번 턴 슛의\n유효사거리 +2칸\n거리 보정 −2",
 	2: "이번 턴 패스를\n2회까지 할 수 있다",
 	3: "2턴간 자기 팀 전원\n수비력 +2",
 	4: "이번 턴 모든 선수 이동\n(경기당 1회)",

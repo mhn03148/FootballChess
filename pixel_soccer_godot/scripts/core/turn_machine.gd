@@ -261,9 +261,9 @@ func use_card(card: CardDeck.CardType) -> Dictionary:
 		elif card == CardDeck.CardType.TIKI_TAKA:
 			pass_used = false            # 티키 타카: 이번 턴 패스 2회까지
 		elif card == CardDeck.CardType.LONG_SHOT:
-			# 중거리 슛: 다음 슛의 유효 사거리 +2칸 (do_shot에서 소비 — v0.8.15)
+			# 중거리 슛: 다음 슛의 유효 사거리 +2칸 + 거리 보정 −2 (do_shot에서 소비 — v0.8.15 / v0.8.169)
 			_extra_shot_dice = 2
-			_add_active_card(current_team, "중거리 슛", "이번 턴 유효 사거리 +2")
+			_add_active_card(current_team, "중거리 슛", "이번 턴 유효 사거리 +2 · 거리 보정 −2")
 		elif card == CardDeck.CardType.WALL_OF_PAIN:
 			_apply_wall_of_pain()
 	return res
