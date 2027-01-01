@@ -516,9 +516,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.178 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.179 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.178 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.179 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -5736,6 +5736,13 @@ func _settle_hand_deferred() -> void:
 		_lower_hand())
 
 ## 손패 상시 표시 — 시작부터 현재 팀 손패가 이름만 내올려 보이고, 턴 종료 시 카드 숙이고 상대 카드 상승 (v0.8.47)
+## v0.8.179: 셋업(포메이션 배치) 화면 동안 손패·덱 위젯을 숨긴다 — 보드를 그대로 보여주기 위해
+func _set_setup_ui_hidden(h: bool) -> void:
+	if card_hand_root != null:
+		card_hand_root.visible = not h
+	if _deck_root != null:
+		_deck_root.visible = not h
+
 func _show_hand_for_team() -> void:
 	if card_hand_root == null:
 		return

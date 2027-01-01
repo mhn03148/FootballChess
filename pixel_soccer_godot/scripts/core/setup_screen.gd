@@ -4,6 +4,8 @@ class_name SetupScreen
 ## 양 팀(A→B) 번갈아 설정하며, 완료 시 setup_finished 발신 — board_ui가 경기를 시작한다.
 ## GK는 추첨 제외·ATK/DEF 5 고정, 배치도 고정(기본 자리 유지).
 ## v0.8.178: ROLL_ONLY — 대전 설정 화면 다음에 ① 능력치 추첨만 보여주고(배치·배정 건너뜀) 바로 경기 시작.
+## v0.8.179: ROLL_ONLY 흐름에 ③ 포메이션 배치 추가 — A팀 추첨 → B팀 추첨 → A팀 배치 → B팀 배치 → 경기 시작.
+##  배치 화면은 어두운 배경·상단 배너를 숨기고 보드 오른쪽 컬럼에 선수 선택 패널을 띄운다.
 
 signal setup_finished
 
@@ -30,7 +32,14 @@ var top_title: Label = null
 var top_sub: Label = null
 var body_panel: PanelContainer = null
 var body: VBoxContainer = null
-var place_bar: HBoxContainer = null
+var place_panel: PanelContainer = null
+var place_title: Label = null
+var place_sub: Label = null
+var place_grid: GridContainer = null
+var place_hint: Label = null
+var btn_place_next: Button = null
+var _bg: ColorRect = null
+var _top: PanelContainer = null
 var btn_next: Button = null
 var btn_auto: Button = null
 var btn_roll: Button = null
@@ -124,8 +133,10 @@ func _ready() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(bg)
+	_bg = bg
 
 	var top := PanelContainer.new()
+	_top = top
 	top.mouse_filter = Control.MOUSE_FILTER_STOP
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	root.add_child(top)
@@ -153,14 +164,52 @@ func _ready() -> void:
 	body.add_theme_constant_override("separation", 6)
 	body_panel.add_child(body)
 
-	place_bar = HBoxContainer.new()
-	place_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	place_bar.offset_top = -150.0
-	place_bar.offset_bottom = -104.0
-	place_bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	place_bar.add_theme_constant_override("separation", 6)
-	place_bar.visible = false
-	root.add_child(place_bar)
+	# v0.8.179: 포메이션 배치 패널 — 보드 오른쪽 컬럼에 뜬다 (보드를 가리지 않게). 위치는 _place_panel_layout()
+	place_panel = PanelContainer.new()
+	place_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	place_panel.visible = false
+	var psb := StyleBoxFlat.new()
+	psb.bg_color = Color("131a30")
+	psb.border_color = Color("f4c43c")
+	psb.set_border_width_all(3)
+	psb.set_corner_radius_all(10)
+	psb.content_margin_left = 12.0
+	psb.content_margin_right = 12.0
+	psb.content_margin_top = 10.0
+	psb.content_margin_bottom = 12.0
+	place_panel.add_theme_stylebox_override("panel", psb)
+	root.add_child(place_panel)
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 8)
+	place_panel.add_child(pv)
+	place_title = Label.new()
+	place_title.add_theme_font_size_override("font_size", 17)
+	place_title.add_theme_color_override("font_color", Color("ffe996"))
+	place_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pv.add_child(place_title)
+	place_sub = Label.new()
+	place_sub.add_theme_font_size_override("font_size", 12)
+	place_sub.add_theme_color_override("font_color", Color(0.78, 0.85, 1.0))
+	place_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pv.add_child(place_sub)
+	place_grid = GridContainer.new()
+	place_grid.columns = 2
+	place_grid.add_theme_constant_override("h_separation", 6)
+	place_grid.add_theme_constant_override("v_separation", 6)
+	pv.add_child(place_grid)
+	place_hint = Label.new()
+	place_hint.add_theme_font_size_override("font_size", 11)
+	place_hint.add_theme_color_override("font_color", Color("c9cfe2"))
+	place_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pv.add_child(place_hint)
+	var psp := Control.new()
+	psp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pv.add_child(psp)
+	btn_place_next = Button.new()
+	btn_place_next.text = "다음 ▶"
+	btn_place_next.custom_minimum_size = Vector2(0, 44)
+	btn_place_next.pressed.connect(_on_next)
+	pv.add_child(btn_place_next)
 
 	# 진행 버튼 바 — 상단 배너 우측 정렬 (창 모서리에 붙으면 macOS 라운드 코너에 물려 클릭 불가, v0.8.107)
 	var bar := HBoxContainer.new()
@@ -224,14 +273,14 @@ func _step_name() -> String:
 		return "능력치 추첨" if ROLL_ONLY else "① 능력치 추첨"
 	if step == STEP_ASSIGN:
 		return "② 능력치 배정"
-	return "③ 포메이션 배치"
+	return "포메이션 배치" if ROLL_ONLY else "③ 포메이션 배치"
 
 func _step_sub() -> String:
 	if step == STEP_ROLL:
 		if not roll_done:
 			return "주사위를 굴려 선수들의 공격력·수비력을 정합니다 (d10 × 2, 중복 눈은 ATK 위·DEF 아래로 보정)."
 		if ROLL_ONLY:
-			return "선수 카드를 눌러 고르고 재굴림할 수 있습니다 — 남은 재굴림 %d/3 (팀당). 다음 → %s" % [roll_rerolls, ("B팀 추첨" if team == 0 else "경기 시작")]
+			return "선수 카드를 눌러 고르고 재굴림할 수 있습니다 — 남은 재굴림 %d/3 (팀당). 다음 → %s" % [roll_rerolls, ("B팀 추첨" if team == 0 else "포메이션 배치")]
 		return "선수 카드를 눌러 고르고 재굴림할 수 있습니다 — 남은 재굴림 %d/3 (경기 전체). 다음 → 배정" % roll_rerolls
 	if step == STEP_ASSIGN:
 		return "선수를 클릭해 선택한 뒤, 남은 ATK/DEF 값을 클릭해 배정하세요. 1~10 각 값은 팀에서 한 번만 쓰입니다."
@@ -241,14 +290,23 @@ func _show_step() -> void:
 	top_title.text = ("%s — %s" if ROLL_ONLY else "%s 셋업 — %s") % [_team_name(), _step_name()]
 	top_sub.text = _step_sub()
 	body_panel.visible = step != STEP_PLACE
-	place_bar.visible = step == STEP_PLACE
+	place_panel.visible = step == STEP_PLACE
+	# v0.8.179: 배치 단계에서는 어두운 배경·상단 배너를 숨겨 보드를 그대로 보여 준다
+	_bg.visible = step != STEP_PLACE
+	_top.visible = step != STEP_PLACE
+	if step == STEP_PLACE:
+		_place_panel_layout()
+		if ui != null and ui.has_method("_clear_hints"):
+			ui._clear_hints()   # 뒤에 남은 킥오프 힌트 정리 — 경기 시작 때 다시 그려진다
+	if ui != null and ui.has_method("_set_setup_ui_hidden"):
+		ui._set_setup_ui_hidden(step == STEP_PLACE)   # 배치 동안 손패·덱 숨김 (v0.8.179)
 	btn_auto.visible = step == STEP_ASSIGN
 	btn_roll.visible = step == STEP_ROLL and not roll_done
 	btn_roll.disabled = roll_spinning
 	btn_reroll.visible = step == STEP_ROLL and roll_done and roll_rerolls > 0
 	btn_reroll.disabled = roll_pick == null or roll_spinning
 	btn_next.visible = not (step == STEP_ROLL and not roll_done)
-	if team == 1 and (step == STEP_PLACE or ROLL_ONLY):
+	if team == 1 and step == STEP_PLACE:
 		btn_next.text = "경기 시작 ▶"
 	else:
 		btn_next.text = "다음 ▶"
@@ -263,6 +321,19 @@ func _show_step() -> void:
 		_build_assign_body()
 	else:
 		_build_place_bar()
+
+## v0.8.179: 배치 패널을 보드 오른쪽 컬럼(설계 좌표 x 612~912, 보드 y 50~950)에 맞춘다.
+## 창 크기에 따라 board_ui 스케일이 달라지므로 띄울 때마다 계산한다.
+func _place_panel_layout() -> void:
+	if ui == null:
+		return
+	var s: float = ui.scale.x
+	var x0: float = ui.position.x + 612.0 * s
+	var x1: float = ui.position.x + 912.0 * s
+	var y0: float = ui.position.y + 50.0 * s
+	var y1: float = ui.position.y + 950.0 * s
+	place_panel.position = Vector2(round(x0), round(y0))
+	place_panel.size = Vector2(maxf(round(x1 - x0), 200.0), maxf(round(y1 - y0), 300.0))
 
 func _clear_highlight() -> void:
 	if _hl_node != null:
@@ -513,22 +584,31 @@ func _assign_all_done() -> bool:
 
 ## ── ③ 배치 ──
 func _build_place_bar() -> void:
-	for c: Node in place_bar.get_children():
+	for c: Node in place_grid.get_children():
 		c.queue_free()
-	var hint := Label.new()
-	hint.text = "배치 선수:"
-	place_bar.add_child(hint)
+	place_title.text = ("%s — %s" if ROLL_ONLY else "%s 셋업 — %s") % [_team_name(), _step_name()]
+	place_sub.text = _step_sub()
 	var outs: Array = _outfield(team)
 	for i: int in outs.size():
 		var p: Player = outs[i]
 		var b := Button.new()
 		var mark: String = " ◀" if sel_player == p else ""
 		b.text = _role_name(p, i) + mark
+		b.custom_minimum_size = Vector2(0, 36)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", 14)
+		if sel_player == p:
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = Color("f8ee4e")
+			sb.border_color = Color("141016")
+			sb.set_border_width_all(2)
+			sb.set_corner_radius_all(6)
+			b.add_theme_stylebox_override("normal", sb)
+			b.add_theme_color_override("font_color", Color("141016"))
 		b.pressed.connect(_select_place.bind(p))
-		place_bar.add_child(b)
-	var note := Label.new()
-	note.text = "  (GK 고정 — 클릭한 칸으로 이동)"
-	place_bar.add_child(note)
+		place_grid.add_child(b)
+	place_hint.text = "보드에서 우리 팀 선수를 클릭해도 선택됩니다. GK는 고정."
+	btn_place_next.text = "경기 시작 ▶" if team == 1 else "다음 ▶"
 
 func _select_place(p: Player) -> void:
 	_clear_highlight()
@@ -538,6 +618,7 @@ func _select_place(p: Player) -> void:
 		nd.modulate = Color(1.0, 1.0, 0.45)
 		_hl_node = nd
 	_build_place_bar()
+	place_hint.text = "%s 선택됨 — 자기 진영 반의 빈 칸을 클릭해 옮기세요." % _role_name(p, _outfield(team).find(p))
 
 func _on_root_input(event: InputEvent) -> void:
 	var mb := event as InputEventMouseButton
@@ -562,24 +643,43 @@ func _handle_press(mb: InputEventMouseButton) -> void:
 		print("[DBG] press routed: coord button ", hit.text)
 		hit.pressed.emit()
 		return
-	if step != STEP_PLACE or sel_player == null:
+	if step != STEP_PLACE:
 		return
-	var px: Vector2 = mb.position
-	var c := Vector2i(int(floor((px.x - float(ui.ORIGIN.x)) / float(ui.CELL))), int(floor((px.y - float(ui.ORIGIN.y)) / float(ui.CELL))))
+	# 창 좌표 → 보드 설계 좌표 (board_ui 는 창 크기에 맞춰 스케일·이동된다, v0.8.179)
+	var lp: Vector2 = (mb.position - ui.position) / ui.scale.x
+	var c := Vector2i(int(floor((lp.x - float(ui.ORIGIN.x)) / float(ui.CELL))), int(floor((lp.y - float(ui.ORIGIN.y)) / float(ui.CELL))))
 	if not ui.board.in_play(c) or ui.board.is_goal_cell(c):
 		return
+	# 보드에서 우리 팀 선수를 클릭하면 선택 (GK는 고정이라 안내만) — v0.8.179
+	var occ: Player = null
+	for p: Player in ui.tm.players:
+		if p.is_on_field() and p.team == team and p.pos == c:
+			occ = p
+			break
+	if occ != null:
+		if occ.is_goalkeeper():
+			place_hint.text = "GK는 고정입니다 — 다른 선수를 선택하세요."
+		else:
+			_select_place(occ)
+		return
+	if sel_player == null:
+		place_hint.text = "먼저 오른쪽 목록에서 옮길 선수를 고르세요 (또는 보드에서 우리 팀 선수 클릭)."
+		return
 	if team == 0 and c.y < 7:
+		place_hint.text = "A팀은 아래쪽 자기 진영(중앙선 포함)에만 배치할 수 있습니다."
 		return
 	if team == 1 and c.y > 7:
+		place_hint.text = "B팀은 위쪽 자기 진영(중앙선 포함)에만 배치할 수 있습니다."
 		return
-	for p: Player in ui.tm.players:
-		if p != sel_player and p.is_on_field() and p.pos == c:
+	for p2: Player in ui.tm.players:
+		if p2 != sel_player and p2.is_on_field() and p2.pos == c:
+			place_hint.text = "다른 선수가 있는 칸입니다 — 빈 칸을 고르세요."
 			return
 	sel_player.pos = c
 	var nd: Node2D = ui.piece_nodes.get(sel_player.id)
 	if nd != null:
 		nd.position = ui._cell_to_px(c)
-	top_sub.text = "%s → (%d, %d) 배치 — 다른 선수를 선택하거나 경기 시작을 누르세요." % [_step_name(), c.x, c.y]
+	place_hint.text = "%s → (%d, %d) 배치 — 다른 선수를 고르거나 '%s'를 누르세요." % [_role_name(sel_player, _outfield(team).find(sel_player)), c.x, c.y, btn_place_next.text]
 
 func _find_button_at(pos: Vector2) -> Button:
 	var found: Button = null
@@ -632,7 +732,11 @@ func _on_next() -> void:
 				roll_pick = null
 				_show_step()
 				return
-			_finish()
+			# v0.8.179: 두 팀 추첨이 끝나면 A팀 → B팀 포메이션 배치
+			team = 0
+			step = STEP_PLACE
+			assigned = {}
+			_show_step()
 			return
 		if SKIP_ASSIGN:
 			step = STEP_PLACE   # ② 배정 건너뜀 — 추첨 눈을 능력치로 그대로 사용 (v0.8.107)
@@ -644,13 +748,14 @@ func _on_next() -> void:
 	else:
 		if team == 0:
 			team = 1
-			step = STEP_ROLL
-			assigned = {}
 			sel_player = null
-			roll_team(team)
-			roll_done = false
-			roll_rerolls = 3
-			roll_pick = null
+			if not ROLL_ONLY:   # v0.8.179: ROLL_ONLY 는 A 배치 → B 배치 (다시 추첨하지 않음)
+				step = STEP_ROLL
+				assigned = {}
+				roll_team(team)
+				roll_done = false
+				roll_rerolls = 3
+				roll_pick = null
 		else:
 			_finish()
 			return
@@ -673,4 +778,6 @@ func _finish() -> void:
 	assigned = {}
 	sel_player = null
 	visible = false
+	if ui != null and ui.has_method("_set_setup_ui_hidden"):
+		ui._set_setup_ui_hidden(false)   # 손패·덱 다시 표시 (v0.8.179)
 	setup_finished.emit()
