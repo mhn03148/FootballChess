@@ -499,6 +499,7 @@ var _gk_cover_cell: Vector2i = Vector2i(-1, -1)   # v0.8.152: GK 가 막을 때 
 var _gk_eye_node: Control = null        # v0.8.150: GK 저지 주사위 눈 배지
 var _gk_jumping: bool = false           # v0.8.152: GK 선방 점프 애니메이션 재생 중
 const GK_SAVE_JUMP_TIME := 0.74         # v0.8.171: GK 선방 다이빙(발사→날아가 눕기→착지·먼지→누워 머묾→일어서기) 길이(초)
+const GK_SAVE_CATCH_TIME := 0.32        # v0.8.174: 다이빙 시작 → 착지(=공을 잡는 순간)까지(초) — _gk_save_jump 앞 3구간 0.12+0.15+0.05
 const GK_SAVE_JUMP_RETURN := 0.24       # v0.8.153: 막은 칸으로 못 옮길 때 제자리 복귀에 드는 추가 시간(초)
 var _gk_arms: Array = []                 # v0.8.153: 선방 점프 동안 GK 말에 붙는 팔 오버레이 [왼팔, 오른팔]
 var hand_open := false
@@ -514,9 +515,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.173 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.174 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.173 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.174 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1886,32 +1887,23 @@ func _do_shot() -> void:
 				_show_result("슛", res)
 			# v0.8.152: GK 선방이면 골키퍼가 경로 칸으로 점프해 막는 연출 + 공도 그 칸에서 멈춘다
 			# v0.8.153: 착지한 그 칸에 그대로 자리 잡는다(제자리 복귀 없음) · 칸이 막혀 있으면 그때만 복귀
+			# v0.8.174: 다이빙은 공이 목표 칸 '한 칸 앞'에 왔을 때 시작한다 — 공이 먼저 날아오고,
+			#  한 칸 앞에서 GK 가 뛰어들어 공이 도착하는 순간(= 착지) 잡는다 (_gk_save_fly)
 			var save_cell := Vector2i(-1, -1)
-			var save_dur := 0.0
 			var save_stay := false
-			if str(res.get("reason", "")) == "gk_save" and fly_to != null and fly_to.is_goalkeeper():
+			var is_gk_save: bool = str(res.get("reason", "")) == "gk_save" and fly_to != null and fly_to.is_goalkeeper()
+			if is_gk_save:
 				save_cell = _gk_save_jump_target(shooter)
 				save_stay = _gk_cell_free_for(fly_to, save_cell)
-				save_dur = _gk_save_jump(fly_to, save_cell, save_stay)
-				# v0.8.171: 세이브 직후 공 데이터 위치도 GK 가 다이빙해 들어갈 칸으로 — 공 마커가
-				#  점프 전 칸에 남아 '공은 옛 자리, GK 는 새 자리'가 되던 버그 수정
-				if save_dur > 0.0 and save_stay and tm != null and tm.ball != null and tm.ball.owner == fly_to:
-					tm.ball.pos = save_cell
 			if fly_to != null and fly_to != shooter:
-				# 세이브/차단 — 결과 수령자(상대 GK·수비수) 칸으로 공 비행
-				var fly_px: Vector2 = _cell_to_px(save_cell) if (save_dur > 0.0 and save_stay) else _cell_to_px(fly_to.pos)
-				var fly_dur: float = maxf(0.15, from_px.distance_to(fly_px) * 0.0025)
-				_fly_ball(from_px, fly_px, func() -> void:
-					if save_dur > 0.0:
-						# 점프·착지 연출이 완전히 끝날 때까지 기다린다 (v0.8.153: 타이머 경합으로
-						# 결과 동기화가 먼저 돌면 GK 말이 제자리로 되돌아가 버리는 문제 수정)
-						var t_wait: float = 0.0
-						while _gk_jumping and t_wait < save_dur + 1.0:
-							await get_tree().create_timer(0.02).timeout
-							t_wait += 0.02
-					_on_action_resolved(res)
-					_update_ball_marker()
-					_update_info())
+				if is_gk_save and save_cell != Vector2i(-1, -1) and _gk_node_ready(fly_to):
+					_gk_save_fly(from_px, fly_to, save_cell, save_stay, res)
+				else:
+					# 차단 — 결과 수령자(수비수·GK) 칸으로 공 비행 뒤 결과 반영
+					_fly_ball(from_px, _cell_to_px(fly_to.pos), func() -> void:
+						_on_action_resolved(res)
+						_update_ball_marker()
+						_update_info())
 			else:
 				_on_action_resolved(res)
 				_update_info()
@@ -2775,23 +2767,30 @@ func _play_shot_rolls(seq: Array, on_done: Callable) -> void:
 	on_done.call()
 
 ## 공 비행 모션 공용 — from→to 날아간 뒤 콜백
-func _fly_ball(from_px: Vector2, to_px: Vector2, on_done: Callable) -> void:
+## v0.8.174: dur_override(초) > 0 이면 그 시간에 맞춰 날고, ease_out = 감속하며 도착(잡히는 공),
+##  kick = false 면 출발 칸 발차기 모션 생략 (이어지는 구간 비행)
+func _fly_ball(from_px: Vector2, to_px: Vector2, on_done: Callable, dur_override := 0.0, ease_out := false, kick := true) -> void:
 	# 발차기 모션 — 공 비행 출발 칸의 선수가 차는 연출 (v0.8.31)
-	var _kcell: Vector2i = _px_to_cell(from_px)   # v0.8.139: 뷰 플립 반영
-	var _kp: Player = _occupant_at(_kcell)
-	if _kp != null:
-		var _tcell: Vector2i = _px_to_cell(to_px)
-		var _is_goal := _tcell.y < 0 or _tcell.y >= Board.HEIGHT
-		_kick_motion(_kp, "shoot" if _is_goal else "pass")
+	if kick:
+		var _kcell: Vector2i = _px_to_cell(from_px)   # v0.8.139: 뷰 플립 반영
+		var _kp: Player = _occupant_at(_kcell)
+		if _kp != null:
+			var _tcell: Vector2i = _px_to_cell(to_px)
+			var _is_goal := _tcell.y < 0 or _tcell.y >= Board.HEIGHT
+			_kick_motion(_kp, "shoot" if _is_goal else "pass")
 	ball_flying = true
 	ball_node.visible = true
 	ball_node.z_index = BALL_Z
 	ball_marker.visible = false
 	ball_node.position = from_px
-	var fly_dur: float = maxf(0.15, from_px.distance_to(to_px) * 0.0025)
+	var fly_dur: float = dur_override if dur_override > 0.0 else maxf(0.15, from_px.distance_to(to_px) * 0.0025)
 	var fly := create_tween()
-	fly.tween_property(ball_node, "position", to_px, fly_dur) \
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	if ease_out:
+		fly.tween_property(ball_node, "position", to_px, fly_dur) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	else:
+		fly.tween_property(ball_node, "position", to_px, fly_dur) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	# 공이 굴러가는 모션 — 이동 거리에 비례해 회전 (v0.8.32)
 	if _ball_spr != null:
 		var roll := create_tween()
@@ -3920,6 +3919,53 @@ func _gk_save_jump_target(shooter: Player) -> Vector2i:
 		var zone_y: int = 0 if def_y == -1 else Board.HEIGHT - 1
 		target = Vector2i(clampi(gc.x, Board.GOAL_WIDTH_MIN, Board.GOAL_WIDTH_MAX), zone_y)
 	return target
+
+## v0.8.174: GK 말이 다이빙 연출을 할 수 있는 상태인지 (노드가 있고 보이는지)
+func _gk_node_ready(gk: Player) -> bool:
+	if gk == null:
+		return false
+	var node: Node2D = piece_nodes.get(gk.id)
+	return node != null and node.visible
+
+## v0.8.174: GK 선방 공중 연출 — 공을 먼저 날려보내고, 목표 칸 '한 칸 앞'에 닿으면 다이빙을 시작한다.
+##  마지막 한 칸은 GK 가 착지하는 시간(GK_SAVE_CATCH_TIME)에 맞춰 감속해 들어와,
+##  공이 도착하는 순간이 곧 GK 가 그 칸에 눕는(=잡는) 순간이 된다.
+func _gk_save_fly(from_px: Vector2, gk: Player, save_cell: Vector2i, stay: bool, res: Dictionary) -> void:
+	var dest_px: Vector2 = _cell_to_px(save_cell if stay else gk.pos)
+	var one_cell: float = float(CELL)
+	if from_px.distance_to(dest_px) <= one_cell + 1.0:
+		# 이미 한 칸 안 — 공이 출발하자마자 뛰어든다
+		_gk_save_catch(from_px, dest_px, gk, save_cell, stay, res)
+		return
+	var lead_px: Vector2 = dest_px + (from_px - dest_px).normalized() * one_cell
+	_fly_ball(from_px, lead_px, func() -> void:
+		_gk_save_catch(lead_px, dest_px, gk, save_cell, stay, res))
+
+## v0.8.174: 공이 목표 칸 한 칸 앞에 왔을 때 — 다이빙 시작 + 마지막 한 칸을 착지 시각에 맞춰 감속 비행
+func _gk_save_catch(from_px: Vector2, dest_px: Vector2, gk: Player, save_cell: Vector2i, stay: bool, res: Dictionary) -> void:
+	var dur: float = _gk_save_jump(gk, save_cell, stay)
+	if dur <= 0.0:
+		# 다이빙 연출을 못 하는 경우(이미 그 칸에 있음 등) — 공만 목적지로 보낸다
+		var done_nj := func() -> void:
+			_on_action_resolved(res)
+			_update_ball_marker()
+			_update_info()
+		_fly_ball(from_px, dest_px, done_nj, 0.0, false, false)
+		return
+	# v0.8.171: 세이브 직후 공 데이터 위치도 GK 가 다이빙해 들어갈 칸으로 — 공 마커가
+	#  점프 전 칸에 남아 '공은 옛 자리, GK 는 새 자리'가 되던 버그 수정
+	if stay and tm != null and tm.ball != null and tm.ball.owner == gk:
+		tm.ball.pos = save_cell
+	var caught := func() -> void:
+		# 잡았다 — 남은 눕기·일어서기가 끝날 때까지 기다린다 (v0.8.153: 타이머 경합 방지)
+		var t_wait: float = 0.0
+		while _gk_jumping and t_wait < dur + 1.0:
+			await get_tree().create_timer(0.02).timeout
+			t_wait += 0.02
+		_on_action_resolved(res)
+		_update_ball_marker()
+		_update_info()
+	_fly_ball(from_px, dest_px, caught, GK_SAVE_CATCH_TIME, true, false)
 
 ## v0.8.152: GK 선방 점프 — 막은 순간 골키퍼 말이 그 경로 칸으로 다이빙해 막는다
 ## v0.8.171: '점프' → '다이빙(넘어지듯이)' — 몸을 목표 칸 쪽으로 눕히며 날아가 바닥에 누워 머물다 일어선다
