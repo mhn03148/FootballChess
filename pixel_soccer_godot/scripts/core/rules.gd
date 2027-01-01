@@ -245,16 +245,20 @@ func shot_preview_cells(board: Board, shooter: Player, players: Array, range_bon
 			cells.append(c)
 	return cells
 
-## 거리 보정 제거 눈 개수 (v1.12): 높은 눈부터 제거 — 1~2칸 0개 / 3~5칸 2개 / 6~8칸 3개 / 9칸 이상 4개
+## 거리 보정 제거 눈 개수 (v0.8.161): 높은 눈부터 제거 — 1~2칸 0개 / 3~5칸 2개 / 6칸 3개 / 7칸 4개 / 8칸 5개 / 9칸 이상 6개
 func _gk_range_removal(shot_distance: int) -> int:
 	if shot_distance <= 2:
 		return 0
 	elif shot_distance <= 5:
 		return 2
-	elif shot_distance <= 8:
+	elif shot_distance == 6:
 		return 3
-	else:
+	elif shot_distance == 7:
 		return 4
+	elif shot_distance == 8:
+		return 5
+	else:
+		return 6
 
 ## ──────────────────────────── 3. 태클 (§9) ────────────────────────────
 
