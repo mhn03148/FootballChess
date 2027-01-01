@@ -101,8 +101,8 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 				if p.is_on_field() and p.team != shooter.team and p.pos == cell:
 					total_def += p.def_
 					break  # 한 칸에 수비수 1명
-		if total_def < best_score:
-			best_score = total_def
+		if total_def < best_score or (total_def == best_score and not best_path.is_empty() and int(p_info["distance"]) < int(best_path["distance"])):
+			best_score = total_def   # v0.8.164: 동률이면 먼저 나온 경로가 아니라 더 가까운 경로
 			best_path = p_info
 
 	if best_path.is_empty():
@@ -266,10 +266,19 @@ func shot_preview_path(board: Board, shooter: Player, players: Array, range_bonu
 				if p.is_on_field() and p.team != shooter.team and p.pos == cell:
 					total_def += p.def_
 					break  # 한 칸에 수비수 1명
-		if total_def < best_score:
-			best_score = total_def
+		if total_def < best_score or (total_def == best_score and not best.is_empty() and int(p_info["distance"]) < int(best["distance"])):
+			best_score = total_def   # v0.8.164: 동률이면 더 가까운 경로
 			best = p_info
 	return best
+
+## 슛 가능 여부 (v0.8.164): 사거리 안에 골대까지 가는 경로가 하나라도 있는가 —
+##  거리 1칸은 중간 칸이 없어 shot_preview_cells() 가 비므로(칸 목록 기준) 이 함수로 판단한다.
+func can_shoot(board: Board, shooter: Player, players: Array, range_bonus: int = 0, max_diag: int = 1) -> bool:
+	var max_dist: int = shooter.atk + range_bonus
+	for p_info: Dictionary in board.shot_paths(shooter.pos, board.attack_goal_y[shooter.team], max_diag):
+		if int(p_info["distance"]) <= max_dist:
+			return true
+	return false
 
 func shot_preview_cells(board: Board, shooter: Player, players: Array, range_bonus: int = 0, max_diag: int = 1) -> Array[Vector2i]:
 	## 슛 경로 미리보기 — 판정 없이 유효 사거리 내 최약 수비 경로의 중간 칸들 (v0.8.15)

@@ -342,6 +342,8 @@ var turn_ind_b: ColorRect
 var clock_lbl: Label
 var dice_overlay: Node2D
 var dice_num: Label
+var dice_overlay2: Node2D    # v0.8.164: 두 번째 주사위 — 두 번 연속 굴림을 하나씩 차례로 연출
+var dice_num2: Label
 var _dice_team: int = Board.Team.A   # v0.8.151: 지금 굴리는 주사위의 팀 — 그 팀 유니폼 색으로 칠한다 (A 빨강 / B 파랑)
 var dice_animating := false
 var kickoff_mode := false
@@ -447,9 +449,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.163 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.164 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.163 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.164 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1367,6 +1369,24 @@ func _build_ui() -> void:
 	dice_num.add_theme_color_override("font_color", Color(1, 1, 1))   # v0.8.151: 팀 색 바탕 위 흰 숫자
 	dice_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dice_overlay.add_child(dice_num)
+	# v0.8.164: 두 번째 주사위 — 두 번 연속 굴림일 때 첫 주사위 옆에 나란히 서서 두 번째로 굴러간다
+	dice_overlay2 = Node2D.new()
+	dice_overlay2.z_index = DICE_Z
+	dice_overlay2.visible = false
+	dice_overlay2.position = _cell_to_px(Vector2i(4, 7))
+	dice_overlay2.draw.connect(func() -> void:
+		var sz2 := 44.0
+		var dc2: Color = Color(0.84, 0.23, 0.23) if _dice_team == Board.Team.A else Color(0.23, 0.44, 0.84)
+		dice_overlay2.draw_rect(Rect2(Vector2(-sz2 / 2, -sz2 / 2), Vector2(sz2, sz2)), dc2)
+		dice_overlay2.draw_rect(Rect2(Vector2(-sz2 / 2, -sz2 / 2), Vector2(sz2, sz2)), Color(1, 1, 1, 0.9), false, 3))
+	add_child(dice_overlay2)
+	dice_num2 = Label.new()
+	dice_num2.position = Vector2(-22, -16)
+	dice_num2.size = Vector2(44, 32)
+	dice_num2.add_theme_font_size_override("font_size", 24)
+	dice_num2.add_theme_color_override("font_color", Color(1, 1, 1))
+	dice_num2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dice_overlay2.add_child(dice_num2)
 
 ## 스타디움 배경 — 이미지의 잔디 영역을 보드 격자에 정확히 매핑해 배치 (v0.8.64)
 ## 보드와 같은 부모(스크립트 노드)에 두므로 _apply_fit의 확대·축소·이동을 항상 함께 따라간다 — 절대 틀어지지 않음
@@ -1815,7 +1835,9 @@ func _do_shot() -> void:
 			else:
 				_on_action_resolved(res)
 				_update_info()
-	_dice_then(int(res.get("eye", Dice.last_eye)), Dice.last_is_sum, shot_done, 1.8, s_roller, int(res.get("eye2", 0)))
+	var s_eye2: int = int(res.get("eye2", 0))
+	# v0.8.164: 두 번 굴림이면 주사위 두 개가 차례로 굴러가므로 대기를 길게
+	_dice_then(int(res.get("eye", Dice.last_eye)), Dice.last_is_sum, shot_done, 2.6 if s_eye2 > 0 else 1.8, s_roller, s_eye2)
 
 ## ── 체스 스타일 힌트: 파랑=이동 가능 칸, 빨강=태클/드리블 상대, 초록=패스 타깃 ──
 func _ensure_hints() -> void:
@@ -2450,38 +2472,63 @@ func _on_dice_rolled(eye: int, is_sum: bool, team: int = -1, eye2: int = 0) -> v
 	# v0.8.151: 굴리는 팀 색 — 지정이 없으면 지금 턴 팀
 	_dice_team = team if team >= 0 else tm.current_team
 	dice_overlay.queue_redraw()
+	if dice_overlay2 != null:
+		dice_overlay2.queue_redraw()
 	dice_animating = true
+	# v0.8.164: 두 번 연속 굴림이면 주사위 두 개가 나란히 등장해 하나씩 차례로 굴러간다
+	var two: bool = eye2 > 0 and dice_overlay2 != null and not is_sum
+	var base: Vector2 = _cell_to_px(Vector2i(4, 7))
 	dice_overlay.visible = true
 	dice_overlay.modulate.a = 1.0
-	dice_overlay.rotation = 0.0
-	dice_overlay.scale = Vector2(0.4, 0.4)
+	dice_overlay.position = base + (Vector2(-32, 0) if two else Vector2.ZERO)
 	dice_num.text = "?"
-	# 안전 리셋 — 어떤 상황에서도 3초 뒤엔 반드시 초기화
-	get_tree().create_timer(3.0).timeout.connect(func() -> void:
+	if two:
+		dice_overlay2.visible = true
+		dice_overlay2.modulate.a = 1.0
+		dice_overlay2.position = base + Vector2(32, 0)
+		dice_num2.text = "?"
+	# 안전 리셋 — 어떤 상황에서도 반드시 초기화
+	get_tree().create_timer(4.2 if two else 3.0).timeout.connect(func() -> void:
 		dice_animating = false
 		dice_overlay.visible = false
-		dice_overlay.modulate.a = 1.0)
+		dice_overlay.modulate.a = 1.0
+		if dice_overlay2 != null:
+			dice_overlay2.visible = false
+			dice_overlay2.modulate.a = 1.0)
 	var tw := create_tween()
-	tw.tween_property(dice_overlay, "scale", Vector2(1.0, 1.0), 0.2) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(dice_overlay, "rotation", TAU, 0.5) \
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	for i: int in 5:
-		tw.tween_callback(func() -> void:
-			dice_num.text = str(randi_range(1, 10)) if not is_sum else "+%d" % randi_range(2, 12))
-		tw.tween_interval(0.09)
-	tw.tween_callback(func() -> void:
-		dice_overlay.rotation = 0.0
-		if eye2 > 0:
-			dice_num.text = "%d · %d" % [eye, eye2]   # v0.8.163: 두 번 연속 굴림 — 두 눈을 나란히
-		else:
-			dice_num.text = str(eye) if not is_sum else "합 %d" % eye)
+	_roll_die_tween(tw, dice_overlay, dice_num, eye, is_sum, two)
+	if two:
+		_roll_die_tween(tw, dice_overlay2, dice_num2, eye2, false, true)
 	tw.tween_interval(0.8)
 	tw.tween_property(dice_overlay, "modulate:a", 0.0, 0.3)
+	if two:
+		tw.parallel().tween_property(dice_overlay2, "modulate:a", 0.0, 0.3)
 	tw.tween_callback(func() -> void:
 		dice_overlay.visible = false
 		dice_overlay.modulate.a = 1.0
+		if dice_overlay2 != null:
+			dice_overlay2.visible = false
+			dice_overlay2.modulate.a = 1.0
 		dice_animating = false)
+
+## 주사위 한 개 굴리기 트윈 — 팝 등장 → 회전 → 눈 깜빡임 → 확정 (v0.8.164: 두 개 순차 연출용으로 분리)
+func _roll_die_tween(tw: Tween, die: Node2D, lbl: Label, eye: int, is_sum: bool, short: bool) -> void:
+	var spin: float = 0.4 if short else 0.5
+	var flicks: int = 4 if short else 5
+	var gap: float = 0.08 if short else 0.09
+	die.rotation = 0.0
+	die.scale = Vector2(0.4, 0.4)
+	tw.tween_property(die, "scale", Vector2(1.0, 1.0), 0.2) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(die, "rotation", TAU, spin) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	for i: int in flicks:
+		tw.tween_callback(func() -> void:
+			lbl.text = str(randi_range(1, 10)) if not is_sum else "+%d" % randi_range(2, 12))
+		tw.tween_interval(gap)
+	tw.tween_callback(func() -> void:
+		die.rotation = 0.0
+		lbl.text = str(eye) if not is_sum else "합 %d" % eye)
 
 ## 옐로/레드 카드 애니메이션 — 중앙에 크게 표시 후 사라짐 (v0.8.0)
 func _show_card_animation(is_red: bool, on_done: Callable = Callable()) -> void:
@@ -3360,7 +3407,7 @@ func _update_player_panel() -> void:
 	var can_shoot: bool = my_turn and has_ball and not tm.shot_occurred_this_turn
 	if can_shoot:
 		# 유효 사거리 안에 골대 경로가 없으면 슛 버튼 비활성화 (v0.8.16)
-		can_shoot = not Rules.shot_preview_cells(board, sel, tm.players, tm._extra_shot_dice).is_empty()   # v0.8.157: 도넛도 같은 기준
+		can_shoot = Rules.can_shoot(board, sel, tm.players, tm._extra_shot_dice)   # v0.8.164: 거리 1칸(중간 칸 없음) 슛도 가능
 	_update_shot_donuts(can_shoot)
 	chips["S"].disabled = not can_shoot
 	chips["P"].disabled = not (my_turn and has_ball and not tm.pass_used)
@@ -3766,8 +3813,8 @@ func _toggle_shot_path(sel: Player) -> void:
 	for c: Vector2i in best.get("cells", []):
 		if board.in_play(c):
 			cells.append(c)
-	if cells.is_empty():
-		return   # v0.8.157: 슛 불가 — 알림 없이 조용히 무시
+	if best.is_empty():
+		return   # v0.8.157: 슛 불가 — 알림 없이 조용히 무시 (v0.8.164: 거리 1칸은 칸 목록이 비어도 슛 가능)
 	_path_dot_cells.clear()
 	for c: Vector2i in cells:
 		_path_dot_cells.append(c)
@@ -3776,7 +3823,7 @@ func _toggle_shot_path(sel: Player) -> void:
 	path_dots.visible = true
 	path_dots.queue_redraw()
 	# v0.8.150: GK 가 골키퍼 존 안에 있으면 이 경로로 자동 이동(연출) + GK 저지 주사위 눈 배지
-	_show_gk_cover(cells, cells.size() + 1, best["goal"])
+	_show_gk_cover(cells, int(best.get("distance", cells.size() + 1)), best["goal"])
 
 func _ensure_path_dots() -> void:
 	if path_dots != null:

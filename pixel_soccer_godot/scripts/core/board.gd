@@ -170,7 +170,8 @@ func shot_paths(from: Vector2i, attacking_y: int, max_diag: int = 1) -> Array:
 				if k > 0:
 					if not in_play(s):
 						continue
-					cells.append(s)
+					if s != from:   # v0.8.164: 꺾임 칸이 슈터 자기 칸이면(골대 옆칸에서 바로 대각) 중간 칸이 아니다
+						cells.append(s)
 					var dcur: Vector2i = s
 					for i2: int in range(0, k):
 						dcur += Vector2i(dir, toward)
