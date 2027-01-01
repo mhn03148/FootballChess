@@ -424,9 +424,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.155 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.156 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.155 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.156 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -674,30 +674,32 @@ func _build_penalty_box() -> void:
 		var bot: Rect2 = Rect2(ORIGIN + Vector2(Board.GOAL_WIDTH_MIN * CELL, (Board.HEIGHT - Board.BOX_DEPTH) * CELL), Vector2(w, Board.BOX_DEPTH * CELL))
 		box.draw_rect(top, line_col, false, 3)
 		box.draw_rect(bot, line_col, false, 3)
-		# v0.8.155: 실제 경기장처럼 골문 박스보다 한 칸 더 넓은 사각 그리드(5x1) — 양옆에 한 칸씩 더 붙인다
+		# v0.8.156: 실제 페널티 박스처럼 — 골문 밖으로 한 칸씩 넓히고(5칸 폭) 두 줄 깊이(2x5)의 사각 그리드
 		var ow: int = (gw + 2) * CELL
 		var oleft: float = ORIGIN.x + (Board.GOAL_WIDTH_MIN - 1) * CELL
-		var top_y: float = ORIGIN.y
-		var bot_y: float = ORIGIN.y + (Board.HEIGHT - Board.BOX_DEPTH) * CELL
-		var oh: float = float(Board.BOX_DEPTH * CELL)
+		var oh: float = float(2 * CELL)                      # 2줄 깊이
+		var top_y: float = ORIGIN.y                          # 위: 0~1줄
+		var bot_y: float = ORIGIN.y + float(Board.HEIGHT - 2) * CELL   # 아래: 13~14줄
 		box.draw_rect(Rect2(Vector2(oleft, top_y), Vector2(ow, oh)), line_col, false, 3)
 		box.draw_rect(Rect2(Vector2(oleft, bot_y), Vector2(ow, oh)), line_col, false, 3)
-		# 넓힌 그리드의 칸 구분 세로선 (옅게) — 5칸 그리드가 눈에 보이도록
-		for i: int in range(1, gw + 2):
+		var grid_col := Color(1, 1, 1, 0.22)
+		for i: int in range(1, gw + 2):   # 세로 칸 구분선 4개 (5칸)
 			var gx: float = oleft + i * CELL
 			if gx > oleft + 1.0 and gx < oleft + ow - 1.0:
-				box.draw_line(Vector2(gx, top_y), Vector2(gx, top_y + oh), Color(1, 1, 1, 0.22), 1.5)
-				box.draw_line(Vector2(gx, bot_y), Vector2(gx, bot_y + oh), Color(1, 1, 1, 0.22), 1.5)
+				box.draw_line(Vector2(gx, top_y), Vector2(gx, top_y + oh), grid_col, 1.5)
+				box.draw_line(Vector2(gx, bot_y), Vector2(gx, bot_y + oh), grid_col, 1.5)
+		# 가로 칸 구분선 1개 (2줄)
+		box.draw_line(Vector2(oleft, top_y + CELL), Vector2(oleft + ow, top_y + CELL), grid_col, 1.5)
+		box.draw_line(Vector2(oleft, bot_y + CELL), Vector2(oleft + ow, bot_y + CELL), grid_col, 1.5)
 		# 중앙 원 — 반경 1.5칸(3x3) + 중앙 점 (v0.8.31)
 		var cc := Vector2(ORIGIN.x + 4.5 * CELL, ORIGIN.y + (Board.HEIGHT / 2.0) * CELL)
 		box.draw_arc(cc, 1.5 * CELL, 0.0, TAU, 72, line_col, 3)
 		box.draw_circle(cc, 5, Color(1, 1, 1, 0.9))
-		# v0.8.155: 반원(페널티 아크) — 넓힌 5x1 그리드 '안'에 들어오도록. 평평한 면은 박스의 경기장 쪽 변,
-		#  골문 쪽으로 볼록하게. 반지름 0.5칸이면 5x1 박스(한 칸 높이) 안에 딱 들어온다.
+		# v0.8.156: 페널티 아크(반원) — 박스의 경기장 쪽 앞라인에 평평한 면, 골문 '반대쪽'(경기장 안쪽)으로 볼록
 		var gcx: float = ORIGIN.x + 4.5 * CELL
-		var arc_r: float = 0.5 * CELL
-		box.draw_arc(Vector2(gcx, top_y + oh), arc_r, PI, TAU, 32, line_col, 3)
-		box.draw_arc(Vector2(gcx, bot_y), arc_r, 0.0, PI, 32, line_col, 3))
+		var arc_r: float = 1.1 * CELL
+		box.draw_arc(Vector2(gcx, top_y + oh), arc_r, 0.0, PI, 48, line_col, 3)
+		box.draw_arc(Vector2(gcx, bot_y), arc_r, PI, TAU, 48, line_col, 3))
 	add_child(box)
 
 ## 선수 애칭 풀 (v0.8.130) — 배치 순서: GK, DF×4, MF×4, FW×2 → 등번호 1~11
