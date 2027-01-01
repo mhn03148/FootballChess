@@ -2,6 +2,8 @@ extends Node2D
 ## 그리드 UI 씬 — 보드 렌더링 + 클릭 이동 + 판정 연출 (v0.2)
 ## 코어 로직(TurnMachine/Rules)을 화면에 붙이는 레이어. 로직 자체는 건드리지 않는다.
 
+signal pause_requested   # v0.8.172: Esc — 바깥 셸(app.gd)이 일시정지 화면을 연다
+
 const CELL := 60            # 칸 픽셀 크기 (픽셀 도트 스타일) — v0.3.7: 1280x720 창에 여유 있게 맞춤
 const ORIGIN := Vector2(60, 50)
 
@@ -510,9 +512,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.171 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.172 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.171 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.172 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1556,6 +1558,12 @@ func _input(event: InputEvent) -> void:
 		print("[마우스] 클릭 감지 pos=", get_global_mouse_position())
 		if _over_card_ui():   # 카드 위 클릭 — 보드 처리만 건너뛰고 이벤트는 GUI(칩·카드)로 정상 전달 (v0.8.53)
 			return
+	# v0.8.172: Esc — 일시정지 요청 (하프타임 연출·셋업 중에는 무시)
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		if not half_cine and (setup_screen == null or not setup_screen.visible):
+			pause_requested.emit()
+			get_viewport().set_input_as_handled()
+		return
 	if game_over or half_cine:   # v0.8.139: 하프타임 연출 중 입력 잠금
 		return
 	# ── 마우스 클릭: 빈 칸 이동 / 태클 / 드리블 (§6, §9) ──

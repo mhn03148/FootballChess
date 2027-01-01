@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Pixel Soccer Board Game"
 config/description="픽셀 축구 보드게임 — 규칙집 v1.2 기반 코어 로직"
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/app.tscn"
 config/features=PackedStringArray("4.8")
 
 [autoload]
@@ -20,6 +20,7 @@ config/features=PackedStringArray("4.8")
 Dice="*res://scripts/core/dice.gd"
 Rules="*res://scripts/core/rules.gd"
 GameState="*res://scripts/core/turn_machine.gd"
+Settings="*res://scripts/core/settings.gd"
 
 [display]
 
