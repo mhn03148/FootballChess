@@ -33,6 +33,7 @@ var players: Array = []        # Player 목록 전체 (양 팀)
 var deck: CardDeck
 var current_team: int = Board.Team.A
 var half: int = 1              # 1 전반 / 2 후반
+var first_half_starter: int = Board.Team.A   # v0.8.154: 이 경기의 전반 선공팀 — 후반은 그 반대 팀이 먼저 시작한다
 var turn_in_half: int = 1
 var moves_left: int = MOVES_PER_TURN
 var pass_used: bool = false
@@ -53,6 +54,7 @@ func setup_match(all_players: Array, ball_pos: Vector2i) -> void:
 	deck = CardDeck.new()
 	fouls = { Board.Team.A: 0, Board.Team.B: 0 }   # v0.8.149: 경기 시작 시 파울 카운트 초기화
 	state = State.KICKOFF
+	first_half_starter = current_team   # v0.8.154: 전반 선공 기억 (후반 선공 = 반대 팀)
 
 func start_turn() -> void:
 	## 턴 시작: 이동/패스/카드 카운트 리셋 + 덱 1장 드로우 (§11)
@@ -349,6 +351,8 @@ func _end_half() -> void:
 	if half == 1:
 		half = 2
 		turn_in_half = 1
+		# v0.8.154: 후반은 전반 선공팀의 반대 팀이 먼저 시작한다 (20턴이 짝수라 턴 교체만으로는 전반 선공팀이 돌아옴)
+		current_team = 1 - first_half_starter
 		board.swap_sides()   # 후반 진영 교체 (§12) — 공격 방향 전환
 		# v0.8.25: 후반 배치는 "흩어진 현재 위치"가 아니라 "포메이션 원래 자리(home_pos)"를
 		# 세로축 미러 전환한 위치로 전원 복귀시킨다 — 중간에 흩어져도 후반엔 깔끔한 포메이션으로 시작.
