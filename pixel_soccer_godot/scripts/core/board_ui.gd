@@ -336,6 +336,12 @@ var _turn_badge_lbl: Label
 var _turn_min_lbl: Label
 var _turn_bar: TurnBar = null
 var _turn_lbl: Label
+var _foul_lbl_a: Label            # v0.8.149: 통합 바 아랫줄 팀 스탯 — A팀 파울 수
+var _yel_lbl_a: Label
+var _red_lbl_a: Label
+var _foul_lbl_b: Label
+var _yel_lbl_b: Label
+var _red_lbl_b: Label
 var _mini_panel: Panel            # v0.8.137: 미니맵 블록 배경 판
 var _mini_cap: Label
 var _mini_sub: Label
@@ -410,9 +416,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.148 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.149 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.148 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.149 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1068,7 +1074,7 @@ func _build_ui() -> void:
 	rps.content_margin_bottom = 10
 	rec_panel.add_theme_stylebox_override("panel", rps)
 	rec_panel.mouse_filter = Control.MOUSE_FILTER_STOP   # 휠 스크롤 받게 (v0.8.107)
-	# ── v0.8.148: 방송 그래픽 바 — 점수판과 턴 위젯을 하나의 300×96 판으로 통합 ──
+	# ── v0.8.148: 방송 그래픽 바 — 점수판과 턴 위젯을 하나의 판으로 통합 (v0.8.149: 팀 파울·카드 줄 추가 → 300×124) ──
 	#    판(배경)은 여기서 만들고, 안의 내용물은 아래 점수판 블록(scoreboard_root, z 20)에서 얹는다
 	_turn_strip = Panel.new()
 	_no_mouse(_turn_strip)
@@ -1079,10 +1085,10 @@ func _build_ui() -> void:
 	tss.set_corner_radius_all(8)
 	_turn_strip.add_theme_stylebox_override("panel", tss)
 	_turn_strip.position = Vector2(col_x, 10)
-	_turn_strip.size = Vector2(300, 96)
+	_turn_strip.size = Vector2(300, 124)
 	add_child(_turn_strip)
 
-	rec_panel.position = Vector2(col_x, 120)   # v0.8.147: 턴 위젯 아래 · 폭은 점수판과 같은 300
+	rec_panel.position = Vector2(col_x, 148)   # v0.8.149: 바(124)+14 아래 · 폭은 점수판과 같은 300
 	rec_panel.custom_minimum_size = Vector2(300, 0)
 	add_child(rec_panel)
 	_rec_panel = rec_panel
@@ -1121,7 +1127,7 @@ func _build_ui() -> void:
 	mps.set_border_width_all(2)
 	mps.set_corner_radius_all(6)
 	_mini_panel.add_theme_stylebox_override("panel", mps)
-	_mini_panel.position = Vector2(col_x, 342)   # v0.8.147: 기록 아래 · 폭은 점수판과 같은 300
+	_mini_panel.position = Vector2(col_x, 370)   # v0.8.149: 기록 아래 · 폭은 점수판과 같은 300
 	_mini_panel.size = Vector2(300, 476)
 	add_child(_mini_panel)
 	_mini_cap = Label.new()
@@ -1129,19 +1135,19 @@ func _build_ui() -> void:
 	_mini_cap.text = "미니맵"
 	_mini_cap.add_theme_font_size_override("font_size", 13)
 	_mini_cap.add_theme_color_override("font_color", Color(0.95, 0.8, 0.25))
-	_mini_cap.position = Vector2(col_x + 12, 348)
+	_mini_cap.position = Vector2(col_x + 12, 376)
 	add_child(_mini_cap)
 	_mini_sub = Label.new()
 	_no_mouse(_mini_sub)
 	_mini_sub.text = "칸 안 두 숫자 = ATK / DEF"
 	_mini_sub.add_theme_font_size_override("font_size", 10)
 	_mini_sub.add_theme_color_override("font_color", Color(0.58, 0.61, 0.69))
-	_mini_sub.position = Vector2(col_x + 64, 352)
+	_mini_sub.position = Vector2(col_x + 64, 380)
 	add_child(_mini_sub)
 	minimap = Control.new()
 	_no_mouse(minimap)
 	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	minimap.position = Vector2(col_x + 24, 370)
+	minimap.position = Vector2(col_x + 24, 398)
 	minimap.size = Vector2(252, 420)   # v0.8.147: 미니맵 격자 폭은 그대로 252 — 넓어진 판 안에 가운데 정렬
 	minimap.draw.connect(_draw_minimap)
 	add_child(minimap)
@@ -1150,7 +1156,7 @@ func _build_ui() -> void:
 	_mini_legend.text = "금색=ATK · 하늘색=DEF · 흰 점=공 소유 · 노랑 테두리=선택"
 	_mini_legend.add_theme_font_size_override("font_size", 9)
 	_mini_legend.add_theme_color_override("font_color", Color(0.58, 0.61, 0.69))
-	_mini_legend.position = Vector2(col_x + 12, 798)
+	_mini_legend.position = Vector2(col_x + 12, 826)
 	add_child(_mini_legend)
 
 	click_debug = Label.new()
@@ -1174,7 +1180,7 @@ func _build_ui() -> void:
 	add_child(card_overlay)
 
 	# ── v0.8.148: 방송 그래픽 바 내용물 — [A RED] 0 : 0 [B BLUE] / 1H 12' · 턴 3 / 20 · 하프 진행 바 ──
-	#    바탕 판은 _turn_strip(300×96, (col_x,10)), 이 블록은 그 안 좌표계(0,0)~(300,96)에 얹는다
+	#    바탕 판은 _turn_strip(300×124, (col_x,10)), 이 블록은 그 안 좌표계(0,0)~(300,124)에 얹는다
 	scoreboard_root = Node2D.new()
 	scoreboard_root.z_index = 20
 	scoreboard_root.position = Vector2(ORIGIN.x + Board.WIDTH * CELL + 20, 10)   # v0.8.147: 컬럼(col_x=620)과 왼쪽 정렬
@@ -1287,6 +1293,15 @@ func _build_ui() -> void:
 	_turn_bar.size = Vector2(280, 8)
 	_turn_bar.segments = TurnMachine.TURNS_PER_HALF
 	scoreboard_root.add_child(_turn_bar)
+	# v0.8.149: 팀 파울·카드 스탯 줄 — 구분선 + 좌(A)·우(B) 그룹
+	var sc_sep2 := ColorRect.new()
+	_no_mouse(sc_sep2)
+	sc_sep2.position = Vector2(10, 94)
+	sc_sep2.size = Vector2(280, 1)
+	sc_sep2.color = Color(1, 1, 1, 0.16)
+	scoreboard_root.add_child(sc_sep2)
+	_build_bar_stats_row(0)
+	_build_bar_stats_row(1)
 
 	# 주사위 오버레이 — 판정 시 중앙에 굴러가는 주사위 표시
 	dice_overlay = Node2D.new()
@@ -1577,7 +1592,11 @@ func _input(event: InputEvent) -> void:
 							_on_action_resolved(r2)
 							if oc != "red":
 								_animate_dribble_fail(selected_player, occupant)
-							_end_turn_if_ball_stolen("태클 실패 — 상대 턴")  # 공은 소지자 유지, 턴만 넘어감 (v0.8.110)
+							if oc == "fail":
+								# v0.8.149: 카드·프리킥 없는 1회째 실패 — 턴이 넘어가지 않고 같은 턴에 다시 태클할 수 있다
+								_show_move_hints()
+							else:
+								_end_turn_if_ball_stolen("태클 실패 — 상대 턴")  # 공은 소지자 유지, 턴만 넘어감 (v0.8.110)
 						if oc == "yellow" or oc == "red":
 							var att2: Player = selected_player
 							_show_card_animation(oc == "red", func() -> void:
@@ -2229,6 +2248,85 @@ func _handle_kickoff_click(cell: Vector2i) -> bool:
 		_show_result("킥오프", { "message": "초록 브래킷(중앙 3x3 내 우리 팀 선수)을 클릭하세요" }, false)
 	return true
 
+## v0.8.149: 통합 바 아랫줄 팀 스탯 한 줄 — [A] 파울 n · 옐로 n · 레드 n (side 0=A 왼쪽 정렬 / 1=B 오른쪽 정렬)
+func _build_bar_stats_row(side: int) -> void:
+	var row := HBoxContainer.new()
+	_no_mouse(row)
+	row.add_theme_constant_override("separation", 5)
+	row.position = Vector2(10, 98) if side == 0 else Vector2(150, 98)
+	row.size = Vector2(140, 22)
+	row.alignment = BoxContainer.ALIGNMENT_BEGIN if side == 0 else BoxContainer.ALIGNMENT_END
+	scoreboard_root.add_child(row)
+	# 팀 태그 A / B — 점수판 팀 색과 같은 색
+	var tag := Panel.new()
+	_no_mouse(tag)
+	var ts := StyleBoxFlat.new()
+	ts.bg_color = Color(0.84, 0.23, 0.23) if side == 0 else Color(0.23, 0.44, 0.84)
+	ts.set_corner_radius_all(3)
+	tag.add_theme_stylebox_override("panel", ts)
+	tag.custom_minimum_size = Vector2(18, 16)
+	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(tag)
+	var tag_lbl := Label.new()
+	_no_mouse(tag_lbl)
+	tag_lbl.text = "A" if side == 0 else "B"
+	tag_lbl.size = Vector2(18, 16)
+	tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tag_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	tag_lbl.add_theme_font_size_override("font_size", 10)
+	tag_lbl.add_theme_color_override("font_color", Color.WHITE)
+	tag.add_child(tag_lbl)
+	# 파울 수
+	var foul_lbl := Label.new()
+	_no_mouse(foul_lbl)
+	foul_lbl.text = "파울 0"
+	foul_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	foul_lbl.add_theme_font_size_override("font_size", 12)
+	foul_lbl.add_theme_color_override("font_color", Color(0.86, 0.88, 0.94))
+	row.add_child(foul_lbl)
+	# 옐로 카드 칩 + 수
+	var yel_chip := Panel.new()
+	_no_mouse(yel_chip)
+	var ys := StyleBoxFlat.new()
+	ys.bg_color = Color(1.0, 0.84, 0.28)
+	ys.set_corner_radius_all(2)
+	yel_chip.add_theme_stylebox_override("panel", ys)
+	yel_chip.custom_minimum_size = Vector2(10, 14)
+	yel_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(yel_chip)
+	var yel_lbl := Label.new()
+	_no_mouse(yel_lbl)
+	yel_lbl.text = "0"
+	yel_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	yel_lbl.add_theme_font_size_override("font_size", 13)
+	yel_lbl.add_theme_color_override("font_color", Color(1.0, 0.98, 0.9))
+	row.add_child(yel_lbl)
+	# 레드 카드 칩 + 수
+	var red_chip := Panel.new()
+	_no_mouse(red_chip)
+	var rs := StyleBoxFlat.new()
+	rs.bg_color = Color(0.90, 0.24, 0.24)
+	rs.set_corner_radius_all(2)
+	red_chip.add_theme_stylebox_override("panel", rs)
+	red_chip.custom_minimum_size = Vector2(10, 14)
+	red_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(red_chip)
+	var red_lbl := Label.new()
+	_no_mouse(red_lbl)
+	red_lbl.text = "0"
+	red_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	red_lbl.add_theme_font_size_override("font_size", 13)
+	red_lbl.add_theme_color_override("font_color", Color(1.0, 0.98, 0.9))
+	row.add_child(red_lbl)
+	if side == 0:
+		_foul_lbl_a = foul_lbl
+		_yel_lbl_a = yel_lbl
+		_red_lbl_a = red_lbl
+	else:
+		_foul_lbl_b = foul_lbl
+		_yel_lbl_b = yel_lbl
+		_red_lbl_b = red_lbl
+
 ## 점수판 갱신 — 점수와 현재 턴 표시 (v0.7.0)
 func _update_scoreboard() -> void:
 	if scoreboard_root == null or tm == null:
@@ -2237,6 +2335,13 @@ func _update_scoreboard() -> void:
 	num.text = "%d : %d" % [tm.score[Board.Team.A], tm.score[Board.Team.B]]
 	turn_ind_a.color.a = 0.95 if tm.current_team == Board.Team.A else 0.0
 	turn_ind_b.color.a = 0.95 if tm.current_team == Board.Team.B else 0.0
+	if _foul_lbl_a != null:   # v0.8.149: 팀 파울·카드 스탯
+		_foul_lbl_a.text = "파울 %d" % tm.team_fouls(Board.Team.A)
+		_yel_lbl_a.text = str(tm.team_yellows(Board.Team.A))
+		_red_lbl_a.text = str(tm.team_reds(Board.Team.A))
+		_foul_lbl_b.text = "파울 %d" % tm.team_fouls(Board.Team.B)
+		_yel_lbl_b.text = str(tm.team_yellows(Board.Team.B))
+		_red_lbl_b.text = str(tm.team_reds(Board.Team.B))
 
 func _update_ball_marker() -> void:
 	if ball_marker == null:

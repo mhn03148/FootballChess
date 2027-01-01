@@ -292,23 +292,24 @@ func _tackle_success(tackler: Player, carrier: Player, ball: Ball) -> Dictionary
 	tackler.tackle_fail_streak = 0   # v0.8.131: 성공하면 연속 실패 기록 초기화
 	return { "outcome": "success", "ball_owner": tackler, "retreat_ok": true, "swapped": true }
 
-## 태클 실패 처리 (v0.8.131 개정, §9) — 실패했다고 바로 옐로카드가 아니다
-##  · 연속 실패 1회째: 카드 없음 — 그 선수는 다시 태클 시도 가능 (DEF<소지자 DEF 면 종전대로 프리킥)
-##  · 같은 선수의 연속 실패 2회째: 옐로카드 (누적 2장 = 레드) 후 연속 기록 초기화
-##  · 태클 성공 시 연속 기록 초기화 (_tackle_success)
+## 태클 실패 처리 (v0.8.131 개정 → v0.8.149: 경고는 같은 턴 안에서만)
+##  · 실패 1회째: 카드 없음 — 그 턴 안에서 다시 태클 시도 가능 (DEF<소지자 DEF 면 종전대로 프리킥)
+##  · 같은 턴 안 연속 2회째 실패: 옐로카드 후 연속 기록 초기화
+##  · 연속 기록은 턴이 바뀌면 초기화(TurnMachine.start_turn) · 태클 성공 시에도 초기화 (_tackle_success)
+##  · 옐로카드는 누적하지 않는다 — 여러 장이어도 퇴장 없음 (퇴장은 뒤 태클 레드뿐)
 func _tackle_fail(tackler: Player, carrier: Player) -> Dictionary:
 	tackler.tackle_fail_streak += 1
 	var weak: bool = tackler.def_ < carrier.def_
 	if tackler.tackle_fail_streak >= 2:
 		_check_yellow(tackler)
 		tackler.tackle_fail_streak = 0
-		var ymsg: String = "태클 2연속 실패 — %s 옐로카드%s" % [tackler.label(), " · 2장 누적 퇴장" if tackler.sent_off else ""]
+		var ymsg: String = "같은 턴 2연속 실패 — %s 옐로카드" % tackler.label()
 		return { "outcome": "yellow", "ball_owner": carrier, "streak": 2, "message": ymsg }
 	if weak:
 		return { "outcome": "free_kick", "ball_owner": carrier, "streak": 1,
-			"message": "태클 실패 — 프리킥 (연속 1회 · 한 번 더 실패하면 옐로카드)" }
+			"message": "태클 실패 — 프리킥 (파울 · 약한 태클)" }
 	return { "outcome": "fail", "ball_owner": carrier, "streak": 1,
-		"message": "태클 실패 — 카드 없음 (연속 1회 · 한 번 더 실패하면 옐로카드, 다시 태클 가능)" }
+		"message": "태클 실패 — 카드 없음 (이번 턴 안에 한 번 더 실패하면 옐로카드 · 다시 태클 가능)" }
 
 ## 패인 선수 후퇴: 직선/대각선 방향으로 1칸 (옆 이동 불가, 보드 밖·점유 칸이면 제자리)
 func _retreat_one(board: Board, carrier: Player, tackler: Player, players: Array) -> bool:
@@ -343,11 +344,9 @@ func _retreat_one(board: Board, carrier: Player, tackler: Player, players: Array
 	carrier.pos = candidates[0]
 	return true
 
-## 옐로카드 누적 — 2장 = 레드 (§9)
+## 옐로카드 — v0.8.149: 경고는 누적하지 않는다 (몇 장이어도 퇴장 없음 · 퇴장은 뒤 태클 레드뿐)
 func _check_yellow(p: Player) -> void:
 	p.yellow_cards += 1
-	if p.yellow_cards >= 2:
-		p.sent_off = true
 
 ## ──────────────────────────── 4. 드리블 돌파 (§6) ────────────────────────────
 

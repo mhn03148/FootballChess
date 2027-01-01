@@ -39,6 +39,7 @@ var pass_used: bool = false
 var dribble_used: bool = false   # 드리블 턴당 1회 (v0.8.113)
 var card_used: bool = false
 var score: Dictionary = { Board.Team.A: 0, Board.Team.B: 0 }
+var fouls: Dictionary = { Board.Team.A: 0, Board.Team.B: 0 }   # v0.8.149: 팀별 파울 수 (프리킥·카드를 준 태클 실패 + 뒤 태클)
 var shot_occurred_this_turn: bool = false
 
 func setup_match(all_players: Array, ball_pos: Vector2i) -> void:
@@ -50,6 +51,7 @@ func setup_match(all_players: Array, ball_pos: Vector2i) -> void:
 	ball = Ball.new(ball_pos)
 	ball.set_free(ball_pos)
 	deck = CardDeck.new()
+	fouls = { Board.Team.A: 0, Board.Team.B: 0 }   # v0.8.149: 경기 시작 시 파울 카운트 초기화
 	state = State.KICKOFF
 
 func start_turn() -> void:
@@ -61,6 +63,7 @@ func start_turn() -> void:
 	shot_occurred_this_turn = false
 	for pl: Player in players:
 		pl.moved_this_turn = false  # 선수당 이동 기회 1회 리셋 (v0.8.17)
+		pl.tackle_fail_streak = 0   # v0.8.149: 경고(연속 태클 실패)는 같은 턴 안에서만 센다 — 턴이 바뀌면 초기화
 	deck.draw_for(current_team)
 	turn_started.emit(current_team, half, turn_in_half)
 
@@ -121,10 +124,17 @@ func move_into_opponent(p: Player, target: Player, rear_tackle: bool = false) ->
 	if target.team != p.team and ball.owner == target:
 		# 상대 공 소지자에게 접촉 → 태클 (§9). 이동 카운트 소모 — 확정
 		var res: Dictionary = Rules.try_tackle(board, ball, p, target, players, rear_tackle)
+		_note_team_foul(p, res)   # v0.8.149: 팀 파울 카운트
+		if str(res.get("outcome", "")) == "fail":
+			# v0.8.149: 카드·프리킥 없는 1회째 실패 — 이동을 소모하지 않고 같은 턴 안에서 다시 태클할 수 있다
+			res["retry"] = true
+			_after_contact(res)
+			return { "ok": true, "result": res }
 		moves_left -= 1
 		p.moved_this_turn = true  # v0.8.119: 접촉 이동도 이동 1회로 소모
 		_after_contact(res)
 		return { "ok": true, "result": res }
+
 	elif target.team != p.team and ball.owner == p:
 		# 내가 공 소지 + 상대 수비수 칸으로 이동 → 드리블 판정 (§6)
 		if dribble_used:
@@ -139,6 +149,33 @@ func move_into_opponent(p: Player, target: Player, rear_tackle: bool = false) ->
 		_after_contact(res)
 		return { "ok": true, "result": res }
 	return { "ok": false, "reason": "no_contact_rule" }
+
+
+## v0.8.149: 파울 카운트 — 프리킥·카드를 유발한 태클 실패(뒤 태클 레드 포함)를 그 선수의 팀 파울로 센다
+func _note_team_foul(tackler: Player, res: Dictionary) -> void:
+	var oc: String = str(res.get("outcome", ""))
+	if oc != "free_kick" and oc != "yellow" and oc != "red":
+		return
+	fouls[tackler.team] = int(fouls.get(tackler.team, 0)) + 1
+
+func team_fouls(team: int) -> int:
+	return int(fouls.get(team, 0))
+
+## 팀 옐로카드 수 = 선수 yellow_cards 합 (경고는 누적되지 않지만 표시용으로 센다)
+func team_yellows(team: int) -> int:
+	var n := 0
+	for p: Player in players:
+		if p != null and p.team == team:
+			n += maxi(0, p.yellow_cards)
+	return n
+
+## 팀 레드카드 수 = 퇴장 선수 수 (뒤 태클 레드)
+func team_reds(team: int) -> int:
+	var n := 0
+	for p: Player in players:
+		if p != null and p.team == team and p.sent_off:
+			n += 1
+	return n
 
 func _after_contact(res: Dictionary) -> void:
 	action_resolved.emit(res)
