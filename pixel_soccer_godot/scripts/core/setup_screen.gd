@@ -3,6 +3,7 @@ class_name SetupScreen
 ## 셋업 화면 — 규칙집 v1.12 §4: 능력치 주사위 추첨 → 사용자 배정 → 자유 포메이션 (v0.8.70)
 ## 양 팀(A→B) 번갈아 설정하며, 완료 시 setup_finished 발신 — board_ui가 경기를 시작한다.
 ## GK는 추첨 제외·ATK/DEF 5 고정, 배치도 고정(기본 자리 유지).
+## v0.8.178: ROLL_ONLY — 대전 설정 화면 다음에 ① 능력치 추첨만 보여주고(배치·배정 건너뜀) 바로 경기 시작.
 
 signal setup_finished
 
@@ -14,6 +15,9 @@ const SKIP_ASSIGN := true
 ## 양 팀 능력치는 자동 추첨해 그대로 적용(GK는 ATK/DEF 5 고정). 다시 쓰려면 false로 (v0.8.107)
 const SKIP_SETUP := true
 const STEP_PLACE := 2
+## v0.8.178: 대전 설정 → 능력치 추첨 화면만 거친다 (A팀 → B팀 → 경기 시작).
+##  셸(app.gd)이 경기를 띄울 때 켠다. false면 예전처럼 SKIP_SETUP 을 따른다(테스트·FC_SHOT).
+static var ROLL_ONLY := false
 
 var ui: Node = null                 # board_ui 참조 (tm·board·piece_nodes·상수 접근)
 var team := 0                       # 현재 설정 중 팀 (0=A/빨강, 1=B/파랑)
@@ -45,7 +49,7 @@ func open() -> void:
 	team = 0
 	step = STEP_ROLL
 	roll_team(team)
-	if SKIP_SETUP:
+	if SKIP_SETUP and not ROLL_ONLY:
 		# 전체 건너뜀 — 양 팀 자동 추첨 → 능력치 적용 → 즉시 경기 시작 (v0.8.107)
 		_apply_rolls_to_players(0)
 		roll_team(1)
@@ -217,7 +221,7 @@ func _ready() -> void:
 
 func _step_name() -> String:
 	if step == STEP_ROLL:
-		return "① 능력치 추첨"
+		return "능력치 추첨" if ROLL_ONLY else "① 능력치 추첨"
 	if step == STEP_ASSIGN:
 		return "② 능력치 배정"
 	return "③ 포메이션 배치"
@@ -226,13 +230,15 @@ func _step_sub() -> String:
 	if step == STEP_ROLL:
 		if not roll_done:
 			return "주사위를 굴려 선수들의 공격력·수비력을 정합니다 (d10 × 2, 중복 눈은 ATK 위·DEF 아래로 보정)."
+		if ROLL_ONLY:
+			return "선수 카드를 눌러 고르고 재굴림할 수 있습니다 — 남은 재굴림 %d/3 (팀당). 다음 → %s" % [roll_rerolls, ("B팀 추첨" if team == 0 else "경기 시작")]
 		return "선수 카드를 눌러 고르고 재굴림할 수 있습니다 — 남은 재굴림 %d/3 (경기 전체). 다음 → 배정" % roll_rerolls
 	if step == STEP_ASSIGN:
 		return "선수를 클릭해 선택한 뒤, 남은 ATK/DEF 값을 클릭해 배정하세요. 1~10 각 값은 팀에서 한 번만 쓰입니다."
 	return "선수를 클릭해 선택한 뒤, 자기 진영 반(중앙선 포함)의 칸을 클릭해 배치하세요. GK는 고정입니다."
 
 func _show_step() -> void:
-	top_title.text = "%s 셋업 — %s" % [_team_name(), _step_name()]
+	top_title.text = ("%s — %s" if ROLL_ONLY else "%s 셋업 — %s") % [_team_name(), _step_name()]
 	top_sub.text = _step_sub()
 	body_panel.visible = step != STEP_PLACE
 	place_bar.visible = step == STEP_PLACE
@@ -242,7 +248,7 @@ func _show_step() -> void:
 	btn_reroll.visible = step == STEP_ROLL and roll_done and roll_rerolls > 0
 	btn_reroll.disabled = roll_pick == null or roll_spinning
 	btn_next.visible = not (step == STEP_ROLL and not roll_done)
-	if team == 1 and step == STEP_PLACE:
+	if team == 1 and (step == STEP_PLACE or ROLL_ONLY):
 		btn_next.text = "경기 시작 ▶"
 	else:
 		btn_next.text = "다음 ▶"
@@ -614,11 +620,24 @@ func _on_next() -> void:
 		top_sub.text = "먼저 주사위를 굴리세요."
 		return
 	if step == STEP_ROLL:
+		_apply_rolls_to_players(team)   # 확정된 눈을 이 팀 선수 능력치에 반영 (v0.8.178)
+		sel_player = null
+		if ROLL_ONLY:
+			if team == 0:
+				team = 1
+				assigned = {}
+				roll_team(team)
+				roll_done = false
+				roll_rerolls = 3
+				roll_pick = null
+				_show_step()
+				return
+			_finish()
+			return
 		if SKIP_ASSIGN:
 			step = STEP_PLACE   # ② 배정 건너뜀 — 추첨 눈을 능력치로 그대로 사용 (v0.8.107)
 		else:
 			step = STEP_ASSIGN
-		sel_player = null
 	elif step == STEP_ASSIGN:
 		step = STEP_PLACE
 		sel_player = null

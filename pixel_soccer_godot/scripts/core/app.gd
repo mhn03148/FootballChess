@@ -1,5 +1,6 @@
 extends Node
-## v0.8.172: 게임 흐름 셸 — 타이틀 → 대전 설정 → (셋업 · 킥오프 · 경기) → 일시정지/환경 설정/조작법.
+## v0.8.172: 게임 흐름 셸 — 타이틀 → 대전 설정 → (능력치 추첨 · 킥오프 · 경기) → 일시정지/환경 설정/조작법.
+## v0.8.178: 대전 설정 '다음' → 능력치 추첨 화면(SetupScreen ROLL_ONLY) → 경기. 재대전은 자동 추첨 후 바로 경기.
 ## v0.8.173: 경기 종료 → 승부차기(동점) → 결과 화면 → 재대전/타이틀/종료.
 ##  경기 화면(board_ui)은 그대로 두고 그 바깥의 화면들만 이 셸이 돌린다.
 ##  FC_SHOT(자동 캡처)·FC_SKIP_TITLE 이 있으면 예전처럼 바로 경기로 들어간다.
@@ -48,7 +49,7 @@ func _ready() -> void:
 	title.settings_pressed.connect(_on_title_settings)
 	title.quit_pressed.connect(_on_quit)
 	mode_screen.back_pressed.connect(_on_mode_back)
-	mode_screen.next_pressed.connect(_start_match)
+	mode_screen.next_pressed.connect(_on_mode_next)       # v0.8.178: 다음 → 능력치 추첨 화면
 	howto.back_pressed.connect(_on_howto_back)
 	howto.start_pressed.connect(_on_howto_start)
 	settings_screen.closed.connect(_on_settings_closed)
@@ -124,7 +125,13 @@ func _on_quit() -> void:
 	get_tree().quit()
 
 ## ── 경기 시작 ──
-func _start_match() -> void:
+## v0.8.178: 대전 설정의 '다음'은 능력치 추첨 화면을 거친다(A팀 → B팀 → 경기).
+func _on_mode_next() -> void:
+	_start_match(true)
+
+## stats_roll=false — 재대전·FC_SHOT 등은 능력치를 자동 추첨해 바로 경기한다.
+func _start_match(stats_roll := false) -> void:
+	SetupScreen.ROLL_ONLY = stats_roll
 	_hide_all()
 	get_tree().paused = false
 	if ui != null and is_instance_valid(ui):

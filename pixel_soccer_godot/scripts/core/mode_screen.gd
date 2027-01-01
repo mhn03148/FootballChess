@@ -1,7 +1,8 @@
 extends MenuScreen
 class_name ModeScreen
-## v0.8.172: 대전 설정 — 2인 대전(한 화면), 팀 배정(A 빨강 · B 파랑), 경기 규칙 요약.
-##  vs COM · 팀 색 4종 선택은 아직 없다(준비 중으로 표시). 다음 → 능력치 굴림(셋업) 으로 넘어간다.
+## v0.8.172: 대전 설정 — 2인 대전(한 화면), 팀 배정(A 빨강 · B 파랑).
+## v0.8.178: 경기 규칙 요약 제거 — 다음 → 능력치 추첨(SetupScreen ①) 화면으로 넘어간다.
+##  vs COM · 팀 색 4종 선택은 아직 없다(준비 중으로 표시).
 
 signal back_pressed
 signal next_pressed
@@ -49,28 +50,13 @@ func _build() -> void:
 	teams.add_child(vs)
 	teams.add_child(_team_box("B팀 (위 진영 · 후공)", Color("2f72d8"), "파랑"))
 
-	# 규칙 요약
-	var rule_panel := make_panel(GOLD, 3, 16)
-	rule_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col.add_child(rule_panel)
-	var rv := VBoxContainer.new()
-	rv.add_theme_constant_override("separation", 6)
-	rule_panel.add_child(rv)
-	rv.add_child(make_label("경기 규칙 요약", 16, GOLD_L))
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 28)
-	grid.add_theme_constant_override("v_separation", 4)
-	rv.add_child(grid)
-	for line: String in [
-		"· 전·후반 각 20턴, 턴마다 선수 4명 이동",
-		"· 턴마다 패스 1회 · 카드 1장 · 슛 1회",
-		"· 골 넣으면 중앙 킥오프, 후반에 진영 교체",
-		"· 동점이면 승부차기 (5회 뒤 서든데스)",
-		"· GK 수비 4 고정 · GK 존 안 GK는 경로 수비 제외",
-		"· 슛 거리 = 슈터 칸을 뺀 골대까지 칸 수 ≤ 슈터 ATK",
-	]:
-		grid.add_child(make_label(line, 14, Color("c9cfe2")))
+	# v0.8.178: 경기 규칙 요약 제거 — 다음 화면에서 주사위로 능력치를 정한다는 안내만 남긴다
+	var note := make_panel(PANEL_BD, 1, 14)
+	col.add_child(note)
+	note.add_child(make_label("다음 화면에서 주사위를 굴려 양 팀 선수의 능력치(ATK · DEF)를 정합니다.", 15, Color("c9cfe2")))
+	var sp_top := Control.new()
+	sp_top.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(sp_top)
 
 	var foot := HBoxContainer.new()
 	foot.alignment = BoxContainer.ALIGNMENT_BEGIN
