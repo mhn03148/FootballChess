@@ -138,11 +138,10 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 		roll_log.append("DEF%d 눈%d 통과" % [d.def_, int(blocked["eye"])])
 
 	# 4) GK 저지 판정 — 슛 순간 GK가 골대 칸 안에 있을 때만 성립 (§8)
-	# v0.8.158: 드리블과 같은 수비 판정 통합 체계(§3) — GK 수비 능력은 5 고정(GK_DEF),
+	# v0.8.162: GK 는 주사위를 굴리지 않는다 — 슈터만 굴리는 GK 전용 판정(_gk_shot_roll).
 	#  거리 패널티는 슛터 ATK 에서 먼저 뺀다(eff_atk = shooter.atk − 거리 보정 제거 수).
-	#   · eff_atk >  GK_DEF: 슈터가 굴림 — 성공 눈 GK_DEF ~ eff_atk (양끝 포함)
-	#   · eff_atk == GK_DEF: 슈터가 굴림 — 그 눈 하나만 성공 (동률)
-	#   · eff_atk <  GK_DEF: GK 가 굴림 — 1 ~ GK_DEF 이면 선방, 그 밖(6~10)이면 골
+	#   · eff_atk >= GK_DEF: 슈터가 굴림 — 성공 눈 GK_DEF ~ eff_atk (양끝 포함; 동률이면 그 눈 하나)
+	#   · eff_atk <  GK_DEF: 성공 눈 없음 — 골 불가(0%). (v0.8.158 의 'GK가 굴려 50%' 분기 삭제)
 	var gk_note := ""
 	var gk_eye: int = 0
 	var goal_high: int = 0
@@ -153,25 +152,32 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 		var dist_to_goal: int = best_path["distance"]
 		var rem: int = _gk_range_removal(dist_to_goal)
 		var eff_atk: int = shooter.atk - rem
-		var gk_roll: Dictionary = _attack_vs_def_roll(eff_atk, GK_DEF)
+		var gk_roll: Dictionary = _gk_shot_roll(eff_atk)
 		gk_eye = int(gk_roll["eye"])
 		gk_lo = int(gk_roll["lo"])
 		gk_hi = int(gk_roll["hi"])
 		gk_basis = str(gk_roll["basis"])
 		goal_high = eff_atk
+		var gk_impossible: bool = not bool(gk_roll["success"]) and eff_atk < GK_DEF
 		var gk_rng_txt: String = ("눈 %d" % gk_lo) if gk_lo == gk_hi else ("%d~%d" % [gk_lo, gk_hi])
+		if gk_impossible:
+			gk_rng_txt = "성공 눈 없음(골 불가)"
 		if bool(gk_roll["success"]):
 			gk_note = "GK 저지 통과 — 눈 %d (슛 ATK %d vs GK %d, 성공 눈 %s)" % [gk_eye, eff_atk, GK_DEF, gk_rng_txt]
 		else:
 			ball.with_owner(gk)  # 세이브 — 공은 GK 소유 (v1.4)
-			var detail := "눈 %d (슛 ATK %d vs GK %d, 성공 눈 %s)" % [gk_eye, eff_atk, GK_DEF, gk_rng_txt]
+			var detail := ""
+			if gk_impossible:
+				detail = "슛 ATK %d vs GK %d — %s" % [eff_atk, GK_DEF, gk_rng_txt]
+			else:
+				detail = "눈 %d (슛 ATK %d vs GK %d, 성공 눈 %s)" % [gk_eye, eff_atk, GK_DEF, gk_rng_txt]
 			if rem > 0:
 				detail += " · 거리 보정 %d칸(제거 눈 %d개)" % [dist_to_goal, rem]
 			var gk_msg := "GK 세이브 — %s (골킥)" % detail
 			if defenders.size() > 0:
 				gk_msg = "경로 수비 %d명 통과 (%s) → %s" % [defenders.size(), " / ".join(roll_log), gk_msg]
 			return { "goal": false, "reason": "gk_save", "goal_kick": true, "ball_owner": gk, "message": gk_msg,
-				"gk_eye": gk_eye, "goal_low": gk_lo, "goal_high": gk_hi, "range_removed": rem,
+				"gk_eye": gk_eye, "goal_low": gk_lo, "goal_high": gk_hi, "range_removed": rem, "gk_impossible": gk_impossible,
 				"eye": gk_eye, "lo": gk_lo, "hi": gk_hi, "basis": gk_basis }
 
 	# 골! — 판정 로그 첨부 (v1.12: 경로 수비 + GK 눈)
@@ -194,6 +200,17 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 			gres["basis"] = gk_basis
 		return gres
 	return { "goal": true }
+
+## v0.8.162 GK 저지 전용 판정 (§8) — GK 는 주사위를 굴리지 않는다. 슈터만 d10 을 굴린다.
+##   · eff_atk >= GK_DEF: 성공 눈 GK_DEF ~ eff_atk (양끝 포함; 동률이면 그 눈 하나만 성공)
+##   · eff_atk <  GK_DEF: 성공 눈 없음 — 골 불가(0%). 슈터의 눈은 기록용으로만 굴린다(roller "none")
+func _gk_shot_roll(eff_atk: int) -> Dictionary:
+	var eye: int = Dice.roll_d10()
+	if eff_atk >= GK_DEF:
+		return { "success": eye >= GK_DEF and eye <= eff_atk, "eye": eye, "roller": "attacker",
+			"lo": GK_DEF, "hi": eff_atk, "basis": "atk" }
+	return { "success": false, "eye": eye, "roller": "none",
+		"lo": GK_DEF, "hi": eff_atk, "basis": "atk" }
 
 ## v0.8.138 특례(§3): 한쪽이 1, 상대가 10 이면 1 쪽이 주사위 없이 무조건 이긴다 — 드리블·태클 전용 (슛·패스 제외)
 func is_1_vs_10(a: int, b: int) -> bool:
