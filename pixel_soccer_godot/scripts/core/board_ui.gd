@@ -287,16 +287,20 @@ class CardGlow extends Control:
 			prev = cur
 
 class CardBack extends Control:
-	## v0.8.167: 능력 카드 뒷면 — 남색 바탕 + 금색 이중 테두리 + 다이아 엠블럼 (덱 더미·뽑기 연출 공용)
+	## v0.8.167/168: 능력 카드 뒷면 — 홈(A·빨강)/원정(B·파랑) 팀 컬러별 디자인 (덱 더미·뽑기 연출 공용)
 	var tone: float = 1.0   # 1.0 = 맨 위 카드 / 0.6~0.8 = 아래 더미
+	var team: int = 0       # 0 = 홈(A팀·빨강) / 1 = 원정(B팀·파랑)
 	func _draw() -> void:
 		var w: float = size.x
 		var h: float = size.y
 		var r: int = maxi(3, int(round(w * 0.11)))
-		var gold := Color(1.0, 0.84, 0.35)
+		var home: bool = team == Board.Team.A
+		var gold := Color(1.0, 0.84, 0.35) if home else Color(0.82, 0.90, 1.0)
+		var bg_c := Color(0.30, 0.07, 0.09) if home else Color(0.06, 0.12, 0.32)
+		var emb_c := Color(0.48, 0.12, 0.15) if home else Color(0.12, 0.22, 0.50)
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.10 * tone, 0.13 * tone, 0.27 * tone)
-		sb.border_color = gold * Color(tone, tone, tone, 1.0)
+		sb.bg_color = Color(bg_c.r * tone, bg_c.g * tone, bg_c.b * tone)
+		sb.border_color = Color(gold.r * tone, gold.g * tone, gold.b * tone, 1.0)
 		sb.set_border_width_all(maxi(2, int(round(w * 0.034))))
 		sb.set_corner_radius_all(r)
 		draw_style_box(sb, Rect2(Vector2.ZERO, size))
@@ -308,23 +312,27 @@ class CardBack extends Control:
 		sb2.set_corner_radius_all(int(round(r * 0.6)))
 		var ins: float = w * 0.13
 		draw_style_box(sb2, Rect2(Vector2(ins, ins), size - Vector2(ins, ins) * 2.0))
-		# 가운데 다이아 엠블럼
+		# 가운데 다이아 엠블럼 + 홈(H)/원정(A) 글자
 		var c := size * 0.5
-		var dr: float = minf(w, h) * 0.27
+		var dr: float = minf(w, h) * 0.30
 		var pts := PackedVector2Array([c + Vector2(0, -dr), c + Vector2(dr * 0.76, 0), c + Vector2(0, dr), c + Vector2(-dr * 0.76, 0)])
-		draw_colored_polygon(pts, Color(0.17 * tone, 0.21 * tone, 0.40 * tone))
+		draw_colored_polygon(pts, Color(emb_c.r * tone, emb_c.g * tone, emb_c.b * tone))
 		var outline := pts.duplicate()
 		outline.append(pts[0])
-		draw_polyline(outline, Color(gold.r, gold.g, gold.b, 0.92 * tone), maxf(1.0, w * 0.028), true)
-		draw_circle(c, maxf(1.5, w * 0.055), Color(gold.r, gold.g, gold.b, 0.95 * tone))
+		draw_polyline(outline, Color(gold.r, gold.g, gold.b, 0.95 * tone), maxf(1.0, w * 0.03), true)
+		var f: Font = ThemeDB.fallback_font
+		var fs: int = maxi(8, int(round(w * 0.27)))
+		var txt: String = "H" if home else "A"
+		var ts: Vector2 = f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+		draw_string(f, c + Vector2(-ts.x * 0.5, ts.y * 0.34), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(gold.r, gold.g, gold.b, 0.98 * tone))
 		# 모서리 장식 점
 		var dot: float = maxf(1.2, w * 0.026)
 		for sx: float in [-1.0, 1.0]:
 			for sy: float in [-1.0, 1.0]:
-				draw_circle(c + Vector2(sx * w * 0.30, sy * h * 0.34), dot, Color(gold.r, gold.g, gold.b, 0.55 * tone))
-		# 위아래 작은 사각 띠
-		draw_rect(Rect2(Vector2(w * 0.30, h * 0.075), Vector2(w * 0.40, maxf(2.0, h * 0.018))), Color(gold.r, gold.g, gold.b, 0.45 * tone))
-		draw_rect(Rect2(Vector2(w * 0.30, h * 0.915), Vector2(w * 0.40, maxf(2.0, h * 0.018))), Color(gold.r, gold.g, gold.b, 0.45 * tone))
+				draw_circle(c + Vector2(sx * w * 0.31, sy * h * 0.35), dot, Color(gold.r, gold.g, gold.b, 0.6 * tone))
+		# 위아래 띠
+		draw_rect(Rect2(Vector2(w * 0.28, h * 0.07), Vector2(w * 0.44, maxf(2.0, h * 0.018))), Color(gold.r, gold.g, gold.b, 0.5 * tone))
+		draw_rect(Rect2(Vector2(w * 0.28, h * 0.92), Vector2(w * 0.44, maxf(2.0, h * 0.018))), Color(gold.r, gold.g, gold.b, 0.5 * tone))
 
 class TurnBar extends Control:
 	## v0.8.147: 방송 그래픽풍 하프 진행 바 — 지난 턴만큼 채워지고 20칸 눈금이 그어져 있다
@@ -406,6 +414,8 @@ var _deck_root: Control            # v0.8.167: 능력 카드 덱 위젯 (미니�
 var _deck_card: Control            # v0.8.167: 덱 맨 위 카드 뒷면
 var _deck_count_lbl: Label         # v0.8.167: 덱 남은 장수
 var _deck_seen: CardDeck = null    # v0.8.167: 신규 덱 감지용
+var _deck_backs: Array = []        # v0.8.168: 덱 뒷면 노드들 (팀 컬러 일괄 갱신용)
+var _draw_pending: int = 0         # v0.8.168: 뽑기 모션 중 손패에 아직 안 넣은 카드 수 (미리 보이지 않게)
 var _hand_seen: Dictionary = { Board.Team.A: 0, Board.Team.B: 0 }   # v0.8.167: 팀별 마지막 손패 장수
 var _card_sq_a: Array = []        # v0.8.153: 점수판 팀 박스 안 카드 네모 스택 — A팀 (옐로=노랑 · 레드=빨강)
 var _card_sq_b: Array = []        # v0.8.153: 같은 것 B팀
@@ -497,9 +507,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.167 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.168 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.167 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.168 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -3229,9 +3239,11 @@ func _on_turn_started(team: int, half: int, turn_in_half: int) -> void:
 	selection_ring.visible = false
 	selected_player = null
 	_clear_hints()
+	_draw_pending = 1 if drawn_t >= 0 else 0   # v0.8.168: 뽑은 카드는 모션으로 들어올 때까지 손패에 미리 넣지 않는다
 	_swap_hand_if_team_changed()  # 턴 종료 시 현재 카드 숙이고 상대 카드 올리기 (v0.8.47)
 	_update_info()
 	_refresh_deck_count()
+	_refresh_deck_team()
 	if drawn_t >= 0:
 		# v0.8.167: 덱에서 카드가 날아와 뒤집히며 손패로 들어가는 뽑기 연출 (손패 교체 모션이 끝난 뒤)
 		get_tree().create_timer(0.32).timeout.connect(func() -> void:
@@ -4692,6 +4704,8 @@ func _build_deck_widget() -> void:
 	_deck_card.position = Vector2(0, 0)
 	_deck_card.size = Vector2(84, 118)
 	_deck_root.add_child(_deck_card)
+	_deck_backs = [back2, back1, _deck_card]
+	_refresh_deck_team()
 	var cap := Label.new()
 	_no_mouse(cap)
 	cap.text = "능력 카드 덱"
@@ -4707,20 +4721,21 @@ func _build_deck_widget() -> void:
 	_deck_count_lbl.add_theme_font_size_override("font_size", 13)
 	_deck_count_lbl.add_theme_color_override("font_color", Color(0.93, 0.94, 0.98))
 	_deck_root.add_child(_deck_count_lbl)
-	var tip := Label.new()
-	_no_mouse(tip)
-	tip.text = "턴이 시작되면\n1장씩 뽑습니다"
-	tip.position = Vector2(104, 58)
-	tip.size = Vector2(180, 44)
-	tip.add_theme_font_size_override("font_size", 11)
-	tip.add_theme_color_override("font_color", Color(0.62, 0.65, 0.72))
-	_deck_root.add_child(tip)
 	_refresh_deck_count()
 
 func _refresh_deck_count() -> void:
 	if _deck_count_lbl == null or tm == null or tm.deck == null:
 		return
 	_deck_count_lbl.text = "남은 %d장" % tm.deck.draw_pile.size()
+
+## v0.8.168: 덱 뒷면을 지금 차례인 팀의 홈/원정 컬러로 (A=홈 빨강 · B=원정 파랑)
+func _refresh_deck_team() -> void:
+	if _deck_root == null or tm == null:
+		return
+	for b: Variant in _deck_backs:
+		if b != null and is_instance_valid(b):
+			(b as CardBack).team = tm.current_team
+			(b as CardBack).queue_redraw()
 
 ## v0.8.167: 턴 시작 드로우 감지 — 이번에 뽑힌 카드 타입(없으면 -1)
 func _detect_card_draw(team: int) -> int:
@@ -4754,6 +4769,7 @@ func _animate_card_draw(ctype: int) -> void:
 	var back := CardBack.new()
 	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	back.size = half * 2.0
+	back.team = tm.current_team   # v0.8.168: 홈/원정 팀 컬러 뒷면
 	fly.add_child(back)
 	var face := _make_hand_card(ctype, 0, 1)
 	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -4777,11 +4793,31 @@ func _animate_card_draw(ctype: int) -> void:
 		back.visible = false
 		face.visible = true)
 	tw.tween_property(fly, "scale:x", 1.0, 0.10).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	# ④ 앞면을 잠깐 보여주고 손패 속으로 내려가며 사라진다
+	# ④ 앞면을 잠깐 보여준 뒤 손패에 넣고, 카드가 손패 자리로 내려가며 사라진다 (v0.8.168)
 	tw.tween_interval(0.55)
-	tw.tween_property(fly, "position:y", fly.position.y + 150.0, 0.26).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(fly, "modulate:a", 0.0, 0.26)
-	tw.tween_callback(func() -> void: fly.queue_free())
+	tw.tween_callback(func() -> void: _land_drawn_card(fly))
+
+## v0.8.168: 뽑기 모션 도착 — 이제 손패에 새 카드를 넣고(모션 동안은 숨겨 둔 카드), 날아온 카드가 그 자리로 내려가 사라진다
+func _land_drawn_card(fly: Control) -> void:
+	_draw_pending = 0
+	if card_hand_root != null:
+		_populate_hand()
+		_refresh_deck_count()
+	var target := Vector2(fly.position.x + 115.0, fly.position.y + 161.0)
+	var new_card: Control = null
+	if card_hand_box != null and card_hand_box.get_child_count() > 0:
+		new_card = card_hand_box.get_child(card_hand_box.get_child_count() - 1) as Control
+	if new_card != null:
+		var r: Rect2 = new_card.get_global_rect()
+		target = Vector2(r.position.x + r.size.x * 0.5, r.position.y + 30.0)
+		new_card.modulate.a = 0.0   # 날아온 카드가 도착한 뒤에 보인다
+		var pt := new_card.create_tween()
+		pt.tween_interval(0.20)
+		pt.tween_property(new_card, "modulate:a", 1.0, 0.12)
+	var lt := fly.create_tween()
+	lt.tween_property(fly, "position", target - Vector2(115, 161), 0.22).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	lt.parallel().tween_property(fly, "modulate:a", 0.0, 0.22)
+	lt.tween_callback(func() -> void: fly.queue_free())
 
 func _build_card_hand() -> void:
 	card_hand_root = Control.new()
@@ -5507,6 +5543,9 @@ func _populate_hand() -> void:
 	for c: Node in card_hand_box.get_children():
 		c.queue_free()
 	var hand: Array = tm.deck.hands[tm.current_team]
+	if _draw_pending > 0 and hand.size() > 0:
+		# v0.8.168: 뽑기 모션 중 — 방금 뽑은 카드(마지막 1장)는 손패에 아직 보이지 않는다
+		hand = hand.slice(0, maxi(0, hand.size() - _draw_pending))
 	if hand.is_empty():
 		card_hand_root.visible = false
 		_hand_team = -1
