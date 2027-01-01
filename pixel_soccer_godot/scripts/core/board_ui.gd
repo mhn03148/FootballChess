@@ -424,9 +424,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.156 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.157 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.156 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.157 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1730,9 +1730,8 @@ func _do_shot() -> void:
 	_clear_path_dots()
 	var res: Dictionary = tm.do_shot()
 	if str(res.get("reason", "")) == "out_of_range":
-		# 유효 사거리 밖 — 슛 불가, 안내만 (v0.8.15)
+		# 유효 사거리 밖 — 슛 불가 (v0.8.157: 알림 없이 조용히 되돌린다)
 		resolving = false
-		_show_result("슛", { "message": "골대가 유효 사거리(ATK %d칸) 밖 — 슛 불가" % shooter.atk }, false)
 		_update_ball_marker()
 		_update_info()
 		return
@@ -3320,7 +3319,7 @@ func _update_player_panel() -> void:
 	var can_shoot: bool = my_turn and has_ball and not tm.shot_occurred_this_turn
 	if can_shoot:
 		# 유효 사거리 안에 골대 경로가 없으면 슛 버튼 비활성화 (v0.8.16)
-		can_shoot = not Rules.shot_preview_cells(board, sel, tm.players, tm._extra_shot_dice).is_empty()
+		can_shoot = not Rules.shot_preview_cells(board, sel, tm.players, tm._extra_shot_dice).is_empty()   # v0.8.157: 도넛도 같은 기준
 	_update_shot_donuts(can_shoot)
 	chips["S"].disabled = not can_shoot
 	chips["P"].disabled = not (my_turn and has_ball and not tm.pass_used)
@@ -3351,15 +3350,30 @@ func _update_player_panel() -> void:
 		_card_show(_pin_card, sel)
 
 ## ── 골대 도넛 + 슛 경로 프리뷰 (v0.8.107): 공 소유 선수 선택 시 활성, 도넛 클릭=프리뷰/재클릭=슛 ──
+## v0.8.157: 선택 선수가 실제로 슛할 수 있는 골대 칸만 — 사거리 안 경로가 있는 골대만 과녁을 그린다
+func _shot_goals() -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if selected_player == null or tm == null or board == null:
+		return out
+	var ay: int = board.attack_goal_y[selected_player.team]
+	var eff: int = selected_player.atk + tm._extra_shot_dice
+	for p_info: Dictionary in board.shot_paths(selected_player.pos, ay):
+		if int(p_info["distance"]) > eff:
+			continue
+		var g: Vector2i = p_info["goal"]
+		if not out.has(g):
+			out.append(g)
+	return out
+
 func _update_shot_donuts(can_shoot: bool) -> void:
 	if not can_shoot or selected_player == null or tm == null or tm.ball.owner != selected_player:
 		_clear_shot_donuts()
 		return
 	if _donut_nodes.size() > 0:
 		return
-	var ay: int = board.attack_goal_y[selected_player.team]
+	var goals: Array[Vector2i] = _shot_goals()
 	_donut_cells.clear()
-	for g: Vector2i in board.goal_cells(ay):
+	for g: Vector2i in goals:
 		_donut_cells.append(g)
 		var d := DonutRing.new()
 		d.position = _cell_to_px(g)
@@ -3385,8 +3399,7 @@ func _show_shot_preview(goal_cell: Vector2i) -> void:
 			best = p_info
 			break
 	if best.is_empty():
-		info_detail_lbl.text = "이 골대까지 유효 사거리(ATK %d칸) 내 경로가 없습니다" % (selected_player.atk + tm._extra_shot_dice)
-		return
+		return   # v0.8.157: 슛 불가 골대 — 알림 없이 무시 (과녁도 그리지 않는다)
 	_clear_shot_preview()
 	var cells: Array = []
 	for c: Vector2i in best["cells"]:
@@ -3695,8 +3708,7 @@ func _toggle_shot_path(sel: Player) -> void:
 		if board.in_play(c):
 			cells.append(c)
 	if cells.is_empty():
-		info_detail_lbl.text = "유효 사거리(ATK %d칸) 안에 도달 가능한 골대 경로가 없습니다" % sel.atk
-		return
+		return   # v0.8.157: 슛 불가 — 알림 없이 조용히 무시
 	_path_dot_cells.clear()
 	for c: Vector2i in cells:
 		_path_dot_cells.append(c)
