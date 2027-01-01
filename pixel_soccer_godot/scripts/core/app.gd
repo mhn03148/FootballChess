@@ -1,6 +1,5 @@
 extends Node
-## v0.8.172: 게임 흐름 셸 — 타이틀 → 대전 설정 → (셋업 · 킥오프 · 경기) → 일시정지/환경 설정.
-## v0.8.177: 조작법(간단 설명) 화면 제거 — 타이틀·일시정지 메뉴와 howto_screen 삭제.
+## v0.8.172: 게임 흐름 셸 — 타이틀 → 대전 설정 → (셋업 · 킥오프 · 경기) → 일시정지/환경 설정/조작법.
 ## v0.8.173: 경기 종료 → 승부차기(동점) → 결과 화면 → 재대전/타이틀/종료.
 ##  경기 화면(board_ui)은 그대로 두고 그 바깥의 화면들만 이 셸이 돌린다.
 ##  FC_SHOT(자동 캡처)·FC_SKIP_TITLE 이 있으면 예전처럼 바로 경기로 들어간다.
@@ -9,11 +8,13 @@ const BOARD_SCENE := "res://scenes/main.tscn"
 
 var title: TitleScreen = null
 var mode_screen: ModeScreen = null
+var howto: HowtoScreen = null
 var settings_screen: SettingsScreen = null
 var pause_screen: PauseScreen = null
 var shootout_screen: ShootoutScreen = null
 var result_screen: ResultScreen = null
 var ui: Node = null                 # board_ui 인스턴스
+var _howto_from := "title"
 var _settings_from := "title"
 
 func _ready() -> void:
@@ -24,6 +25,9 @@ func _ready() -> void:
 	mode_screen = ModeScreen.new()
 	mode_screen.name = "ModeScreen"
 	add_child(mode_screen)
+	howto = HowtoScreen.new()
+	howto.name = "HowtoScreen"
+	add_child(howto)
 	settings_screen = SettingsScreen.new()
 	settings_screen.name = "SettingsScreen"
 	add_child(settings_screen)
@@ -36,17 +40,21 @@ func _ready() -> void:
 	result_screen = ResultScreen.new()
 	result_screen.name = "ResultScreen"
 	add_child(result_screen)
-	for s: Node in [title, mode_screen, settings_screen, pause_screen, shootout_screen, result_screen]:
+	for s: Node in [title, mode_screen, howto, settings_screen, pause_screen, shootout_screen, result_screen]:
 		(s as CanvasLayer).process_mode = Node.PROCESS_MODE_ALWAYS
 
 	title.start_pressed.connect(_on_title_start)
+	title.howto_pressed.connect(_on_title_howto)
 	title.settings_pressed.connect(_on_title_settings)
 	title.quit_pressed.connect(_on_quit)
 	mode_screen.back_pressed.connect(_on_mode_back)
 	mode_screen.next_pressed.connect(_start_match)
+	howto.back_pressed.connect(_on_howto_back)
+	howto.start_pressed.connect(_on_howto_start)
 	settings_screen.closed.connect(_on_settings_closed)
 	pause_screen.resume_pressed.connect(_resume)
 	pause_screen.settings_pressed.connect(_on_pause_settings)
+	pause_screen.howto_pressed.connect(_on_pause_howto)
 	pause_screen.title_pressed.connect(_on_pause_title)
 	shootout_screen.finished.connect(_on_shootout_finished)   # v0.8.173
 	result_screen.rematch_pressed.connect(_start_match)       # v0.8.173
@@ -59,7 +67,7 @@ func _ready() -> void:
 		_show_title()
 
 func _hide_all() -> void:
-	for s: CanvasLayer in [title, mode_screen, settings_screen, pause_screen, shootout_screen, result_screen]:
+	for s: CanvasLayer in [title, mode_screen, howto, settings_screen, pause_screen, shootout_screen, result_screen]:
 		s.visible = false
 
 func _show_title() -> void:
@@ -74,15 +82,36 @@ func _on_mode_back() -> void:
 	mode_screen.visible = false
 	title.open()
 
+func _on_title_howto() -> void:
+	title.visible = false
+	_howto_from = "title"
+	howto.open()
+
 func _on_title_settings() -> void:
 	title.visible = false
 	_settings_from = "title"
 	settings_screen.open()
 
+func _on_howto_back() -> void:
+	howto.visible = false
+	if _howto_from == "pause":
+		pause_screen.open()
+	else:
+		title.open()
+
+func _on_howto_start() -> void:
+	howto.visible = false
+	mode_screen.open()
+
 func _on_pause_settings() -> void:
 	pause_screen.visible = false
 	_settings_from = "pause"
 	settings_screen.open()
+
+func _on_pause_howto() -> void:
+	pause_screen.visible = false
+	_howto_from = "pause"
+	howto.open()
 
 func _on_settings_closed() -> void:
 	settings_screen.visible = false

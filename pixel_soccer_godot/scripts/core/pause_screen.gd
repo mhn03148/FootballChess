@@ -1,11 +1,11 @@
 extends MenuScreen
 class_name PauseScreen
-## v0.8.172: 일시정지 — 경기 중 Esc. 계속하기 · 환경 설정 · 타이틀로(경기 포기).
-## v0.8.177: '조작법' 메뉴 항목 제거 (조작법 화면 삭제).
+## v0.8.172: 일시정지 — 경기 중 Esc. 계속하기 · 환경 설정 · 조작법 · 타이틀로(경기 포기).
 ##  열려 있는 동안 트리는 멈춘다(get_tree().paused) — 이 화면은 PROCESS_MODE_ALWAYS 로 계속 동작.
 
 signal resume_pressed
 signal settings_pressed
+signal howto_pressed
 signal title_pressed
 
 var _sub: Label = null
@@ -34,6 +34,7 @@ func _build() -> void:
 	var items: Array = [
 		["계속하기", func() -> void: resume_pressed.emit(), true],
 		["환경 설정", func() -> void: settings_pressed.emit(), false],
+		["조작법", func() -> void: howto_pressed.emit(), false],
 		["타이틀로 (경기 포기)", func() -> void: title_pressed.emit(), false],
 	]
 	for it: Array in items:

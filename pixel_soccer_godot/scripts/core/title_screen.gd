@@ -1,10 +1,10 @@
 extends MenuScreen
 class_name TitleScreen
-## v0.8.172: 타이틀 화면 — 게임 시작 · vs COM(준비 중) · 환경 설정 · 종료.
-## v0.8.177: '조작법' 메뉴 항목 제거 (조작법 화면 삭제).
+## v0.8.172: 타이틀 화면 — 게임 시작 · vs COM(준비 중) · 조작법 · 환경 설정 · 종료.
 ##  ↑↓ 로 고르고 Enter(또는 클릭)로 결정한다. 바탕은 경기장 배경을 어둡게 깐다.
 
 signal start_pressed
+signal howto_pressed
 signal settings_pressed
 signal quit_pressed
 
@@ -56,6 +56,7 @@ func _build() -> void:
 	panel.add_child(v)
 	_add_item(v, "게임 시작", "둘이 한 화면에서 번갈아 대전 — 2인 대전", func() -> void: start_pressed.emit())
 	_add_item(v, "vs COM (준비 중)", "컴퓨터 대전은 다음 업데이트에 — 지금은 2인 대전만", Callable(), true)
+	_add_item(v, "조작법", "클릭 이동 · S 슛 · C 카드 · E 턴 종료 · Esc 일시정지", func() -> void: howto_pressed.emit())
 	_add_item(v, "환경 설정", "소리 · 화면 · 애니메이션 속도 · 주사위 연출", func() -> void: settings_pressed.emit())
 	_add_item(v, "종료", "게임을 끈다", func() -> void: quit_pressed.emit())
 
