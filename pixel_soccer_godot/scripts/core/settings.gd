@@ -1,5 +1,6 @@
 extends Node
 ## v0.8.172: 환경 설정 — 타이틀 › 환경 설정 화면에서 바꾸고 user://settings.cfg 에 저장한다.
+## v0.8.175: 시작 화면 창 크기 = 경기 화면(board_ui)과 같은 크기 (fit_window_to_board)
 ##  · 볼륨 3종(마스터·효과음·음악) · 애니메이션 속도(1×·2×·즉시) · 화면 모드(창·전체 화면·테두리 없음) · 판정 주사위 연출
 ##  · 값이 바뀌면 changed 발신 → 화면·앱이 즉시 적용한다.
 
@@ -87,6 +88,29 @@ func _apply_audio() -> void:
 		AudioServer.set_bus_mute(idx, v <= 0.001)
 		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(v, 0.001)))
 
+## v0.8.175: 경기 화면(board_ui)과 같은 창 크기 — board_ui._ready 와 같은 규칙
+##  (화면 높이의 80%, 가로:세로 = 6:5, 폭은 화면 폭의 85% 이하)
+func board_window_size(scr: Vector2i) -> Vector2i:
+	var wh: int = int(scr.y * 0.8)
+	var ww: int = int(wh * 1.2)
+	if ww > int(scr.x * 0.85):
+		ww = int(scr.x * 0.85)
+		wh = int(ww / 1.2)
+	return Vector2i(maxi(ww, 1), maxi(wh, 1))
+
+## v0.8.175: 시작 화면도 경기 화면과 같은 크기로 — 창을 그 크기로 맞추고 화면 가용 영역 안에 가둬 가운데 놓는다
+func fit_window_to_board() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var w := get_window()
+	if w == null:
+		return
+	var scr: Vector2i = DisplayServer.screen_get_size(DisplayServer.window_get_current_screen())
+	w.size = board_window_size(scr)
+	var ur: Rect2i = DisplayServer.screen_get_usable_rect(w.current_screen)
+	w.size = w.size.min(Vector2i(ur.size))
+	w.position = ur.position + Vector2i(maxi((ur.size.x - w.size.x) / 2, 0), maxi((ur.size.y - w.size.y) / 2, 0))
+
 func _apply_display() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
@@ -99,6 +123,8 @@ func _apply_display() -> void:
 		"테두리 없음":
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, true)
+			fit_window_to_board()   # v0.8.175: 창 모드와 같은 크기
 		_:
 			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+			fit_window_to_board()   # v0.8.175: 시작 화면도 경기 화면과 같은 창 크기
