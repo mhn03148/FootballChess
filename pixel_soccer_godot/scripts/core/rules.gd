@@ -3,6 +3,9 @@ extends Node
 ## 모든 판정은 Dice(d10)로 해결하며, 결과는 { "success": bool, ... } 사전으로 반환한다.
 ## UI/씬 레이어는 이 결과를 받아 연출만 담당한다.
 
+## GK 수비 능력 고정값 (v0.8.158 / 규칙 v1.12 §8) — 거리 패널티는 슛터 ATK 에서 빼고, 이 값과 통합 판정
+const GK_DEF := 5
+
 ## ──────────────────────────── 1. 패스 (§7) ────────────────────────────
 
 ## 패스 사거리 = min(5, 올림((ATK+DEF)/4))
@@ -135,27 +138,41 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 		roll_log.append("DEF%d 눈%d 통과" % [d.def_, int(blocked["eye"])])
 
 	# 4) GK 저지 판정 — 슛 순간 GK가 골대 칸 안에 있을 때만 성립 (§8)
+	# v0.8.158: 드리블과 같은 수비 판정 통합 체계(§3) — GK 수비 능력은 5 고정(GK_DEF),
+	#  거리 패널티는 슛터 ATK 에서 먼저 뺀다(eff_atk = shooter.atk − 거리 보정 제거 수).
+	#   · eff_atk >  GK_DEF: 슈터가 굴림 — 성공 눈 GK_DEF ~ eff_atk (양끝 포함)
+	#   · eff_atk == GK_DEF: 슈터가 굴림 — 그 눈 하나만 성공 (동률)
+	#   · eff_atk <  GK_DEF: GK 가 굴림 — 1 ~ GK_DEF 이면 선방, 그 밖(6~10)이면 골
 	var gk_note := ""
 	var gk_eye: int = 0
 	var goal_high: int = 0
+	var gk_lo: int = 1
+	var gk_hi: int = 1
+	var gk_basis: String = "atk"
 	if gk_in_goal and gk != null and gk.is_on_field():
 		var dist_to_goal: int = best_path["distance"]
-		# 신규 GK 눈금 체계 (v1.12): GK DEF 5 고정 — 골(공격 성공) 눈 = 5 ~ (ATK − 거리 보정 제거 수)
 		var rem: int = _gk_range_removal(dist_to_goal)
-		goal_high = shooter.atk - rem
-		gk_eye = Dice.roll_d10()
-		if gk_eye >= 5 and gk_eye <= goal_high:
-			gk_note = "GK 판정 눈 %d (골 눈 5~%d)" % [gk_eye, goal_high]
+		var eff_atk: int = shooter.atk - rem
+		var gk_roll: Dictionary = _attack_vs_def_roll(eff_atk, GK_DEF)
+		gk_eye = int(gk_roll["eye"])
+		gk_lo = int(gk_roll["lo"])
+		gk_hi = int(gk_roll["hi"])
+		gk_basis = str(gk_roll["basis"])
+		goal_high = eff_atk
+		var gk_rng_txt: String = ("눈 %d" % gk_lo) if gk_lo == gk_hi else ("%d~%d" % [gk_lo, gk_hi])
+		if bool(gk_roll["success"]):
+			gk_note = "GK 저지 통과 — 눈 %d (슛 ATK %d vs GK %d, 성공 눈 %s)" % [gk_eye, eff_atk, GK_DEF, gk_rng_txt]
 		else:
 			ball.with_owner(gk)  # 세이브 — 공은 GK 소유 (v1.4)
-			var detail := "눈 %d / 골 눈 5~%d" % [gk_eye, goal_high]
+			var detail := "눈 %d (슛 ATK %d vs GK %d, 성공 눈 %s)" % [gk_eye, eff_atk, GK_DEF, gk_rng_txt]
 			if rem > 0:
-				detail += " (거리 보정 %d칸: 제거 눈 %d개)" % [dist_to_goal, rem]
+				detail += " · 거리 보정 %d칸(제거 눈 %d개)" % [dist_to_goal, rem]
 			var gk_msg := "GK 세이브 — %s (골킥)" % detail
 			if defenders.size() > 0:
 				gk_msg = "경로 수비 %d명 통과 (%s) → %s" % [defenders.size(), " / ".join(roll_log), gk_msg]
 			return { "goal": false, "reason": "gk_save", "goal_kick": true, "ball_owner": gk, "message": gk_msg,
-				"gk_eye": gk_eye, "goal_low": 5, "goal_high": goal_high, "range_removed": rem }
+				"gk_eye": gk_eye, "goal_low": gk_lo, "goal_high": gk_hi, "range_removed": rem,
+				"eye": gk_eye, "lo": gk_lo, "hi": gk_hi, "basis": gk_basis }
 
 	# 골! — 판정 로그 첨부 (v1.12: 경로 수비 + GK 눈)
 	var gmsg := ""
@@ -169,8 +186,12 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 		var gres := { "goal": true, "message": gmsg + " → 골!" }
 		if gk_note != "":
 			gres["gk_eye"] = gk_eye
-			gres["goal_low"] = 5
+			gres["goal_low"] = gk_lo
 			gres["goal_high"] = goal_high
+			gres["eye"] = gk_eye
+			gres["lo"] = gk_lo
+			gres["hi"] = gk_hi
+			gres["basis"] = gk_basis
 		return gres
 	return { "goal": true }
 

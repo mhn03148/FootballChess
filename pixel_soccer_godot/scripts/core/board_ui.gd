@@ -424,9 +424,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.157 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.158 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.157 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.158 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1742,7 +1742,8 @@ func _do_shot() -> void:
 	#   → 굴리는 쪽은 공격(슈터) 팀. 세이브(gk_save)도 그 성공 눈을 못 뽑은 것이라 같은 색.
 	#   경로 수비수가 굴리는 차단(basis def)만 수비 팀 색.
 	var s_roller: int = shooter.team
-	if str(res.get("reason", "")) == "intercepted" and str(res.get("basis", "")) == "def":
+	# v0.8.158: basis def = 수비 쪽(경로 수비수 또는 GK)이 굴린 판정 → 그 팀 색
+	if str(res.get("basis", "")) == "def":
 		var s_blk = res.get("ball_owner")
 		if s_blk != null:
 			s_roller = s_blk.team
@@ -3193,7 +3194,7 @@ func _show_result(action: String, res: Dictionary, log_it: bool = true) -> void:
 	if res.has("lo") and res.has("hi"):
 		_rec_ticks(int(res["lo"]), int(res["hi"]), int(res.get("eye", Dice.last_eye)), str(res.get("basis", "atk")))
 	elif res.has("goal_low"):
-		_rec_ticks(int(res["goal_low"]), int(res["goal_high"]), int(res.get("gk_eye", Dice.last_eye)), "def")
+		_rec_ticks(int(res["goal_low"]), int(res["goal_high"]), int(res.get("gk_eye", Dice.last_eye)), str(res.get("basis", "def")))
 
 ## 기록 한 줄 추가 — 맨 아래로 자동 스크롤 (v0.8.107)
 func _rec_line(txt: String, col: Color = Color(0.92, 0.93, 0.97)) -> void:
@@ -3495,25 +3496,20 @@ func _show_gk_cover(path_cells: Array, distance: int, goal_cell: Vector2i = Vect
 	# v0.8.152: 미리보기에서는 골키퍼를 옮기지 않는다 — 말은 제자리, 눈 배지도 GK 자리 위에 그대로
 	_show_gk_eye_badge(gk, gk.pos, distance)
 
-## v0.8.150: GK 저지 주사위 눈 배지 — 골 눈 = 5 ~ (슈터 ATK − 거리 보정 제거 수)
-##  · 초록 = 이 눈이 나오면 골 (GK 를 뚫는 눈) · 골 눈이 5 미만이면 "골 불가" 캡슐
+## v0.8.150: GK 저지 주사위 눈 배지 — v0.8.158: 드리블과 같은 성공 조건(§3)
+##  · 거리 패널티(제거 눈)는 슛터 ATK 에서 먼저 뺀다 → eff = ATK − 제거 수
+##  · eff > 5(초록) = 슛터가 굴려 5~eff 면 골 / eff == 5 = 눈 5 하나 / eff < 5(빨강) = GK 가 굴려 1~5 면 선방
 func _show_gk_eye_badge(gk: Player, cell: Vector2i, distance: int) -> void:
 	if hint_root == null or selected_player == null:
 		return
 	var rem: int = Rules._gk_range_removal(distance)
-	var high: int = selected_player.atk - rem
+	var eff_atk: int = selected_player.atk - rem
+	var info: Dictionary = _roll_info_vals(eff_atk, Rules.GK_DEF)
 	var grid := EyeChipGrid.new()
 	_no_mouse(grid)
-	if high < 5:
-		grid.auto_text = "골 불가"
-		grid.col = Color(1.0, 0.36, 0.36, 1.0)
-	else:
-		var eyes: Array = []
-		for e: int in range(5, mini(high, 10) + 1):
-			eyes.append(e)
-		grid.eyes = eyes
-		grid.col = Color(0.45, 0.96, 0.55, 1.0)
-		grid.range_text = "%d~%d" % [5, mini(high, 10)]
+	grid.eyes = info["eyes"]
+	grid.col = info["col"]
+	grid.range_text = str(info["text"])
 	var gs: Vector2 = grid.total_size()
 	grid.custom_minimum_size = gs
 	grid.size = gs
