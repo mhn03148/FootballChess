@@ -404,9 +404,11 @@ var _donut_nodes: Array = []
 var _preview_on := false
 var _preview_goal := Vector2i(999, 999)
 var _shot_preview: Node2D = null
-var _gk_cover_id: int = -1              # v0.8.150: 슛 경로 미리보기에서 경로 위로 끌어낸 수비 GK id
-var _gk_cover_cell: Vector2i = Vector2i(-1, -1)   # GK 가 이동한 경로 칸 (연출용 — 데이터 위치는 그대로)
+var _gk_cover_id: int = -1              # v0.8.150: 슛 경로 미리보기의 수비 GK id
+var _gk_cover_cell: Vector2i = Vector2i(-1, -1)   # v0.8.152: GK 가 막을 때 점프해 들어갈 경로 칸 (골문에 가장 가까운 GK 존 칸)
 var _gk_eye_node: Control = null        # v0.8.150: GK 저지 주사위 눈 배지
+var _gk_jumping: bool = false           # v0.8.152: GK 선방 점프 애니메이션 재생 중
+const GK_SAVE_JUMP_TIME := 0.81         # v0.8.152: GK 선방 점프 전체 길이(초)
 var hand_open := false
 
 func _ready() -> void:
@@ -420,9 +422,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.151 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.152 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.151 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.152 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1746,9 +1748,19 @@ func _do_shot() -> void:
 				_show_result("골라인 아웃", { "message": "거리 부족 — 공은 상대 GK 소유(골킥)" })
 			else:
 				_show_result("슛", res)
+			# v0.8.152: GK 선방이면 골키퍼가 경로 칸으로 점프해 막는 연출 + 공도 그 칸에서 멈춘다
+			var save_cell := Vector2i(-1, -1)
+			var save_jumped := false
+			if str(res.get("reason", "")) == "gk_save" and fly_to != null and fly_to.is_goalkeeper():
+				save_cell = _gk_save_jump_target(shooter)
+				save_jumped = _gk_save_jump(fly_to, save_cell)
 			if fly_to != null and fly_to != shooter:
 				# 세이브/차단 — 결과 수령자(상대 GK·수비수) 칸으로 공 비행
-				_fly_ball(from_px, _cell_to_px(fly_to.pos), func() -> void:
+				var fly_px: Vector2 = _cell_to_px(save_cell) if save_jumped else _cell_to_px(fly_to.pos)
+				_fly_ball(from_px, fly_px, func() -> void:
+					if save_jumped:
+						# GK 가 제자리로 돌아온 뒤에 공 표시를 맞춘다
+						await get_tree().create_timer(maxf(0.0, GK_SAVE_JUMP_TIME - 0.3)).timeout
 					_on_action_resolved(res)
 					_update_ball_marker()
 					_update_info())
@@ -3468,12 +3480,8 @@ func _show_gk_cover(path_cells: Array, distance: int) -> void:
 	_ensure_hints()
 	_gk_cover_id = gk.id
 	_gk_cover_cell = target
-	var node: Node2D = piece_nodes.get(gk.id)
-	if node != null and node.visible and gk.pos != target:
-		var tw := create_tween()
-		tw.tween_property(node, "position", _cell_to_px(target), 0.22) \
-			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	_show_gk_eye_badge(gk, target, distance)
+	# v0.8.152: 미리보기에서는 골키퍼를 옮기지 않는다 — 말은 제자리, 눈 배지도 GK 자리 위에 그대로
+	_show_gk_eye_badge(gk, gk.pos, distance)
 
 ## v0.8.150: GK 저지 주사위 눈 배지 — 골 눈 = 5 ~ (슈터 ATK − 거리 보정 제거 수)
 ##  · 초록 = 이 눈이 나오면 골 (GK 를 뚫는 눈) · 골 눈이 5 미만이면 "골 불가" 캡슐
@@ -3508,18 +3516,67 @@ func _show_gk_eye_badge(gk: Player, cell: Vector2i, distance: int) -> void:
 	tw.tween_property(grid, "modulate:a", 1.0, 0.10)
 	_gk_eye_node = grid
 
-## v0.8.150: GK 경로 커버 연출 정리 — GK 말을 제자리(데이터 위치)로 되돌리고 눈 배지 제거
+## v0.8.150: GK 경로 커버 연출 정리 — 눈 배지 제거 (v0.8.152: 말은 미리보기에서 움직이지 않는다)
 func _clear_gk_cover() -> void:
 	if _gk_eye_node != null and is_instance_valid(_gk_eye_node):
 		_gk_eye_node.queue_free()
 	_gk_eye_node = null
-	if _gk_cover_id != -1:
+	if _gk_cover_id != -1 and not _gk_jumping:
 		var gk: Player = _player_by_id(_gk_cover_id)
 		var node: Node2D = piece_nodes.get(_gk_cover_id)
 		if gk != null and node != null and node.visible:
 			node.position = _cell_to_px(gk.pos)
 	_gk_cover_id = -1
 	_gk_cover_cell = Vector2i(-1, -1)
+
+## v0.8.152: 선방 점프 목표 칸 — 슛 경로(GK 저지 판정에 쓰인 최약 수비 경로) 중 골문에 가장 가까운 GK 존 칸
+func _gk_save_jump_target(shooter: Player) -> Vector2i:
+	if board == null or tm == null or shooter == null:
+		return Vector2i(-1, -1)
+	var gk: Player = tm._find_goalkeeper_of(1 - shooter.team)
+	if gk == null:
+		return Vector2i(-1, -1)
+	var cells: Array[Vector2i] = Rules.shot_preview_cells(board, shooter, tm.players, tm._extra_shot_dice)
+	var target := Vector2i(-1, -1)
+	var best_d: int = 999
+	var def_y: int = int(board.defend_goal_y[gk.team])
+	for c: Vector2i in cells:
+		if not board.in_gk_zone(c, gk.team):
+			continue
+		var dd: int = absi(c.y - def_y)
+		if dd < best_d:
+			best_d = dd
+			target = c
+	return target
+
+## v0.8.152: GK 선방 점프 — 막은 순간 골키퍼 말이 그 경로 칸으로 포물선 점프해 막고 제자리로 돌아온다
+##  · 연출 전용(데이터 gk.pos 불변). 실제로 점프했으면 true.
+func _gk_save_jump(gk: Player, cell: Vector2i) -> bool:
+	if gk == null or cell == Vector2i(-1, -1):
+		return false
+	var node: Node2D = piece_nodes.get(gk.id)
+	if node == null or not node.visible:
+		return false
+	var home: Vector2 = _cell_to_px(gk.pos)
+	var tgt: Vector2 = _cell_to_px(cell)
+	if home.distance_to(tgt) < 1.0:
+		return false
+	_gk_jumping = true
+	var tw := create_tween()
+	tw.tween_property(node, "position", (home + tgt) * 0.5 + Vector2(0, -24), 0.14) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(node, "position", tgt + Vector2(0, -8), 0.12) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_property(node, "position", tgt, 0.05)
+	tw.tween_interval(0.22)
+	tw.tween_property(node, "position", (tgt + home) * 0.5 + Vector2(0, -18), 0.14) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(node, "position", home, 0.14) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func() -> void:
+		_gk_jumping = false
+		node.position = _cell_to_px(gk.pos))
+	return true
 
 func _clear_shot_preview() -> void:
 	if _shot_preview != null:
