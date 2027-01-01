@@ -311,6 +311,8 @@ var info_label: Label
 var _status_panel: Panel          # v0.8.137: 점수판 아래 얇은 상태줄 판
 var minimap: Control              # v0.8.137: 미니맵 (칸마다 선수 칩 ATK|DEF)
 var _rec_panel: PanelContainer    # v0.8.137: 경기 기록 창 (상태줄 아래로 이동)
+var _turn_strip: Panel            # v0.8.146: 점수판 아래 '전반 1/20' 턴 표시 줄
+var _turn_lbl: Label
 var _mini_panel: Panel            # v0.8.137: 미니맵 블록 배경 판
 var _mini_cap: Label
 var _mini_sub: Label
@@ -385,9 +387,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.145 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.146 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.145 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.146 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1043,7 +1045,30 @@ func _build_ui() -> void:
 	rps.content_margin_bottom = 10
 	rec_panel.add_theme_stylebox_override("panel", rps)
 	rec_panel.mouse_filter = Control.MOUSE_FILTER_STOP   # 휠 스크롤 받게 (v0.8.107)
-	rec_panel.position = Vector2(col_x, 58)   # v0.8.140: 상태줄 제거로 점수판 바로 아래로 올림
+	# ── v0.8.146: 점수판 바로 아래 '전반 1/20' 턴 표시 줄 ──
+	_turn_strip = Panel.new()
+	_no_mouse(_turn_strip)
+	var tss := StyleBoxFlat.new()
+	tss.bg_color = Color(0.07, 0.08, 0.11, 0.94)
+	tss.border_color = Color(0.85, 0.86, 0.92, 1.0)
+	tss.set_border_width_all(2)
+	tss.set_corner_radius_all(6)
+	_turn_strip.add_theme_stylebox_override("panel", tss)
+	_turn_strip.position = Vector2(col_x, 58)
+	_turn_strip.size = Vector2(264, 28)
+	add_child(_turn_strip)
+	_turn_lbl = Label.new()
+	_no_mouse(_turn_lbl)
+	_turn_lbl.text = "전반 1/%d" % TurnMachine.TURNS_PER_HALF
+	_turn_lbl.position = Vector2(col_x, 58)
+	_turn_lbl.size = Vector2(264, 28)
+	_turn_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_turn_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_turn_lbl.add_theme_font_size_override("font_size", 15)
+	_turn_lbl.add_theme_color_override("font_color", Color(1.0, 0.9, 0.55))
+	add_child(_turn_lbl)
+
+	rec_panel.position = Vector2(col_x, 90)   # v0.8.146: 턴 표시 줄 아래로 내림
 	rec_panel.custom_minimum_size = Vector2(264, 0)
 	add_child(rec_panel)
 	_rec_panel = rec_panel
@@ -1082,28 +1107,28 @@ func _build_ui() -> void:
 	mps.set_border_width_all(2)
 	mps.set_corner_radius_all(6)
 	_mini_panel.add_theme_stylebox_override("panel", mps)
-	_mini_panel.position = Vector2(col_x, 280)   # v0.8.140: 기록 창과 함께 84px 위로
-	_mini_panel.size = Vector2(264, 310)
+	_mini_panel.position = Vector2(col_x, 312)   # v0.8.146: 턴 표시 줄만큼 아래로 (기록 아래)
+	_mini_panel.size = Vector2(264, 476)
 	add_child(_mini_panel)
 	_mini_cap = Label.new()
 	_no_mouse(_mini_cap)
 	_mini_cap.text = "미니맵"
 	_mini_cap.add_theme_font_size_override("font_size", 13)
 	_mini_cap.add_theme_color_override("font_color", Color(0.95, 0.8, 0.25))
-	_mini_cap.position = Vector2(col_x + 12, 286)
+	_mini_cap.position = Vector2(col_x + 12, 318)
 	add_child(_mini_cap)
 	_mini_sub = Label.new()
 	_no_mouse(_mini_sub)
 	_mini_sub.text = "칸 안 두 숫자 = ATK / DEF"
 	_mini_sub.add_theme_font_size_override("font_size", 10)
 	_mini_sub.add_theme_color_override("font_color", Color(0.58, 0.61, 0.69))
-	_mini_sub.position = Vector2(col_x + 64, 290)
+	_mini_sub.position = Vector2(col_x + 64, 322)
 	add_child(_mini_sub)
 	minimap = Control.new()
 	_no_mouse(minimap)
 	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	minimap.position = Vector2(col_x + 6, 308)
-	minimap.size = Vector2(252, 255)   # 칸 28×17 — 기록 아래·우하단 패널 위에 들어가도록 높이 축소
+	minimap.position = Vector2(col_x + 6, 340)
+	minimap.size = Vector2(252, 420)   # v0.8.146: 너비 그대로 252, 높이만 390 늘려 칸 28×28 (보드 9×15 비율 그대로)
 	minimap.draw.connect(_draw_minimap)
 	add_child(minimap)
 	_mini_legend = Label.new()
@@ -1111,7 +1136,7 @@ func _build_ui() -> void:
 	_mini_legend.text = "금색=ATK · 하늘색=DEF · 흰 점=공 소유 · 노랑 테두리=선택"
 	_mini_legend.add_theme_font_size_override("font_size", 9)
 	_mini_legend.add_theme_color_override("font_color", Color(0.58, 0.61, 0.69))
-	_mini_legend.position = Vector2(col_x + 12, 569)
+	_mini_legend.position = Vector2(col_x + 12, 768)
 	add_child(_mini_legend)
 
 	click_debug = Label.new()
@@ -2842,6 +2867,8 @@ func _update_info() -> void:
 	]
 	_refresh_minimap()
 	_refresh_hand_marks()
+	if _turn_lbl != null:
+		_turn_lbl.text = "%s %d/%d" % [half_text(tm.half), tm.turn_in_half, tm.TURNS_PER_HALF]   # v0.8.146: 전반 1/20
 
 func half_text(h: int) -> String:
 	return "전반" if h == 1 else "후반"
