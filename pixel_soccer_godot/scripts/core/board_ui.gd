@@ -25,7 +25,10 @@ class EyeChipGrid extends Control:
 	var compact: bool = false        # v0.8.121: 요약 캡슐(범위 표기) 모드 — 대상이 여럿일 때 겹침 방지
 	var range_text: String = ""      # 예: "1~7" / "6"
 	var auto_text: String = ""       # v0.8.138: 1 vs 10 특례 — 주사위 없이 확정(예: "무조건 성공")
+	var rolls: int = 1               # v0.8.163: 성공에 필요한 연속 굴림 횟수 — 2면 "×2" 표식 (두 번 연속 성공)
 	const PER_ROW := 5
+	const TAG_FONT := 13             # v0.8.163: "×2" 표식 글자 크기
+	const TAG_GAP := 5.0
 	const PAD := 3.0          # 판 안쪽 여백
 	const TAIL_H := 5.0       # 말 머리를 가리키는 꼬리 높이
 	const TAIL_W := 12.0
@@ -41,7 +44,17 @@ class EyeChipGrid extends Control:
 	func col_count() -> int:
 		return mini(eyes.size(), PER_ROW)
 	func label_text() -> String:
-		return auto_text if auto_text != "" else range_text   # v0.8.138
+		var base: String = auto_text if auto_text != "" else range_text   # v0.8.138
+		if rolls > 1:
+			base += " ×%d" % rolls   # v0.8.163: 두 번 연속 성공 표식
+		return base
+	func tag_text() -> String:
+		return ("×%d" % rolls) if rolls > 1 else ""
+	func tag_width() -> float:
+		if rolls <= 1:
+			return 0.0
+		var f: Font = ThemeDB.fallback_font
+		return f.get_string_size(tag_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, TAG_FONT).x + TAG_GAP
 	func total_size() -> Vector2:
 		if compact or auto_text != "":
 			var f: Font = ThemeDB.fallback_font
@@ -49,7 +62,7 @@ class EyeChipGrid extends Control:
 			return Vector2(maxf(36.0, ceilf(tw) + CAP_PAD_X * 2.0), CAP_H + CAP_TAIL_H)
 		var cols: int = col_count()
 		var rows: int = row_count()
-		return Vector2(cols * chip + (cols - 1) * gap + PAD * 2.0,
+		return Vector2(cols * chip + (cols - 1) * gap + PAD * 2.0 + tag_width(),
 			rows * chip + (rows - 1) * gap + PAD * 2.0 + TAIL_H)
 	func _draw() -> void:
 		if compact or auto_text != "":
@@ -108,6 +121,13 @@ class EyeChipGrid extends Control:
 			var ts: Vector2 = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE)
 			draw_string(font, Vector2(px + (chip - ts.x) * 0.5, py + chip * 0.5 + 5.0), txt,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, DIGIT_COL)
+		# v0.8.163: 연속 굴림 표식 — 같은 범위의 눈을 rolls 번 연속 내야 성공 (예: 두 번 연속 → ×2)
+		if rolls > 1:
+			var ttxt: String = tag_text()
+			var tsz: Vector2 = font.get_string_size(ttxt, HORIZONTAL_ALIGNMENT_LEFT, -1, TAG_FONT)
+			var tx2: float = plate.position.x + plate.size.x - PAD - tsz.x
+			var ty2: float = plate.position.y + plate.size.y * 0.5 + TAG_FONT * 0.36
+			draw_string(font, Vector2(tx2, ty2), ttxt, HORIZONTAL_ALIGNMENT_LEFT, -1, TAG_FONT, col.lightened(0.28))
 
 class ShotPreview extends Node2D:
 	## 슛 경로 프리뷰 — 반투명 타일 + 점선 그리드 + 하스스톤식 점선 화살표 (v0.8.107)
@@ -427,9 +447,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.162 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.163 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.162 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.163 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1795,7 +1815,7 @@ func _do_shot() -> void:
 			else:
 				_on_action_resolved(res)
 				_update_info()
-	_dice_then(Dice.last_eye, Dice.last_is_sum, shot_done, 1.8, s_roller)
+	_dice_then(int(res.get("eye", Dice.last_eye)), Dice.last_is_sum, shot_done, 1.8, s_roller, int(res.get("eye2", 0)))
 
 ## ── 체스 스타일 힌트: 파랑=이동 가능 칸, 빨강=태클/드리블 상대, 초록=패스 타깃 ──
 func _ensure_hints() -> void:
@@ -1953,7 +1973,8 @@ func _set_contact_eyes(opp: Player, a: int, d: int, compact_mode: bool = false, 
 	grid.size = gs
 	# 꼬리 끝을 말 머리 위(칸 중앙 -10px)에 붙이고 가로 가운데 정렬 — 픽셀 크리스프하게 반올림
 	grid.position = (_cell_to_px(opp.pos) + Vector2(-gs.x / 2.0, -10.0 - gs.y)).round()
-	grid.z_index = 25
+	grid.z_as_relative = false
+	grid.z_index = EYE_Z   # v0.8.163: 말·공 위 (예전 hint_root(10)+25=35 → 말 40~57 아래였음)
 	grid.pivot_offset = Vector2(gs.x / 2.0, gs.y)   # 꼬리 끝을 축으로 팝
 	grid.scale = Vector2(0.86, 0.86) if compact_mode else Vector2(0.72, 0.72)
 	grid.modulate = Color(1, 1, 1, 0)
@@ -2210,6 +2231,7 @@ const BALL_Z := 60           # 공 — 말 위
 const DICE_Z := 70           # 주사위 오버레이 — 말 위
 const CARD_Z := 72           # 카드 오버레이 — 말 위
 const EMOTE_Z := 64          # 머리 위 감정 이모트 — 말·공 위, 모달 아래 (v0.8.130)
+const EYE_Z := 66            # v0.8.163: 주사위 눈 배지(접촉·GK) — 말·공·이모트 위, 주사위(70)·카드(72) 아래. z_as_relative=false 절대값
 const EMOTE_COL := {
 	"star": Color(1.0, 0.86, 0.3), "anger": Color(1.0, 0.42, 0.36), "sweat": Color(0.55, 0.82, 1.0),
 	"heart": Color(1.0, 0.45, 0.55), "dots": Color(0.85, 0.88, 0.95), "x": Color(1.0, 0.45, 0.4),
@@ -2422,7 +2444,7 @@ func _animate_dribble_fail(dribbler: Player, defender: Player, dur := 0.22) -> v
 	_animate_shake(defender)
 
 ## 주사위 굴리기 모션: 중앙 등장→회전하며 눈 교체→실제 눈 확정→페이드아웃 (v0.6.0 재작성판)
-func _on_dice_rolled(eye: int, is_sum: bool, team: int = -1) -> void:
+func _on_dice_rolled(eye: int, is_sum: bool, team: int = -1, eye2: int = 0) -> void:
 	if dice_overlay == null:
 		return
 	# v0.8.151: 굴리는 팀 색 — 지정이 없으면 지금 턴 팀
@@ -2450,7 +2472,10 @@ func _on_dice_rolled(eye: int, is_sum: bool, team: int = -1) -> void:
 		tw.tween_interval(0.09)
 	tw.tween_callback(func() -> void:
 		dice_overlay.rotation = 0.0
-		dice_num.text = str(eye) if not is_sum else "합 %d" % eye)
+		if eye2 > 0:
+			dice_num.text = "%d · %d" % [eye, eye2]   # v0.8.163: 두 번 연속 굴림 — 두 눈을 나란히
+		else:
+			dice_num.text = str(eye) if not is_sum else "합 %d" % eye)
 	tw.tween_interval(0.8)
 	tw.tween_property(dice_overlay, "modulate:a", 0.0, 0.3)
 	tw.tween_callback(func() -> void:
@@ -2480,8 +2505,8 @@ func _show_card_animation(is_red: bool, on_done: Callable = Callable()) -> void:
 			on_done.call())
 
 ## 주사위 모션 재생 → 완료 후 콜백 실행 (모든 판정의 공통 순서: ①눈 확정 ②동작)
-func _dice_then(eye: int, is_sum: bool, on_done: Callable, wait := 1.8, team: int = -1) -> void:
-	_on_dice_rolled(eye, is_sum, team)
+func _dice_then(eye: int, is_sum: bool, on_done: Callable, wait := 1.8, team: int = -1, eye2: int = 0) -> void:
+	_on_dice_rolled(eye, is_sum, team, eye2)
 	get_tree().create_timer(wait).timeout.connect(on_done)
 
 ## 공 비행 모션 공용 — from→to 날아간 뒤 콜백
@@ -3193,12 +3218,15 @@ func _show_result(action: String, res: Dictionary, log_it: bool = true) -> void:
 		_rec_line("　" + msg, col)
 	# 주사위 줄은 이번 판정이 실제로 주사위를 굴렸을 때만 — 이동 등 굴림 없는 행동에 이전 눈이 남지 않게 (v0.8.129)
 	if Dice.last_eye > 0 and (res.has("eye") or res.has("lo") or res.has("goal_low")):
-		_rec_line("　주사위 | %d%s" % [Dice.last_eye, " (합계)" if Dice.last_is_sum else ""], col)
-	# 판정 눈금 블록 — 성공 범위 초록, 나머지 회색, 굴린 눈 금테 강조 (v0.8.107)
+		if int(res.get("rolls", 1)) >= 2 and int(res.get("eye2", 0)) > 0:
+			_rec_line("　주사위 | %d, %d%s" % [int(res.get("eye", 0)), int(res["eye2"]), " (두 번 연속)" if not Dice.last_is_sum else ""], col)
+		else:
+			_rec_line("　주사위 | %d%s" % [Dice.last_eye, " (합계)" if Dice.last_is_sum else ""], col)
+	# 판정 눈금 블록 — 성공 범위 초록, 나머지 회색, 굴린 눈 금테 강조 (v0.8.107) · v0.8.163 두 번째 눈도 강조
 	if res.has("lo") and res.has("hi"):
-		_rec_ticks(int(res["lo"]), int(res["hi"]), int(res.get("eye", Dice.last_eye)), str(res.get("basis", "atk")))
+		_rec_ticks(int(res["lo"]), int(res["hi"]), int(res.get("eye", Dice.last_eye)), str(res.get("basis", "atk")), int(res.get("eye2", 0)), int(res.get("rolls", 1)))
 	elif res.has("goal_low"):
-		_rec_ticks(int(res["goal_low"]), int(res["goal_high"]), int(res.get("gk_eye", Dice.last_eye)), str(res.get("basis", "def")))
+		_rec_ticks(int(res["goal_low"]), int(res["goal_high"]), int(res.get("gk_eye", Dice.last_eye)), str(res.get("basis", "def")), int(res.get("gk_eye2", 0)), int(res.get("gk_rolls", 1)))
 
 ## 기록 한 줄 추가 — 맨 아래로 자동 스크롤 (v0.8.107)
 func _rec_line(txt: String, col: Color = Color(0.92, 0.93, 0.97)) -> void:
@@ -3215,7 +3243,7 @@ func _rec_line(txt: String, col: Color = Color(0.92, 0.93, 0.97)) -> void:
 		_rec_scroll.set_deferred("scroll_vertical", 1000000)
 
 ## 판정 눈금 블록 — 1~10 주사위, 성공 눈 초록·나머지 회색·굴린 눈 금테, 기준 색 테두리(ATK 금/DEF 하늘) (v0.8.107)
-func _rec_ticks(lo: int, hi: int, eye: int, basis: String = "atk") -> void:
+func _rec_ticks(lo: int, hi: int, eye: int, basis: String = "atk", eye2: int = 0, rolls: int = 1) -> void:
 	if _rec_box == null:
 		return
 	var frame := PanelContainer.new()
@@ -3236,11 +3264,12 @@ func _rec_ticks(lo: int, hi: int, eye: int, basis: String = "atk") -> void:
 	frame.add_child(row)
 	for i: int in range(1, 11):
 		var in_rng: bool = i >= lo and i <= hi
+		var lit: bool = i == eye or (eye2 > 0 and i == eye2)   # v0.8.163: 두 번째 굴림 눈도 금테
 		var d := PanelContainer.new()
 		var ds := StyleBoxFlat.new()
 		ds.bg_color = Color(0.18, 0.62, 0.35) if in_rng else Color(0.10, 0.11, 0.14)
-		ds.border_color = Color(0.98, 0.9, 0.4) if i == eye else Color(0.22, 0.24, 0.29)
-		ds.set_border_width_all(2 if i == eye else 1)
+		ds.border_color = Color(0.98, 0.9, 0.4) if lit else Color(0.22, 0.24, 0.29)
+		ds.set_border_width_all(2 if lit else 1)
 		ds.set_corner_radius_all(3)
 		d.add_theme_stylebox_override("panel", ds)
 		d.custom_minimum_size = Vector2(17, 17)
@@ -3248,12 +3277,19 @@ func _rec_ticks(lo: int, hi: int, eye: int, basis: String = "atk") -> void:
 		var l := Label.new()
 		l.text = str(i)
 		l.add_theme_font_size_override("font_size", 9)
-		l.add_theme_color_override("font_color", Color(0.96, 0.97, 1.0) if in_rng or i == eye else Color(0.5, 0.53, 0.6))
+		l.add_theme_color_override("font_color", Color(0.96, 0.97, 1.0) if in_rng or lit else Color(0.5, 0.53, 0.6))
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		d.add_child(l)
 		row.add_child(d)
+	if rolls >= 2:
+		var tl := Label.new()   # v0.8.163: 두 번 연속 필요 표식
+		tl.text = "×%d" % rolls
+		tl.add_theme_font_size_override("font_size", 10)
+		tl.add_theme_color_override("font_color", Color(1.0, 0.8, 0.45))
+		tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(tl)
 	_rec_box.add_child(frame)
 	if _rec_scroll != null:
 		_rec_scroll.set_deferred("scroll_vertical", 1000000)
@@ -3500,21 +3536,28 @@ func _show_gk_cover(path_cells: Array, distance: int, goal_cell: Vector2i = Vect
 	# v0.8.152: 미리보기에서는 골키퍼를 옮기지 않는다 — 말은 제자리, 눈 배지도 GK 자리 위에 그대로
 	_show_gk_eye_badge(gk, gk.pos, distance)
 
-## v0.8.162: GK 저지 눈 배지용 성공 조건 — GK 는 굴리지 않는다(Rules._gk_shot_roll 과 같은 표)
-##  · eff >= GK_DEF(초록): 슛터가 굴려 GK_DEF ~ eff 면 골 (동률이면 그 눈 하나)
-##  · eff <  GK_DEF(빨강): 성공 눈 없음 — "골 불가" 요약 캡슐(0%)
+## v0.8.163: GK 저지 눈 배지용 성공 조건 — GK 능력치 4, GK 는 굴리지 않는다(Rules._gk_shot_roll 과 같은 표)
+##  · eff >= 4(초록, ×1): 슛터가 d10 한 번 — GK_DEF ~ eff 면 골 (동률이면 그 눈 하나)
+##  · eff 1~3(주황, ×2): d10 두 번 — 두 번 모두 1 ~ eff 여야 골 ((eff/10)²)
+##  · eff <= 0(빨강): 성공 눈 없음 — "골 불가" 요약 캡슐(0%)
 func _gk_roll_vals(eff_atk: int) -> Dictionary:
+	if eff_atk < 1:
+		return { "eyes": [], "col": Color(1.0, 0.36, 0.36, 1.0), "text": "골 불가", "a": eff_atk, "d": Rules.GK_DEF, "auto": true, "rolls": 0 }
 	if eff_atk < Rules.GK_DEF:
-		return { "eyes": [], "col": Color(1.0, 0.36, 0.36, 1.0), "text": "골 불가", "a": eff_atk, "d": Rules.GK_DEF, "auto": true }
+		var d_eyes: Array = []
+		for e: int in range(1, eff_atk + 1):
+			d_eyes.append(e)
+		var d_txt: String = str(d_eyes[0]) if d_eyes.size() == 1 else "%d~%d" % [d_eyes[0], d_eyes[d_eyes.size() - 1]]
+		return { "eyes": d_eyes, "col": Color(1.0, 0.72, 0.30, 1.0), "text": d_txt, "a": eff_atk, "d": Rules.GK_DEF, "rolls": 2 }
 	var eyes: Array = []
-	for e: int in range(Rules.GK_DEF, eff_atk + 1):
-		eyes.append(e)
+	for e2: int in range(Rules.GK_DEF, eff_atk + 1):
+		eyes.append(e2)
 	var txt: String = str(eyes[0]) if eyes.size() == 1 else "%d~%d" % [eyes[0], eyes[eyes.size() - 1]]
-	return { "eyes": eyes, "col": Color(0.45, 0.96, 0.55, 1.0), "text": txt, "a": eff_atk, "d": Rules.GK_DEF }
+	return { "eyes": eyes, "col": Color(0.45, 0.96, 0.55, 1.0), "text": txt, "a": eff_atk, "d": Rules.GK_DEF, "rolls": 1 }
 
-## v0.8.150: GK 저지 주사위 눈 배지 — v0.8.162: GK 는 굴리지 않고 슈터만 굴린다(§8)
-##  · 거리 패널티(제거 눈)는 슛터 ATK 에서 먼저 뺀다 → eff = ATK − 제거 수
-##  · eff >= 5(초록) = 슛터가 굴려 5~eff 면 골 / eff < 5(빨강 캡슐) = 골 불가
+## v0.8.150: GK 저지 주사위 눈 배지 — v0.8.163: GK 능력치 4 · 선형 거리보정 · eff 1~3 은 두 번 연속(×2)
+##  · 거리 보정(제거 눈 = 거리 − 1)은 슛터 ATK 에서 먼저 뺀다 → eff = ATK − 거리 보정
+##  · eff >= 4(초록) = 슛터가 굴려 4~eff 면 골 / eff 1~3(주황 ×2) = 1~eff 두 번 연속 / eff <= 0(빨강) = 골 불가
 func _show_gk_eye_badge(gk: Player, cell: Vector2i, distance: int) -> void:
 	if hint_root == null or selected_player == null:
 		return
@@ -3526,13 +3569,15 @@ func _show_gk_eye_badge(gk: Player, cell: Vector2i, distance: int) -> void:
 	grid.eyes = info["eyes"]
 	grid.col = info["col"]
 	grid.range_text = str(info["text"])
+	grid.rolls = int(info.get("rolls", 1))   # v0.8.163: 두 번 굴려야 하면 "×2" 표식
 	if bool(info.get("auto", false)):
-		grid.auto_text = str(info["text"])   # v0.8.162: eff<5 — "골 불가" 요약 캡슐
+		grid.auto_text = str(info["text"])   # eff<=0 — "골 불가" 요약 캡슐
 	var gs: Vector2 = grid.total_size()
 	grid.custom_minimum_size = gs
 	grid.size = gs
 	grid.position = (_cell_to_px(cell) + Vector2(-gs.x / 2.0, -14.0 - gs.y)).round()
-	grid.z_index = 60          # v0.8.153: 말(40~57)·공(60) 위 — GK 머리와 겹쳐도 가려지지 않는다
+	grid.z_as_relative = false
+	grid.z_index = EYE_Z       # v0.8.163: 말·공·이모트 위 — GK 머리와 겹쳐도 가려지지 않는다
 	grid.pivot_offset = Vector2(gs.x / 2.0, gs.y)
 	grid.scale = Vector2(0.72, 0.72)
 	grid.modulate = Color(1, 1, 1, 1)   # v0.8.153: 페이드인 의존 제거 — 트윈이 끊겨도 반드시 보인다

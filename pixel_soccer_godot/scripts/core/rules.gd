@@ -4,7 +4,7 @@ extends Node
 ## UI/씬 레이어는 이 결과를 받아 연출만 담당한다.
 
 ## GK 수비 능력 고정값 (v0.8.158 / 규칙 v1.12 §8) — 거리 패널티는 슛터 ATK 에서 빼고, 이 값과 통합 판정
-const GK_DEF := 5
+const GK_DEF := 4
 
 ## ──────────────────────────── 1. 패스 (§7) ────────────────────────────
 
@@ -138,12 +138,15 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 		roll_log.append("DEF%d 눈%d 통과" % [d.def_, int(blocked["eye"])])
 
 	# 4) GK 저지 판정 — 슛 순간 GK가 골대 칸 안에 있을 때만 성립 (§8)
-	# v0.8.162: GK 는 주사위를 굴리지 않는다 — 슈터만 굴리는 GK 전용 판정(_gk_shot_roll).
-	#  거리 패널티는 슛터 ATK 에서 먼저 뺀다(eff_atk = shooter.atk − 거리 보정 제거 수).
-	#   · eff_atk >= GK_DEF: 슈터가 굴림 — 성공 눈 GK_DEF ~ eff_atk (양끝 포함; 동률이면 그 눈 하나)
-	#   · eff_atk <  GK_DEF: 성공 눈 없음 — 골 불가(0%). (v0.8.158 의 'GK가 굴려 50%' 분기 삭제)
+	# v0.8.163: GK 능력치 4 · 거리 보정 선형(보정 = 거리 − 1) · 유효 ATK 3 이하면 두 번 연속 성공 필요.
+	#  GK 는 굴리지 않고 슈터만 굴린다(_gk_shot_roll). eff_atk = shooter.atk − (거리 − 1).
+	#   · eff_atk >= 4: d10 한 번 — 성공 눈 4 ~ eff_atk (양끝 포함; 동률이면 4 하나)
+	#   · eff_atk 1~3: d10 두 번 — 두 번 모두 1 ~ eff_atk 여야 골 (확률 (eff/10)²)
+	#   · eff_atk <= 0: 골 불가(0%) — 합법 사거리(d ≤ ATK)에서는 나오지 않는다
 	var gk_note := ""
 	var gk_eye: int = 0
+	var gk_eye2: int = 0
+	var gk_rolls: int = 0
 	var goal_high: int = 0
 	var gk_lo: int = 1
 	var gk_hi: int = 1
@@ -154,31 +157,38 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 		var eff_atk: int = shooter.atk - rem
 		var gk_roll: Dictionary = _gk_shot_roll(eff_atk)
 		gk_eye = int(gk_roll["eye"])
+		gk_eye2 = int(gk_roll.get("eye2", 0))
+		gk_rolls = int(gk_roll.get("rolls", 1))
 		gk_lo = int(gk_roll["lo"])
 		gk_hi = int(gk_roll["hi"])
 		gk_basis = str(gk_roll["basis"])
 		goal_high = eff_atk
-		var gk_impossible: bool = not bool(gk_roll["success"]) and eff_atk < GK_DEF
-		var gk_rng_txt: String = ("눈 %d" % gk_lo) if gk_lo == gk_hi else ("%d~%d" % [gk_lo, gk_hi])
+		var gk_double: bool = gk_rolls >= 2
+		var gk_impossible: bool = eff_atk < 1
+		var gk_rng_txt: String = str(gk_lo) if gk_lo == gk_hi else ("%d~%d" % [gk_lo, gk_hi])   # "성공 눈 %s" 뒤에 붙는다
+		if gk_double:
+			gk_rng_txt = "%d~%d 두 번 연속" % [gk_lo, gk_hi]
 		if gk_impossible:
 			gk_rng_txt = "성공 눈 없음(골 불가)"
+		var eye_txt: String = ("눈 %d, %d" % [gk_eye, gk_eye2]) if gk_double else ("눈 %d" % gk_eye)
 		if bool(gk_roll["success"]):
-			gk_note = "GK 저지 통과 — 눈 %d (슛 ATK %d vs GK %d, 성공 눈 %s)" % [gk_eye, eff_atk, GK_DEF, gk_rng_txt]
+			gk_note = "GK 저지 통과 — %s (슛 ATK %d vs GK %d, 성공 눈 %s)" % [eye_txt, eff_atk, GK_DEF, gk_rng_txt]
 		else:
 			ball.with_owner(gk)  # 세이브 — 공은 GK 소유 (v1.4)
 			var detail := ""
 			if gk_impossible:
 				detail = "슛 ATK %d vs GK %d — %s" % [eff_atk, GK_DEF, gk_rng_txt]
 			else:
-				detail = "눈 %d (슛 ATK %d vs GK %d, 성공 눈 %s)" % [gk_eye, eff_atk, GK_DEF, gk_rng_txt]
+				detail = "%s (슛 ATK %d vs GK %d, 성공 눈 %s)" % [eye_txt, eff_atk, GK_DEF, gk_rng_txt]
 			if rem > 0:
 				detail += " · 거리 보정 %d칸(제거 눈 %d개)" % [dist_to_goal, rem]
 			var gk_msg := "GK 세이브 — %s (골킥)" % detail
 			if defenders.size() > 0:
 				gk_msg = "경로 수비 %d명 통과 (%s) → %s" % [defenders.size(), " / ".join(roll_log), gk_msg]
 			return { "goal": false, "reason": "gk_save", "goal_kick": true, "ball_owner": gk, "message": gk_msg,
-				"gk_eye": gk_eye, "goal_low": gk_lo, "goal_high": gk_hi, "range_removed": rem, "gk_impossible": gk_impossible,
-				"eye": gk_eye, "lo": gk_lo, "hi": gk_hi, "basis": gk_basis }
+				"gk_eye": gk_eye, "gk_eye2": gk_eye2, "gk_rolls": gk_rolls, "gk_double": gk_double,
+				"goal_low": gk_lo, "goal_high": gk_hi, "range_removed": rem, "gk_impossible": gk_impossible,
+				"eye": gk_eye, "eye2": gk_eye2, "rolls": gk_rolls, "lo": gk_lo, "hi": gk_hi, "basis": gk_basis }
 
 	# 골! — 판정 로그 첨부 (v1.12: 경로 수비 + GK 눈)
 	var gmsg := ""
@@ -192,25 +202,35 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 		var gres := { "goal": true, "message": gmsg + " → 골!" }
 		if gk_note != "":
 			gres["gk_eye"] = gk_eye
+			gres["gk_eye2"] = gk_eye2
+			gres["gk_rolls"] = gk_rolls
 			gres["goal_low"] = gk_lo
 			gres["goal_high"] = goal_high
 			gres["eye"] = gk_eye
+			gres["eye2"] = gk_eye2
+			gres["rolls"] = gk_rolls
 			gres["lo"] = gk_lo
 			gres["hi"] = gk_hi
 			gres["basis"] = gk_basis
 		return gres
 	return { "goal": true }
 
-## v0.8.162 GK 저지 전용 판정 (§8) — GK 는 주사위를 굴리지 않는다. 슈터만 d10 을 굴린다.
-##   · eff_atk >= GK_DEF: 성공 눈 GK_DEF ~ eff_atk (양끝 포함; 동률이면 그 눈 하나만 성공)
-##   · eff_atk <  GK_DEF: 성공 눈 없음 — 골 불가(0%). 슈터의 눈은 기록용으로만 굴린다(roller "none")
+## v0.8.163 GK 저지 전용 판정 (§8) — GK 능력치 4. GK 는 굴리지 않고 슈터만 d10 을 굴린다.
+##   · eff_atk >= 4: d10 한 번 — 성공 눈 4 ~ eff_atk (양끝 포함; 동률이면 그 눈 하나만 성공)
+##   · eff_atk 1~3: d10 두 번 — 두 번 모두 1 ~ eff_atk 여야 골 (rolls 2, 확률 (eff/10)²)
+##   · eff_atk <= 0: 굴림 없음 — 골 불가(0%, roller "none")
 func _gk_shot_roll(eff_atk: int) -> Dictionary:
-	var eye: int = Dice.roll_d10()
 	if eff_atk >= GK_DEF:
-		return { "success": eye >= GK_DEF and eye <= eff_atk, "eye": eye, "roller": "attacker",
+		var eye: int = Dice.roll_d10()
+		return { "success": eye >= GK_DEF and eye <= eff_atk, "eye": eye, "eye2": 0, "rolls": 1, "roller": "attacker",
 			"lo": GK_DEF, "hi": eff_atk, "basis": "atk" }
-	return { "success": false, "eye": eye, "roller": "none",
-		"lo": GK_DEF, "hi": eff_atk, "basis": "atk" }
+	if eff_atk >= 1:
+		var e1: int = Dice.roll_d10()
+		var e2: int = Dice.roll_d10()
+		return { "success": e1 >= 1 and e1 <= eff_atk and e2 >= 1 and e2 <= eff_atk, "eye": e1, "eye2": e2, "rolls": 2,
+			"roller": "attacker", "lo": 1, "hi": eff_atk, "basis": "atk" }
+	return { "success": false, "eye": 0, "eye2": 0, "rolls": 0, "roller": "none",
+		"lo": 0, "hi": eff_atk, "basis": "atk" }
 
 ## v0.8.138 특례(§3): 한쪽이 1, 상대가 10 이면 1 쪽이 주사위 없이 무조건 이긴다 — 드리블·태클 전용 (슛·패스 제외)
 func is_1_vs_10(a: int, b: int) -> bool:
@@ -262,20 +282,10 @@ func shot_preview_cells(board: Board, shooter: Player, players: Array, range_bon
 			cells.append(c)
 	return cells
 
-## 거리 보정 제거 눈 개수 (v0.8.161): 높은 눈부터 제거 — 1~2칸 0개 / 3~5칸 2개 / 6칸 3개 / 7칸 4개 / 8칸 5개 / 9칸 이상 6개
+## 거리 보정 제거 눈 개수 (v0.8.163 선형): 1칸 0개부터 한 칸마다 +1개 — 보정 = 거리 − 1
+##  (1칸 0 / 2칸 1 / 3칸 2 / … / 10칸 9) — 유효 ATK = ATK − (거리 − 1)
 func _gk_range_removal(shot_distance: int) -> int:
-	if shot_distance <= 2:
-		return 0
-	elif shot_distance <= 5:
-		return 2
-	elif shot_distance == 6:
-		return 3
-	elif shot_distance == 7:
-		return 4
-	elif shot_distance == 8:
-		return 5
-	else:
-		return 6
+	return maxi(0, shot_distance - 1)
 
 ## ──────────────────────────── 3. 태클 (§9) ────────────────────────────
 
