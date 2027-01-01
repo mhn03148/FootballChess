@@ -190,6 +190,82 @@ class CardBurst extends Node2D:
 		draw_arc(Vector2.ZERO, 58.0, 0.0, TAU, 48, Color(col.r, col.g, col.b, 0.95), 7.0, true)
 		draw_arc(Vector2.ZERO, 34.0, 0.0, TAU, 36, Color(col.r, col.g, col.b, 0.55), 4.0, true)
 
+class CardGlow extends Control:
+	## v0.8.145: 사용 가능 카드의 '테두리 위를 빛이 흐르는' 표시 — 카드 전체를 밝히지 않고 테두리만.
+	## 아래쪽 둘레를 일정 간격으로 샘플해 두고, 그 위를 밝은 꼬리(빛)가 한 바퀴씩 돈다.
+	var radius: float = 14.0
+	var line_w: float = 4.0
+	var col: Color = Color(1.0, 0.92, 0.60)
+	var hot: Color = Color(1.0, 0.99, 0.92)   # 빛의 머리 — 거의 흰색이라 금 테두리 위에서도 또렷하다
+	var trail_px: float = 200.0   # 빛 꼬리 길이 (테두리 둘레 px)
+	var speed_px: float = 560.0   # 빛이 도는 속도 (px/초) — 한 바퀴 약 2초
+	var anim_t: float = 0.0
+	var _pts: PackedVector2Array = PackedVector2Array()
+	var _step_px: float = 2.0
+	var _base: StyleBoxFlat = null
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_base = StyleBoxFlat.new()
+		_base.bg_color = Color(0, 0, 0, 0)
+		_base.border_color = Color(col.r, col.g, col.b, 0.18)
+		_base.set_border_width_all(int(line_w))
+		_base.set_corner_radius_all(int(radius))
+		_build_points()
+
+	func _process(delta: float) -> void:
+		anim_t += delta
+		queue_redraw()
+
+	func _build_points() -> void:
+		var w: float = size.x
+		var h: float = size.y
+		var rr: float = radius
+		var dense: Array = []
+		_add_line(dense, Vector2(rr, 0.0), Vector2(w - rr, 0.0))
+		_add_arc(dense, Vector2(w - rr, rr), rr, -PI * 0.5, 0.0)
+		_add_line(dense, Vector2(w, rr), Vector2(w, h - rr))
+		_add_arc(dense, Vector2(w - rr, h - rr), rr, 0.0, PI * 0.5)
+		_add_line(dense, Vector2(w - rr, h), Vector2(rr, h))
+		_add_arc(dense, Vector2(rr, h - rr), rr, PI * 0.5, PI)
+		_add_line(dense, Vector2(0.0, h - rr), Vector2(0.0, rr))
+		_add_arc(dense, Vector2(rr, rr), rr, PI, PI * 1.5)
+		_pts = PackedVector2Array(dense)
+
+	func _add_line(dense: Array, a: Vector2, b: Vector2) -> void:
+		var n: int = maxi(1, int(ceil(a.distance_to(b) / _step_px)))
+		for i: int in n:
+			dense.append(a.lerp(b, float(i) / float(n)))
+
+	func _add_arc(dense: Array, c: Vector2, rad: float, a0: float, a1: float) -> void:
+		var n: int = maxi(2, int(ceil(rad * absf(a1 - a0) / _step_px)))
+		for i: int in n:
+			var ang: float = a0 + (a1 - a0) * float(i) / float(n)
+			dense.append(c + Vector2(cos(ang), sin(ang)) * rad)
+
+	func _draw() -> void:
+		if _base != null:
+			draw_style_box(_base, Rect2(Vector2.ZERO, size))   # 은은한 기본 테두리
+		var n: int = _pts.size()
+		if n < 8:
+			return
+		var per_px: float = float(n) * _step_px
+		var hi: int = int(fposmod(anim_t * speed_px, per_px) / _step_px) % n
+		var trail_n: int = mini(n - 1, int(trail_px / _step_px))
+		var prev: Vector2 = _pts[hi]
+		for k: int in range(1, trail_n + 1):
+			var idx: int = (hi - k + n) % n
+			var cur: Vector2 = _pts[idx]
+			var f: float = 1.0 - float(k) / float(trail_n)
+			var a: float = pow(f, 1.7)
+			# 바깥 번짐 → 가운데 밝은 줄, 머리로 갈수록 흰빛
+			draw_line(prev, cur, Color(col.r, col.g, col.b, a * 0.30), line_w * 2.4, true)
+			var c2: Color = col.lerp(hot, clampf(f * 1.4 - 0.2, 0.0, 1.0))
+			draw_line(prev, cur, Color(c2.r, c2.g, c2.b, a), line_w * (0.7 + 0.5 * f), true)
+			if k <= 7:
+				draw_circle(cur, line_w * 0.95 * f, Color(hot.r, hot.g, hot.b, a))
+			prev = cur
+
 var tm: TurnMachine
 var board: Board
 var piece_nodes := {}       # Player.id -> Node2D (말)
@@ -289,11 +365,6 @@ var _motion_seen: int = 0
 var _hand_team: int = -1
 var _hand_bx: float = 0.0
 var _hand_bw: float = 0.0   # v0.8.140: 손패 상자 폭 — 펼침 감지 영역 크기용
-var _hand_tip: Panel = null    # v0.8.143: 호버한 능력 카드 정보 말풍선 (이름·설명·사용 가능 여부)
-var _tip_name: Label = null
-var _tip_desc: Label = null
-var _tip_status: Label = null
-var _tip_card: Control = null
 var _hand_sep := -46.0  # 기본: 겹침 / 펼칠 때: 부채꼴 벌어짐 (v0.8.49)
 var setup_screen: SetupScreen = null   # 셋업 오버레이 (v0.8.70)
 var _donut_cells: Array[Vector2i] = []   # 활성 골대 도넛 칸 (v0.8.107)
@@ -314,9 +385,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.144 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.145 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.144 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.145 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -3776,40 +3847,6 @@ func _build_card_hand() -> void:
 	_hand_zone.mouse_exited.connect(_settle_hand_deferred)
 	card_hand_root.add_child(_hand_zone)
 	card_hand_root.add_child(card_hand_box)
-	# v0.8.143: 호버한 카드 위로 뜨는 정보 말풍선 — 이름·설명·사용 가능 여부
-	_hand_tip = Panel.new()
-	_hand_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hand_tip.z_index = 8
-	_hand_tip.size = Vector2(420, 124)
-	_hand_tip.visible = false
-	var tip_sb := StyleBoxFlat.new()
-	tip_sb.bg_color = Color(0.07, 0.07, 0.11, 0.96)
-	tip_sb.border_color = Color(1, 0.84, 0.35)
-	tip_sb.set_border_width_all(2)
-	tip_sb.set_corner_radius_all(8)
-	_hand_tip.add_theme_stylebox_override("panel", tip_sb)
-	card_hand_root.add_child(_hand_tip)
-	_tip_name = Label.new()
-	_tip_name.position = Vector2(14, 8)
-	_tip_name.size = Vector2(392, 28)
-	_tip_name.add_theme_font_size_override("font_size", 20)
-	_tip_name.add_theme_color_override("font_color", Color(1, 0.96, 0.82))
-	_tip_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hand_tip.add_child(_tip_name)
-	_tip_desc = Label.new()
-	_tip_desc.position = Vector2(14, 38)
-	_tip_desc.size = Vector2(392, 46)
-	_tip_desc.add_theme_font_size_override("font_size", 15)
-	_tip_desc.add_theme_color_override("font_color", Color(0.92, 0.93, 0.97))
-	_tip_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tip_desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hand_tip.add_child(_tip_desc)
-	_tip_status = Label.new()
-	_tip_status.position = Vector2(14, 90)
-	_tip_status.size = Vector2(392, 24)
-	_tip_status.add_theme_font_size_override("font_size", 15)
-	_tip_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hand_tip.add_child(_tip_status)
 	get_viewport().size_changed.connect(_on_viewport_resized)   # 창 크기 변경 시 카드 위치 추적 (v0.8.42)
 
 func _toggle_card_hand(force: Variant = null) -> void:
@@ -3821,7 +3858,6 @@ func _toggle_card_hand(force: Variant = null) -> void:
 		card_hand_root.visible = false
 		_hand_raised = false
 		_hover_card = null
-		_hide_hand_tip()
 		return
 	var hand: Array = tm.deck.hands[tm.current_team]
 	if hand.is_empty():
@@ -3895,19 +3931,11 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 	ds.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	ds.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(ds)
-	# v0.8.144: '사용 가능/불가' 문구 배지 제거 — 사용 가능한 카드는 테두리 빛(글로우) 애니메이션으로 구분
-	var glow := Panel.new()
-	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var gsb := StyleBoxFlat.new()
-	gsb.bg_color = Color(0, 0, 0, 0)
-	gsb.border_color = Color(1.0, 0.94, 0.62)
-	gsb.set_border_width_all(4)
-	gsb.set_corner_radius_all(12)
-	gsb.shadow_color = Color(1.0, 0.86, 0.38, 0.55)
-	gsb.shadow_size = 10
-	glow.add_theme_stylebox_override("panel", gsb)
-	glow.position = Vector2(-3, -3)
-	glow.size = Vector2(236, 328)
+	# v0.8.145: '사용 가능/불가' 문구 배지 없음 — 사용 가능한 카드는 '테두리 위를 빛이 흐르는' 표시로 구분
+	# (v0.8.144의 그림자 글로우는 카드 전체가 밝아 보여서 테두리만 도는 빛으로 교체)
+	var glow := CardGlow.new()
+	glow.position = Vector2(-5, -5)
+	glow.size = Vector2(240, 332)
 	glow.visible = false
 	card.add_child(glow)
 	card.set_meta("ctype", t)
@@ -3931,7 +3959,6 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 			if card.get_global_rect().has_point(mp):
 				return   # 커서가 이 카드에 있음 — 확대 유지
 			_hover_card = null
-			_hide_hand_tip()
 			var z2 := create_tween()
 			z2.tween_property(card, "scale", Vector2.ONE, 0.06).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 			card.z_index = 0))
@@ -3957,7 +3984,6 @@ func _play_card_from_hand(t: int, card: Control = null) -> void:
 var cast_log: Array = []   # 테스트·디버그용 기록 [{card, flew, banner, bursts, flash}]
 
 func _card_use_show(card: Control, t: int) -> void:
-	_hide_hand_tip()
 	_hover_card = null
 	_hand_raised = false
 	var col: Color = CARD_COLORS.get(t, Color(1.0, 0.85, 0.4))
@@ -4149,7 +4175,6 @@ func _tuck_card_hand() -> void:
 		hand_open = false
 		return
 	hand_open = false
-	_hide_hand_tip()
 	var vs := get_viewport_rect().size
 	var t := create_tween()
 	t.tween_property(card_hand_box, "position:y", vs.y + 24.0, 0.22) \
@@ -4217,8 +4242,6 @@ func _layout_card_hand(animate_rise: bool = false, count: int = -1) -> void:
 	else:
 		card_hand_box.position = _hand_target_pos(vs, bw)   # 기본: 이름 배너만 노출 (v0.8.46)
 	_update_hand_zone()
-	if _hand_tip != null and _hand_tip.visible and _tip_card != null and is_instance_valid(_tip_card):
-		_place_hand_tip(_tip_card)
 
 func _on_viewport_resized() -> void:
 	_place_player_card()
@@ -4430,38 +4453,13 @@ func _apply_card_avail(card: Control) -> void:
 		return
 	var av: Dictionary = _card_avail(int(card.get_meta("ctype")))
 	var ok: bool = bool(av["ok"])
-	var glow := card.get_meta("glow") as Panel
+	var glow := card.get_meta("glow") as Control
 	if glow != null:
-		if ok:
-			glow.visible = true
-			_start_card_glow(card, glow)
-		else:
-			_stop_card_glow(card, glow)
+		glow.visible = ok
+		glow.set_process(ok)   # 켜져 있을 때만 빛이 돈다
 	var art := card.get_meta("art") as TextureRect
 	if art != null:
 		art.modulate = Color(1, 1, 1) if ok else Color(0.45, 0.45, 0.52)
-
-## v0.8.144: 사용 가능한 카드 테두리 빛 — 골드 테두리 위로 빛이 숨쉬듯 오르내린다
-func _start_card_glow(card: Control, glow: Panel) -> void:
-	if card.has_meta("glow_tw"):
-		var old: Variant = card.get_meta("glow_tw")
-		if old != null and (old as Tween).is_valid():
-			return
-	glow.modulate.a = 0.30
-	var tw := card.create_tween()
-	tw.set_loops()
-	tw.tween_property(glow, "modulate:a", 1.0, 0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	tw.tween_property(glow, "modulate:a", 0.25, 0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	card.set_meta("glow_tw", tw)
-
-func _stop_card_glow(card: Control, glow: Panel) -> void:
-	if card.has_meta("glow_tw"):
-		var tw: Variant = card.get_meta("glow_tw")
-		if tw != null and (tw as Tween).is_valid():
-			(tw as Tween).kill()
-		card.remove_meta("glow_tw")
-	glow.visible = false
-	glow.modulate.a = 1.0
 
 ## 손패 전체 배지 다시 계산 (턴·단계·카드 사용이 바뀔 때마다)
 func _refresh_hand_marks() -> void:
@@ -4470,37 +4468,6 @@ func _refresh_hand_marks() -> void:
 	for c: Node in card_hand_box.get_children():
 		if c is Control:
 			_apply_card_avail(c as Control)
-	if _hand_tip != null and _hand_tip.visible and _tip_card != null and is_instance_valid(_tip_card) and _tip_card.has_meta("ctype"):
-		_show_hand_tip(_tip_card, int(_tip_card.get_meta("ctype")))
-
-## 호버한 카드 정보 말풍선 — 이름·설명·사용 가능 여부
-func _show_hand_tip(card: Control, t: int) -> void:
-	if _hand_tip == null or card == null:
-		return
-	_tip_card = card
-	var av: Dictionary = _card_avail(t)
-	_tip_name.text = tm.deck.card_name(t)
-	_tip_desc.text = str(CARD_DESCS.get(t, "")).replace("\n", " ")
-	_tip_status.text = str(av["text"])
-	_tip_status.add_theme_color_override("font_color", Color(0.55, 1.0, 0.65) if bool(av["ok"]) else Color(1.0, 0.62, 0.62))
-	_hand_tip.visible = true
-	_place_hand_tip(card)
-
-## 말풍선 자리 — 확대된 카드 바로 위 (손패가 펼쳐진 높이 기준), 화면 안으로 clamp
-func _place_hand_tip(card: Control) -> void:
-	if _hand_tip == null or card == null or not is_instance_valid(card):
-		return
-	var vs := get_viewport_rect().size
-	var raised_y: float = vs.y - 338.0            # 펼친 손패의 목표 높이 (_hand_target_pos 와 동일)
-	var zoom_top: float = raised_y + card.position.y - card.size.y * 0.6   # 1.6배 확대 카드의 윗변
-	var cx: float = _hand_bx + card.position.x + card.size.x * 0.5
-	var ts: Vector2 = _hand_tip.size
-	_hand_tip.position = Vector2(clampf(cx - ts.x * 0.5, 8.0, maxf(8.0, vs.x - ts.x - 8.0)), maxf(8.0, zoom_top - ts.y - 8.0))
-
-func _hide_hand_tip() -> void:
-	_tip_card = null
-	if _hand_tip != null:
-		_hand_tip.visible = false
 
 func _hover_card_zoom(card: Control) -> void:
 	if card == null or not _hand_raised:
@@ -4526,8 +4493,6 @@ func _hover_card_zoom(card: Control) -> void:
 	elif le - grow < 8.0:
 		px = 0.0
 	card.pivot_offset = Vector2(px, card.size.y)
-	if card.has_meta("ctype"):
-		_show_hand_tip(card, int(card.get_meta("ctype")))   # v0.8.143: 이름·설명·사용 가능 여부
 	var z := create_tween()
 	z.tween_property(card, "scale", Vector2(1.6, 1.6), 0.06).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
@@ -4546,7 +4511,6 @@ func _lower_hand() -> void:
 	if card_hand_root == null or not card_hand_root.visible or not _hand_raised:
 		return
 	_hover_card = null
-	_hide_hand_tip()
 	for c: Node in card_hand_box.get_children():
 		if c is Control:
 			(c as Control).z_index = 0
@@ -4572,8 +4536,6 @@ func _settle_hand_deferred() -> void:
 		var mpos := get_viewport().get_mouse_position()
 		if _hand_zone != null and _hand_zone.get_global_rect().has_point(mpos):
 			return
-		if _hand_tip != null and _hand_tip.visible and _hand_tip.get_global_rect().has_point(mpos):
-			return
 		for c: Node in card_hand_box.get_children():
 			if c is Control and (c as Control).get_global_rect().has_point(mpos):
 				return
@@ -4589,7 +4551,6 @@ func _show_hand_for_team() -> void:
 func _populate_hand() -> void:
 	_hand_sep = -46.0
 	_hover_card = null
-	_hide_hand_tip()
 	for c: Node in card_hand_box.get_children():
 		c.queue_free()
 	var hand: Array = tm.deck.hands[tm.current_team]
