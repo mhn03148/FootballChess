@@ -63,6 +63,7 @@ func start_turn() -> void:
 	dribble_used = false
 	card_used = false
 	shot_occurred_this_turn = false
+	_extra_shot_dice = 0   # v0.8.159: 중거리 슛 "이번 턴" 사거리 보너스는 턴이 바뀌면 사라진다
 	for pl: Player in players:
 		pl.moved_this_turn = false  # 선수당 이동 기회 1회 리셋 (v0.8.17)
 		pl.tackle_fail_streak = 0   # v0.8.149: 경고(연속 태클 실패)는 같은 턴 안에서만 센다 — 턴이 바뀌면 초기화
@@ -289,9 +290,12 @@ var _extra_shot_dice: int = 0
 
 func _apply_wall_of_pain() -> void:
 	## 고통의 벽: 2턴간 자기 팀 전 선수 수비력 +2 (§11) — 만료 처리는 턴 종료 시
+	_buff_turns_left = 2   # v0.8.159: 만료 카운트 (이전에는 설정되지 않아 영구 지속이었다)
 	for p: Player in players:
 		if p.team == current_team and p.is_on_field():
+			var before: int = p.def_
 			p.def_ = mini(10, p.def_ + 2)
+			p.def_bonus += p.def_ - before   # v0.8.159: 실제로 오른 만큼만 기록 (10 상한) — 카드 UI "5+2" 표시용
 			_add_active_card(current_team, "고통의 벽", "자기 팀 전원 수비력 +2 (2턴)")
 			_buffed_players.append(p)
 
@@ -304,8 +308,9 @@ func expire_buffs() -> void:
 		_buff_turns_left -= 1
 		if _buff_turns_left == 0:
 			for p: Player in _buffed_players:
-				p.def_ = maxi(1, p.def_ - 2)
-				_remove_active_card_named("고통의 벽")
+				p.def_ = maxi(1, p.def_ - p.def_bonus)   # v0.8.159: 기록해 둔 증가분만 되돌린다
+				p.def_bonus = 0
+			_remove_active_card_named("고통의 벽")
 			_buffed_players.clear()
 
 ## ── 턴 종료 흐름 ──

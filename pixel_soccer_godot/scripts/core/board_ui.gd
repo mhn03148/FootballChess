@@ -377,6 +377,8 @@ var _card_stats_lbl: Label
 var _card_note_lbl: Label        # v0.8.136: 적용 능력 카드의 효과 문구
 var _card_slot: Panel            # v0.8.136: 작은 능력 카드 칸 (능력 정보 칸)
 var _card_slot_cap: Label        # v0.8.136: 칸 머리글 '능력 카드'
+var _card_atk_cap: Label         # v0.8.159: ATK 배지 캡션
+var _card_def_cap: Label         # v0.8.159: DEF 배지 캡션
 var _card_bg_root: Control
 var _card_frame_panel: Panel
 var card_hand_root: Control
@@ -424,9 +426,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.158 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.159 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.158 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.159 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -3345,7 +3347,7 @@ func _update_player_panel() -> void:
 		_clear_path_dots()
 	var tname: String = "A팀(빨강)" if sel.team == Board.Team.A else "B팀(파랑)"
 	info_title_lbl.text = "%s — %s" % [sel.label(), tname]   # v0.8.130: 이름(역할) — 팀 · '공 소유' 문구 제거
-	info_stats_lbl.text = "공격력(ATK): %d    수비력(DEF): %d" % [sel.atk, sel.def_]
+	info_stats_lbl.text = "공격력(ATK): %s    수비력(DEF): %s" % [_stat_with_bonus(sel.atk, sel.atk_bonus), _stat_with_bonus(sel.def_, sel.def_bonus)]
 	_panel_shown_id = sel.id   # v0.8.138
 	if sel.id != prev_id:
 		_card_show(_pin_card, sel)
@@ -3954,6 +3956,16 @@ func _build_player_card() -> void:
 	player_card.size = Vector2(240, 336)
 	player_card.visible = false
 	ui_layer.add_child(player_card)
+	# v0.8.159: 카드 그림자 — 카드 뒤로 비낀 어두운 판 (카드가 떠 보이게)
+	var shadow := Panel.new()
+	_no_mouse(shadow)
+	var sb_sh := StyleBoxFlat.new()
+	sb_sh.bg_color = Color(0.0, 0.0, 0.0, 0.45)
+	sb_sh.set_corner_radius_all(18)
+	shadow.add_theme_stylebox_override("panel", sb_sh)
+	shadow.position = Vector2(3, 5)
+	shadow.size = Vector2(240, 336)
+	player_card.add_child(shadow)
 	_card_bg_root = Control.new()
 	_no_mouse(_card_bg_root)
 	_card_bg_root.size = Vector2(240, 336)
@@ -3963,10 +3975,8 @@ func _build_player_card() -> void:
 	_card_frame_panel = _card_panel(Vector2(4, 4), Vector2(232, 328), 13, Color(0.78, 0.16, 0.14))
 	_card_panel(Vector2(8, 8), Vector2(224, 320), 10, Color(1, 0.84, 0.35))
 	_card_panel(Vector2(12, 12), Vector2(216, 312), 8, Color(0.97, 0.95, 0.9))
-	_card_panel(Vector2(20, 20), Vector2(200, 33), 9, Color(0.12, 0.11, 0.14))
+	_card_panel(Vector2(20, 20), Vector2(104, 34), 8, Color(0.12, 0.11, 0.14))
 	_card_panel(Vector2(34, 64), Vector2(171, 142), 8, Color(0.99, 0.98, 0.96))
-	_card_panel(Vector2(36, 220), Vector2(68, 46), 8, Color(0.12, 0.11, 0.14))
-	_card_panel(Vector2(136, 220), Vector2(68, 46), 8, Color(0.12, 0.11, 0.14))
 	_card_panel(Vector2(14, 216), Vector2(212, 116), 8, Color(0.12, 0.11, 0.14))   # 정보 칸 — 항목 전체를 감쌈 (v0.8.51)
 	_card_tex = TextureRect.new()
 	_no_mouse(_card_tex)
@@ -3978,8 +3988,8 @@ func _build_player_card() -> void:
 	# v0.8.128: PNG 아트 위 덧칠 — 합쳐진 제목 띠를 '이름 배경 / ATK / DEF'로 따로 분리,
 	#           선수 이미지 아래 ATK·DEF 박스는 지우고, 아래 칸은 '적용된 능력 카드 이름' 전용으로
 	var cream := Color(0.97, 0.95, 0.9)
-	_card_cover(Vector2(17, 17), Vector2(206, 39), cream, 6)                          # 아트의 합친 제목 띠 지움
-	_card_cover(Vector2(21, 21), Vector2(111, 31), Color(0.12, 0.11, 0.14), 7)      # 이름 전용 배경
+	_card_cover(Vector2(15, 15), Vector2(210, 44), cream, 8)                        # 아트의 합친 제목 띠 지움 (v0.8.159)
+	_card_cover(Vector2(20, 20), Vector2(104, 34), Color(0.12, 0.11, 0.14), 8)      # 이름 전용 배경
 	_card_cover(Vector2(34, 218), Vector2(172, 52), cream, 6)                         # 이미지 아래 ATK·DEF 박스 삭제
 	# v0.8.133: 아트의 '범용 선수' 그림을 지우고 이 선수의 외형 초상(128x128)을 그 자리에 — 선수마다 다른 그림
 	_card_spr_bg = _card_cover(Vector2(35, 65), Vector2(170, 140), Color(0.99, 0.98, 0.96), 5)
@@ -3991,12 +4001,16 @@ func _build_player_card() -> void:
 	_card_spr.stretch_mode = TextureRect.STRETCH_SCALE
 	_card_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	player_card.add_child(_card_spr)
-	# 배지·정보 칸은 PNG 위에 그려야 보인다 (v0.8.52)
-	_card_badge(Vector2(138, 24), Vector2(38, 25), Color(1, 0.85, 0.35))   # ATK 배지 — 자기 배경 따로
-	_card_badge(Vector2(179, 24), Vector2(38, 25), Color(0.55, 0.8, 1))    # DEF 배지 — 자기 배경 따로
-	_card_name_lbl = _card_label(Rect2(21, 21, 111, 31), 17, Color(1, 0.96, 0.82))   # 포지션만 표기 (v0.8.51)
-	_card_atk_lbl = _card_label(Rect2(138, 24, 38, 25), 13, Color(1, 0.85, 0.35))   # 제목줄 배지로 이동 (v0.8.51)
-	_card_def_lbl = _card_label(Rect2(179, 24, 38, 25), 13, Color(0.55, 0.8, 1))   # 제목줄 배지로 이동 (v0.8.51)
+	# v0.8.159: 능력치 배지 — 'ATK/DEF' 캡션 + 큰 숫자 의 2단 배지 (능력 카드로 오른 값은 '기본+N' 초록)
+	_card_badge(Vector2(130, 20), Vector2(48, 34), Color(1, 0.85, 0.35))   # ATK 배지
+	_card_badge(Vector2(180, 20), Vector2(48, 34), Color(0.55, 0.8, 1))    # DEF 배지
+	_card_name_lbl = _card_label(Rect2(22, 22, 100, 30), 16, Color(1, 0.96, 0.82))
+	_card_atk_cap = _card_label(Rect2(130, 21, 48, 11), 8, Color(1, 0.85, 0.35, 0.75))
+	_card_atk_cap.text = "ATK"
+	_card_def_cap = _card_label(Rect2(180, 21, 48, 11), 8, Color(0.55, 0.8, 1, 0.75))
+	_card_def_cap.text = "DEF"
+	_card_atk_lbl = _card_label(Rect2(130, 31, 48, 22), 15, Color(1, 0.85, 0.35))
+	_card_def_lbl = _card_label(Rect2(180, 31, 48, 22), 15, Color(0.55, 0.8, 1))
 	# 아래 칸 → 적용된 능력 카드 (v0.8.136: 이름 칸을 크게 늘려 '작은 능력 카드'가 칸 안에 들어간 모양으로)
 	_card_slot = Panel.new()
 	_no_mouse(_card_slot)
@@ -4004,26 +4018,37 @@ func _build_player_card() -> void:
 	sb_slot.bg_color = Color(0.115, 0.105, 0.14)
 	sb_slot.border_color = Color(1.0, 0.84, 0.35)
 	sb_slot.set_border_width_all(2)
-	sb_slot.set_corner_radius_all(8)
+	sb_slot.set_corner_radius_all(10)
 	_card_slot.add_theme_stylebox_override("panel", sb_slot)
-	_card_slot.position = Vector2(24, 210)
-	_card_slot.size = Vector2(192, 102)
+	_card_slot.position = Vector2(18, 210)
+	_card_slot.size = Vector2(204, 110)
 	player_card.add_child(_card_slot)
+	# 머리글 칩 — '능력 카드' (v0.8.159: 작은 알약 모양)
+	var cap_chip := Panel.new()
+	_no_mouse(cap_chip)
+	var sb_chip := StyleBoxFlat.new()
+	sb_chip.bg_color = Color(0.2, 0.17, 0.1)
+	sb_chip.border_color = Color(0.6, 0.5, 0.22)
+	sb_chip.set_border_width_all(1)
+	sb_chip.set_corner_radius_all(6)
+	cap_chip.add_theme_stylebox_override("panel", sb_chip)
+	cap_chip.position = Vector2(26, 211)
+	cap_chip.size = Vector2(78, 24)
+	player_card.add_child(cap_chip)
 	var slot_line := Panel.new()
 	_no_mouse(slot_line)
 	var sb_line := StyleBoxFlat.new()
 	sb_line.bg_color = Color(0.34, 0.29, 0.18)
 	slot_line.add_theme_stylebox_override("panel", sb_line)
-	slot_line.position = Vector2(34, 230)
-	slot_line.size = Vector2(172, 1)
+	slot_line.position = Vector2(26, 235)
+	slot_line.size = Vector2(188, 1)
 	player_card.add_child(slot_line)
-	_card_slot_cap = _card_label(Rect2(34, 214, 172, 14), 9, Color(0.92, 0.77, 0.36))
+	_card_slot_cap = _card_label(Rect2(26, 211, 78, 24), 10, Color(0.92, 0.77, 0.36))
 	_card_slot_cap.text = "능력 카드"
-	_card_slot_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_card_stats_lbl = _card_label(Rect2(28, 234, 184, 26), 15, Color(1, 0.93, 0.68))
+	_card_stats_lbl = _card_label(Rect2(26, 239, 188, 24), 15, Color(1, 0.93, 0.68))
 	_card_stats_lbl.clip_text = true
 	_card_stats_lbl.text = ""
-	_card_note_lbl = _card_label(Rect2(28, 262, 184, 46), 10, Color(0.72, 0.77, 0.88))
+	_card_note_lbl = _card_label(Rect2(26, 264, 188, 48), 10, Color(0.72, 0.77, 0.88))
 	_card_note_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_card_note_lbl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_card_note_lbl.text = ""
@@ -4080,7 +4105,24 @@ func _card_label(r: Rect2, fs: int, col: Color) -> Label:
 	return l
 
 func _capture_card_refs() -> Dictionary:
-	return { "root": player_card, "tex": _card_tex, "spr": _card_spr, "spr_bg": _card_spr_bg, "name": _card_name_lbl, "atk": _card_atk_lbl, "def": _card_def_lbl, "stats": _card_stats_lbl, "note": _card_note_lbl, "slot": _card_slot, "slot_cap": _card_slot_cap, "frame": _card_frame_panel, "shown": false, "pid": -1, "band_team": -2, "twn": null }
+	return { "root": player_card, "tex": _card_tex, "spr": _card_spr, "spr_bg": _card_spr_bg, "name": _card_name_lbl, "atk": _card_atk_lbl, "def": _card_def_lbl, "atk_cap": _card_atk_cap, "def_cap": _card_def_cap, "stats": _card_stats_lbl, "note": _card_note_lbl, "slot": _card_slot, "slot_cap": _card_slot_cap, "frame": _card_frame_panel, "shown": false, "pid": -1, "band_team": -2, "twn": null }
+
+## v0.8.159: 정보 패널용 능력치 문자열 — 능력 카드 증가분이 있으면 "7 (+2)" 처럼 붙인다
+func _stat_with_bonus(value: int, bonus: int) -> String:
+	if bonus > 0:
+		return "%d (+%d)" % [value, bonus]
+	return str(value)
+
+## v0.8.159: 능력치 라벨 — 능력 카드 증가분(bonus)이 있으면 "기본+N" 초록으로, 없으면 원래 색 숫자
+func _set_card_stat(lbl: Label, value: int, bonus: int, base_col: Color) -> void:
+	if lbl == null:
+		return
+	if bonus > 0:
+		lbl.text = "%d+%d" % [value - bonus, bonus]
+		lbl.add_theme_color_override("font_color", Color(0.55, 0.96, 0.6))
+	else:
+		lbl.text = str(value)
+		lbl.add_theme_color_override("font_color", base_col)
 
 ## 카드 내용 갱신 — 아트·프레임색·능력치 + "적용된 카드" 칸 (v0.8.107)
 func _card_content(cd: Dictionary, p: Player) -> void:
@@ -4118,8 +4160,9 @@ func _card_content(cd: Dictionary, p: Player) -> void:
 	var role_only: String = "GK" if p.is_goalkeeper() else ["DF", "MF", "FW"][p.role - 1]
 	# v0.8.130: 카드 이름 칸에 등번호 + 애칭 (없으면 포지션)
 	(cd["name"] as Label).text = ("%d %s" % [p.number, p.pname]) if p.pname != "" else role_only
-	(cd["atk"] as Label).text = str(p.atk)
-	(cd["def"] as Label).text = str(p.def_)
+	# v0.8.159: 능력 카드로 오른 능력치는 "기본+N" 초록 — 예) DEF 5 가 +2 되면 "5+2"
+	_set_card_stat(cd["atk"] as Label, p.atk, p.atk_bonus, Color(1.0, 0.85, 0.35))
+	_set_card_stat(cd["def"] as Label, p.def_, p.def_bonus, Color(0.55, 0.8, 1.0))
 	# v0.8.128: 이 선수 팀에 적용된 능력 카드 '이름'만 — 없으면 빈 칸 (문구·공 소유 표시 없음)
 	# v0.8.136: 작은 능력 카드 칸 — 이름(큰 글씨) + 효과 문구(작게), 카드가 여럿이면 이름만 줄여 나열
 	var names: Array[String] = []

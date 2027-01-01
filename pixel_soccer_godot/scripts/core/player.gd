@@ -18,6 +18,8 @@ var tackle_fail_streak: int = 0  # 연속 태클 실패 횟수 — 2회 연속 �
 var sent_off: bool = false     # 퇴장 시 보드에서 제거, 교체 없음
 var number: int = 0            # 등번호 (v0.8.130)
 var pname: String = ""         # 선수 애칭 (v0.8.130)
+var atk_bonus: int = 0         # v0.8.159: 능력 카드로 오른 공격력 (atk 에 이미 포함, 표시용)
+var def_bonus: int = 0         # v0.8.159: 능력 카드로 오른 수비력 (def_ 에 이미 포함, 표시용)
 
 func _init(p_id: int, p_team: int, p_role: int, p_atk: int, p_def: int, p_pos: Vector2i) -> void:
 	id = p_id
