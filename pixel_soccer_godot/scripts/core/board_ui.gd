@@ -280,6 +280,7 @@ var _hover_ticks: int = 0
 var _motion_seen: int = 0
 var _hand_team: int = -1
 var _hand_bx: float = 0.0
+var _hand_bw: float = 0.0   # v0.8.140: 손패 상자 폭 — 펼침 감지 영역 크기용
 var _hand_sep := -46.0  # 기본: 겹침 / 펼칠 때: 부채꼴 벌어짐 (v0.8.49)
 var setup_screen: SetupScreen = null   # 셋업 오버레이 (v0.8.70)
 var _donut_cells: Array[Vector2i] = []   # 활성 골대 도넛 칸 (v0.8.107)
@@ -300,9 +301,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.139 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.140 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.139 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.140 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -874,6 +875,7 @@ func _build_ui() -> void:
 	_status_panel.position = Vector2(col_x, 58)
 	_status_panel.size = Vector2(264, 78)   # 4줄(줄높이 14) + 위아래 여백
 	add_child(_status_panel)
+	_status_panel.visible = false   # v0.8.140: 상태줄 제거 (점수판 아래 빈 자리 없이 기록이 올라간다)
 
 	info_label = Label.new()
 	_no_mouse(info_label)
@@ -882,6 +884,7 @@ func _build_ui() -> void:
 	info_label.add_theme_font_size_override("font_size", 10)
 	info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(info_label)
+	info_label.visible = false   # v0.8.140: 상태줄 텍스트도 숨김
 
 	# ── 선수 정보 패널 (우하단) — 능력치 + 행동 칩 + 판정 눈 (v0.8.5) ──
 	info_panel = PanelContainer.new()
@@ -904,6 +907,7 @@ func _build_ui() -> void:
 	info_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
 	info_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	info_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	info_panel.visible = false   # v0.8.140: 우하단 선수 정보 패널 제거 — 그 자리에 능력 카드가 온다
 	var pv := VBoxContainer.new()
 	pv.add_theme_constant_override("separation", 4)
 	info_panel.add_child(pv)
@@ -955,7 +959,7 @@ func _build_ui() -> void:
 	rps.content_margin_bottom = 10
 	rec_panel.add_theme_stylebox_override("panel", rps)
 	rec_panel.mouse_filter = Control.MOUSE_FILTER_STOP   # 휠 스크롤 받게 (v0.8.107)
-	rec_panel.position = Vector2(col_x, 142)   # v0.8.137: 상태줄 바로 아래로 이동 (예전 dice_label 아래)
+	rec_panel.position = Vector2(col_x, 58)   # v0.8.140: 상태줄 제거로 점수판 바로 아래로 올림
 	rec_panel.custom_minimum_size = Vector2(264, 0)
 	add_child(rec_panel)
 	_rec_panel = rec_panel
@@ -994,7 +998,7 @@ func _build_ui() -> void:
 	mps.set_border_width_all(2)
 	mps.set_corner_radius_all(6)
 	_mini_panel.add_theme_stylebox_override("panel", mps)
-	_mini_panel.position = Vector2(col_x, 364)
+	_mini_panel.position = Vector2(col_x, 280)   # v0.8.140: 기록 창과 함께 84px 위로
 	_mini_panel.size = Vector2(264, 310)
 	add_child(_mini_panel)
 	_mini_cap = Label.new()
@@ -1002,19 +1006,19 @@ func _build_ui() -> void:
 	_mini_cap.text = "미니맵"
 	_mini_cap.add_theme_font_size_override("font_size", 13)
 	_mini_cap.add_theme_color_override("font_color", Color(0.95, 0.8, 0.25))
-	_mini_cap.position = Vector2(col_x + 12, 370)
+	_mini_cap.position = Vector2(col_x + 12, 286)
 	add_child(_mini_cap)
 	_mini_sub = Label.new()
 	_no_mouse(_mini_sub)
 	_mini_sub.text = "칸 안 두 숫자 = ATK / DEF"
 	_mini_sub.add_theme_font_size_override("font_size", 10)
 	_mini_sub.add_theme_color_override("font_color", Color(0.58, 0.61, 0.69))
-	_mini_sub.position = Vector2(col_x + 64, 374)
+	_mini_sub.position = Vector2(col_x + 64, 290)
 	add_child(_mini_sub)
 	minimap = Control.new()
 	_no_mouse(minimap)
 	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	minimap.position = Vector2(col_x + 6, 392)
+	minimap.position = Vector2(col_x + 6, 308)
 	minimap.size = Vector2(252, 255)   # 칸 28×17 — 기록 아래·우하단 패널 위에 들어가도록 높이 축소
 	minimap.draw.connect(_draw_minimap)
 	add_child(minimap)
@@ -1023,7 +1027,7 @@ func _build_ui() -> void:
 	_mini_legend.text = "금색=ATK · 하늘색=DEF · 흰 점=공 소유 · 노랑 테두리=선택"
 	_mini_legend.add_theme_font_size_override("font_size", 9)
 	_mini_legend.add_theme_color_override("font_color", Color(0.58, 0.61, 0.69))
-	_mini_legend.position = Vector2(col_x + 12, 653)
+	_mini_legend.position = Vector2(col_x + 12, 569)
 	add_child(_mini_legend)
 
 	click_debug = Label.new()
@@ -2624,25 +2628,7 @@ func _run_half_time_show() -> void:
 		nd.modulate.a = 1.0
 	await get_tree().create_timer(CINE_GAP).timeout
 
-	# ② 경기장 180° 회전 — 판(잔디·라인·골대)과 말 루트를 중심 c 로 함께 돌린다
-	var spin: Array = []
-	if _board_root != null:
-		spin.append(_board_root)
-	if _pieces_root != null:
-		spin.append(_pieces_root)
-	var sp_tw := create_tween().set_parallel(true)
-	for nd: Node2D in spin:
-		sp_tw.tween_method(func(t: float) -> void: _rot_about(nd, c, t), 0.0, 1.0, CINE_SPIN_DUR) \
-			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
-	await sp_tw.finished
-	for nd: Node2D in spin:
-		_reset_spin(nd)
-
-	# ③ 뷰 플립 — 이제 논리 셀이 화면 180° 뒤집혀 보인다 (내 팀 A 는 다시 화면 아래에서 공격)
-	view_flip = true
-	await get_tree().create_timer(CINE_GAP).timeout
-
-	# ④ 등장 — 자기 진영 쪽 터널에서 걸어 나와 새 대형으로 정렬
+	# ② 등장 — 자기 진영 터널에서 걸어 나와 **전반과 반대** 대형으로 정렬 (아직 화면은 안 뒤집힘)
 	var in_tw := create_tween().set_parallel(true)
 	var i := 0
 	for p: Player in tm.players:
@@ -2672,6 +2658,35 @@ func _run_half_time_show() -> void:
 		nd.visible = true
 		_row_z(nd)
 		_cine_idle(nd)
+	await get_tree().create_timer(CINE_GAP).timeout
+
+	# ③ 경기장 180° 회전 — **선수들과 함께** 판이 돌아간다 (v0.8.140: 등장 뒤에 회전)
+	var spin: Array = []
+	if _board_root != null:
+		spin.append(_board_root)
+	if _pieces_root != null:
+		spin.append(_pieces_root)
+	var sp_tw := create_tween().set_parallel(true)
+	for nd: Node2D in spin:
+		sp_tw.tween_method(func(t: float) -> void: _rot_about(nd, c, t), 0.0, 1.0, CINE_SPIN_DUR) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	sp_tw.tween_method(func(t: float) -> void: _counter_rotate_pieces(PI * t), 0.0, 1.0, CINE_SPIN_DUR) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	await sp_tw.finished
+	for nd: Node2D in spin:
+		_reset_spin(nd)
+
+	# ④ 뷰 플립 — 회전이 끝난 순간 화면 좌표를 180° 뒤집는다 (회전 결과와 화면이 그대로 이어짐)
+	view_flip = true
+	_counter_rotate_pieces(0.0)
+	for p: Player in tm.players:
+		var nd: Node2D = piece_nodes.get(p.id)
+		if nd == null:
+			continue
+		nd.position = _cell_to_px(p.pos)
+		_row_z(nd)
+		_cine_idle(nd)
+	await get_tree().create_timer(0.12).timeout
 
 	# ⑤ 킥오프 재개
 	ball_node.position = _cell_to_px(tm.ball.pos)
@@ -2680,6 +2695,19 @@ func _run_half_time_show() -> void:
 	half_cine = false
 	_begin_kickoff()
 	_update_info()
+
+## v0.8.140: 회전 중 말 그림은 거꾸로 서지 않게 — 위치만 중심을 돌고 스프라이트는 바로 선다
+func _counter_rotate_pieces(th: float) -> void:
+	for p: Player in tm.players:
+		var nd: Node2D = piece_nodes.get(p.id)
+		if nd == null:
+			continue
+		if nd.has_meta("anim"):
+			var an: AnimatedSprite2D = nd.get_meta("anim")
+			an.rotation = -th
+		elif nd.has_meta("spr"):
+			var sp: Sprite2D = nd.get_meta("spr")
+			sp.rotation = -th
 
 func _on_turn_started(team: int, half: int, turn_in_half: int) -> void:
 	_rec_turn(team, turn_in_half)   # 경기 기록 — 턴 시작 줄 (v0.8.107)
@@ -3915,27 +3943,44 @@ func _place_player_card() -> void:
 	var ch: float = player_card.size.y * s3
 	player_card.position = Vector2(maxf(mid_l.x - cw - 22.0, 8.0), clampf(mid_l.y - ch / 2.0, 8.0, maxf(8.0, vsz.y - ch - 8.0)))  # 간격 12→22px (v0.8.54)
 
+## v0.8.140: 손패 가로 기준점 — 기본은 우하단(옛 선수 정보 패널 자리), 펼치면 경기장 가로 중앙
+func _hand_anchor_bx(vs: Vector2, bw: float) -> float:
+	if _hand_raised:
+		var pcx: float = to_global(Vector2(ORIGIN.x + Board.WIDTH * CELL / 2.0, 0.0)).x
+		return clampf(pcx - bw / 2.0, 8.0, maxf(8.0, vs.x - bw - 8.0))
+	return clampf(vs.x - bw - 16.0, 8.0, maxf(8.0, vs.x - bw - 8.0))
+
+## v0.8.140: 손패 상자 위치 — 기본 = 우하단에 이름 배너만 / 펼침 = 경기장 중앙 위로
+func _hand_target_pos(vs: Vector2, bw: float) -> Vector2:
+	var x: float = _hand_anchor_bx(vs, bw)
+	var y: float = maxf(8.0, vs.y - 338.0) if _hand_raised else vs.y - 74.0
+	return Vector2(x, y)
+
+## 간격·폭·기준 x 계산만 (상자 위치는 건드리지 않는다 — 슬라이드용)
+func _hand_apply_metrics(count: int = -1) -> float:
+	var vs := get_viewport_rect().size
+	var n: int = count if count >= 0 else card_hand_box.get_child_count()
+	var sep := int(_hand_sep)
+	card_hand_box.add_theme_constant_override("separation", sep)
+	var bw: float = 230.0 * n + float(sep) * maxi(0, n - 1)
+	card_hand_box.size = Vector2(bw, 238)
+	_hand_bw = bw
+	_hand_bx = _hand_anchor_bx(vs, bw)
+	return bw
+
 func _layout_card_hand(animate_rise: bool = false, count: int = -1) -> void:
 	if card_hand_root == null or not card_hand_root.visible:
 		return
 	var vs := get_viewport_rect().size
 	card_hand_root.size = vs
-	var n: int = count if count >= 0 else card_hand_box.get_child_count()
-	var sep := int(_hand_sep)
-	card_hand_box.add_theme_constant_override("separation", sep)
-	var bw: float = 230.0 * n + float(sep) * maxi(0, n - 1)
-	# 손패 중심을 경기장 가로 중앙에 맞춤 (v0.8.47)
-	var pcx: float = to_global(Vector2(ORIGIN.x + Board.WIDTH * CELL / 2.0, 0.0)).x
-	var bx: float = clampf(pcx - bw / 2.0, 8.0, maxf(8.0, vs.x - bw - 8.0))
-	_hand_bx = bx
-	card_hand_box.size = Vector2(bw, 238)
+	var bw: float = _hand_apply_metrics(count)
 	if animate_rise:
-		card_hand_box.position = Vector2(bx, vs.y + 20.0)   # 화면 아래에서 시작
+		card_hand_box.position = Vector2(_hand_bx, vs.y + 20.0)   # 화면 아래에서 시작
 		var rise := create_tween()
-		rise.tween_property(card_hand_box, "position:y", vs.y - 74.0, 0.35) \
+		rise.tween_property(card_hand_box, "position", _hand_target_pos(vs, bw), 0.35) \
 			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	else:
-		card_hand_box.position = Vector2(bx, vs.y - 74.0)   # 기본: 이름 배너만 노출 (v0.8.46)
+		card_hand_box.position = _hand_target_pos(vs, bw)   # 기본: 이름 배너만 노출 (v0.8.46)
 	_update_hand_zone()
 
 func _on_viewport_resized() -> void:
@@ -4105,7 +4150,7 @@ func _update_hand_zone() -> void:
 		return
 	var vs := get_viewport_rect().size
 	_hand_zone.position = Vector2(_hand_bx - 40.0, vs.y - 110.0)
-	_hand_zone.size = Vector2(590.0, 110.0)
+	_hand_zone.size = Vector2(maxf(_hand_bw, 230.0) + 80.0, 110.0)   # v0.8.140: 카드 폭에 맞춘 감지 영역
 
 func _raise_hand() -> void:
 	if card_hand_root == null or not card_hand_root.visible or _hand_raised:
@@ -4116,9 +4161,11 @@ func _raise_hand() -> void:
 	var n2: int = card_hand_box.get_child_count()
 	if n2 > 1:
 		_hand_sep = clampf(((vs.x - 24.0) - 230.0 * n2) / float(n2 - 1), -20.0, 18.0)
-	_layout_card_hand(false)
+	# v0.8.140: 우하단 자리 → 지금 자리(경기장 중앙 펼침)로 슬라이드 (즉시 점프 없이)
+	var bw2: float = _hand_apply_metrics()
+	_update_hand_zone()
 	var tw := create_tween()
-	tw.tween_property(card_hand_box, "position:y", maxf(8.0, vs.y - 338.0), 0.28) \
+	tw.tween_property(card_hand_box, "position", _hand_target_pos(vs, bw2), 0.28) \
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 func _settle_hand_deferred() -> void:
@@ -4134,10 +4181,12 @@ func _settle_hand_deferred() -> void:
 				return
 		_hand_raised = false
 		_hand_sep = -46.0
-		_layout_card_hand(false)
 		var vs := get_viewport_rect().size
+		var bw3: float = _hand_apply_metrics()   # v0.8.140: 우하단 자리로 슬라이드 복귀
+		_update_hand_zone()
 		var tw := create_tween()
-		tw.tween_property(card_hand_box, "position:y", vs.y - 74.0, 0.24).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN))
+		tw.tween_property(card_hand_box, "position", _hand_target_pos(vs, bw3), 0.24) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN))
 
 
 ## 손패 상시 표시 — 시작부터 현재 팀 손패가 이름만 내올려 보이고, 턴 종료 시 카드 숙이고 상대 카드 상승 (v0.8.47)
