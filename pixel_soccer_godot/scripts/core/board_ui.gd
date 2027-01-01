@@ -301,9 +301,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.140 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.141 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.140 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.141 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1240,6 +1240,10 @@ func _input(event: InputEvent) -> void:
 			click_debug.text = "클릭 %d @ %s" % [click_count, _px_to_cell(get_global_mouse_position())]
 		print("[마우스] 클릭 감지 pos=", get_global_mouse_position())
 		if _over_card_ui():   # 카드 위 클릭 — 보드 처리만 건너뛰고 이벤트는 GUI(칩·카드)로 정상 전달 (v0.8.53)
+			return
+		if _hand_raised and event.button_index == MOUSE_BUTTON_LEFT:
+			_lower_hand()   # v0.8.141: 펼친 능력 카드 밖을 클릭하면 원위치로 (이 클릭은 카드 닫기 전용)
+			get_viewport().set_input_as_handled()
 			return
 	if game_over or half_cine:   # v0.8.139: 하프타임 연출 중 입력 잠금
 		return
@@ -3750,9 +3754,7 @@ func _build_card_hand() -> void:
 	card_hand_box.add_theme_constant_override("separation", -46)  # 카드 살짝 겹침 (v0.8.46)
 	_hand_zone = ColorRect.new()
 	_hand_zone.color = Color(1, 1, 1, 0)   # 보이지 않는 손패 펼침 감지 영역 (v0.8.46)
-	_hand_zone.mouse_filter = Control.MOUSE_FILTER_STOP
-	_hand_zone.mouse_entered.connect(_raise_hand)
-	_hand_zone.mouse_exited.connect(_settle_hand_deferred)
+	_hand_zone.mouse_filter = Control.MOUSE_FILTER_IGNORE   # v0.8.141: 호버 펼침 폐지 — 보드 클릭도 막지 않는다
 	card_hand_root.add_child(_hand_zone)
 	card_hand_root.add_child(card_hand_box)
 	get_viewport().size_changed.connect(_on_viewport_resized)   # 창 크기 변경 시 카드 위치 추적 (v0.8.42)
@@ -3788,6 +3790,9 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 	card.pivot_offset = Vector2(115, 322)  # 하단 중심 피벗 — 호버 확대 시 위로만 커져 아래 잘림 없음 (v0.8.65)
 	var rot: float = 0.0 if total == 1 else (-1.0 + 2.0 * float(idx) / float(total - 1)) * minf(0.20, 0.075 * float(total - 1))
 	card.rotation = rot
+	# v0.8.141: 왼쪽부터 쌓이도록 — 왼쪽 카드가 앞(위), 오른쪽 카드가 뒤로 겹친다
+	card.set_meta("base_z", 10 + total - idx)
+	card.z_index = 10 + total - idx
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.09, 0.08, 0.12, 0.98)
 	sb.border_color = Color(1, 0.84, 0.35)
@@ -3840,23 +3845,11 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 
 	# 호버 확대 — 하단 피벗이라 아래 끝이 그대로라 잘림 없음, 위치 이동 없어 커서 진동도 없음 (v0.8.65)
 	# 호버 — 진입 시 다른 카드를 즉시 축소해 항상 1장만 확대 (느린 이동에서 2장 동시 확대 버그 수정, v0.8.67)
+	# v0.8.141: 호버 확대는 펼친 상태에서만 — 펼치기 전에는 카드를 클릭해야 중앙으로 온다
 	card.mouse_entered.connect(func() -> void:
-		_raise_hand()
-		_hover_card = card
-		for c: Node in card_hand_box.get_children():
-			if c == card or not (c is Control):
-				continue
-			var oc := c as Control
-			if oc.scale != Vector2.ONE:
-				var oz := create_tween()
-				oz.tween_property(oc, "scale", Vector2.ONE, 0.06).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-				oc.z_index = 0
-		card.z_index = 5
-		var z := create_tween()
-		z.tween_property(card, "scale", Vector2(1.6, 1.6), 0.06).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)   # 전환 즉각화 (v0.8.66)
-	)
+		if _hand_raised:
+			_hover_card_zoom(card))
 	card.mouse_exited.connect(func() -> void:
-		_settle_hand_deferred()
 		var tmr := get_tree().create_timer(0.06)
 		tmr.timeout.connect(func() -> void:
 			if not is_instance_valid(card) or _hover_card != card:
@@ -3867,10 +3860,13 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 			_hover_card = null
 			var z2 := create_tween()
 			z2.tween_property(card, "scale", Vector2.ONE, 0.06).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-			card.z_index = 0))
+			card.z_index = int(card.get_meta("base_z", 0))))
 	card.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-			_play_card_from_hand(t))
+			if not _hand_raised:
+				_raise_hand()              # v0.8.141: 첫 클릭 = 중앙으로 펼치기
+			else:
+				_play_card_from_hand(t))   # 펼친 상태에서 카드 클릭 = 사용
 	return card
 
 func _play_card_from_hand(t: int) -> void:
@@ -3948,6 +3944,7 @@ func _hand_anchor_bx(vs: Vector2, bw: float) -> float:
 	if _hand_raised:
 		var pcx: float = to_global(Vector2(ORIGIN.x + Board.WIDTH * CELL / 2.0, 0.0)).x
 		return clampf(pcx - bw / 2.0, 8.0, maxf(8.0, vs.x - bw - 8.0))
+	# v0.8.141: 카드 자리는 v0.8.140 그대로 (화면 오른쪽 끝 기준) — 미니맵 x 정렬은 사용자 요청으로 하지 않는다
 	return clampf(vs.x - bw - 16.0, 8.0, maxf(8.0, vs.x - bw - 8.0))
 
 ## v0.8.140: 손패 상자 위치 — 기본 = 우하단에 이름 배너만 / 펼침 = 경기장 중앙 위로
@@ -3986,7 +3983,8 @@ func _layout_card_hand(animate_rise: bool = false, count: int = -1) -> void:
 func _on_viewport_resized() -> void:
 	_place_player_card()
 	if hand_open and card_hand_root != null and card_hand_root.visible:
-		_layout_card_hand(false)
+		# v0.8.141: _apply_fit 로 스케일이 갱신된 뒤에 배치해야 미니맵 x 기준이 맞는다
+		_layout_card_hand.call_deferred(false)
 
 
 ## 모션 스프라이트 시트(32x32, 8열, 행=동작x3방향) -> SpriteFrames 변환 (v0.8.44)
@@ -4167,26 +4165,53 @@ func _raise_hand() -> void:
 	var tw := create_tween()
 	tw.tween_property(card_hand_box, "position", _hand_target_pos(vs, bw2), 0.28) \
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(_zoom_hovered_card)   # v0.8.141: 펼친 자리에서 커서 아래 카드 바로 확대
 
-func _settle_hand_deferred() -> void:
-	var tmr := get_tree().create_timer(0.18)
-	tmr.timeout.connect(func() -> void:
-		if not _hand_raised or card_hand_root == null or not card_hand_root.visible:
+## v0.8.141: 펼친 상태에서 카드 하나를 확대 (다른 카드는 즉시 축소 — 항상 1장)
+func _hover_card_zoom(card: Control) -> void:
+	if card == null or not _hand_raised:
+		return
+	_hover_card = card
+	for c: Node in card_hand_box.get_children():
+		if c == card or not (c is Control):
+			continue
+		var oc := c as Control
+		if oc.scale != Vector2.ONE:
+			var oz := create_tween()
+			oz.tween_property(oc, "scale", Vector2.ONE, 0.06).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+			oc.z_index = int(oc.get_meta("base_z", 0))
+	card.z_index = int(card.get_meta("base_z", 0)) + 50
+	var z := create_tween()
+	z.tween_property(card, "scale", Vector2(1.6, 1.6), 0.06).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+## 펼친 뒤 커서가 이미 카드 위에 있으면 그 카드를 바로 확대
+func _zoom_hovered_card() -> void:
+	if not _hand_raised:
+		return
+	var mp := get_viewport().get_mouse_position()
+	for c: Node in card_hand_box.get_children():
+		if c is Control and (c as Control).get_global_rect().has_point(mp):
+			_hover_card_zoom(c as Control)
 			return
-		var mpos := get_viewport().get_mouse_position()
-		if _hand_zone != null and _hand_zone.get_global_rect().has_point(mpos):
-			return
-		for c: Node in card_hand_box.get_children():
-			if c is Control and (c as Control).get_global_rect().has_point(mpos):
-				return
-		_hand_raised = false
-		_hand_sep = -46.0
-		var vs := get_viewport_rect().size
-		var bw3: float = _hand_apply_metrics()   # v0.8.140: 우하단 자리로 슬라이드 복귀
-		_update_hand_zone()
-		var tw := create_tween()
-		tw.tween_property(card_hand_box, "position", _hand_target_pos(vs, bw3), 0.24) \
-			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN))
+
+## v0.8.141: 펼친 손패를 원위치(우하단)로 되돌린다 — 다른 영역 클릭 시 호출
+func _lower_hand() -> void:
+	if card_hand_root == null or not card_hand_root.visible or not _hand_raised:
+		return
+	_hover_card = null
+	for c: Node in card_hand_box.get_children():
+		if c is Control:
+			(c as Control).z_index = int((c as Control).get_meta("base_z", 0))
+			if (c as Control).scale != Vector2.ONE:
+				(c as Control).scale = Vector2.ONE
+	_hand_raised = false
+	_hand_sep = -46.0
+	var vs := get_viewport_rect().size
+	var bw3: float = _hand_apply_metrics()
+	_update_hand_zone()
+	var tw := create_tween()
+	tw.tween_property(card_hand_box, "position", _hand_target_pos(vs, bw3), 0.24) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 
 
 ## 손패 상시 표시 — 시작부터 현재 팀 손패가 이름만 내올려 보이고, 턴 종료 시 카드 숙이고 상대 카드 상승 (v0.8.47)
@@ -4242,6 +4267,10 @@ func _over_card_ui() -> bool:
 	# 선수 카드 가드 제거 — 카드는 클릭 투과(v0.8.107)라 이 가드만 남아 태클·드리블 클릭을 차단했다 (v0.8.107)
 	if card_hand_root != null and card_hand_root.visible:
 		for c: Node in card_hand_box.get_children():
-			if c is Control and (c as Control).get_global_rect().has_point(mp):
-				return true
+			if c is Control:
+				var cc := c as Control
+				# v0.8.141: 호버 확대(scale 1.6)된 카드도 전체 영역으로 판정
+				var r: Rect2 = cc.get_global_transform() * Rect2(Vector2.ZERO, cc.size)
+				if r.has_point(mp):
+					return true
 	return false
