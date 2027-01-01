@@ -182,6 +182,14 @@ class EmoteBubble extends Node2D:
 				draw_line(Vector2(-6, -7.5), Vector2(6, 4.5), col, 3.0, true)
 				draw_line(Vector2(6, -7.5), Vector2(-6, 4.5), col, 3.0, true)
 
+class CardBurst extends Node2D:
+	## v0.8.144: 능력 카드 발동 버스트 — 확장하는 고리 두 겹 + 중심 섬광 (카드 색)
+	var col: Color = Color(1.0, 0.86, 0.35)
+	func _draw() -> void:
+		draw_circle(Vector2.ZERO, 26.0, Color(col.r, col.g, col.b, 0.28))
+		draw_arc(Vector2.ZERO, 58.0, 0.0, TAU, 48, Color(col.r, col.g, col.b, 0.95), 7.0, true)
+		draw_arc(Vector2.ZERO, 34.0, 0.0, TAU, 36, Color(col.r, col.g, col.b, 0.55), 4.0, true)
+
 var tm: TurnMachine
 var board: Board
 var piece_nodes := {}       # Player.id -> Node2D (말)
@@ -306,9 +314,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.143 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.144 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.143 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.144 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -3745,6 +3753,13 @@ const CARD_DESCS := {
 	4: "이번 턴 모든 선수 이동\n(경기당 1회)",
 }
 const CARD_ART := { 0: "cardart_stamina", 1: "cardart_longshot", 2: "cardart_tikitaka", 3: "cardart_wall", 4: "cardart_total" }
+const CARD_COLORS := {   # v0.8.144: 카드별 발동 연출 색
+	0: Color(0.45, 0.95, 0.50),   # 체력 — 초록
+	1: Color(1.00, 0.62, 0.25),   # 중거리 슛 — 주황
+	2: Color(0.35, 0.85, 1.00),   # 티키 타카 — 하늘
+	3: Color(0.45, 0.62, 1.00),   # 철벽 수비 — 파랑
+	4: Color(1.00, 0.85, 0.35),   # 토탈 풋볼 — 금색
+}
 
 func _build_card_hand() -> void:
 	card_hand_root = Control.new()
@@ -3880,22 +3895,24 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 	ds.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	ds.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(ds)
-	# v0.8.143: 사용 가능 여부 배지 — 카드 위에 바로 읽히게 (호버로 펼쳤을 때 보인다)
-	var badge := _sub_panel(card, Vector2(120, 68), Vector2(82, 22), 5, Color(0.10, 0.34, 0.18), Color(0.45, 0.95, 0.55))
-	var blbl := Label.new()
-	blbl.text = "사용 가능"
-	blbl.position = Vector2(0, 0)
-	blbl.size = Vector2(82, 22)
-	blbl.add_theme_font_size_override("font_size", 13)
-	blbl.add_theme_color_override("font_color", Color(0.80, 1.0, 0.85))
-	blbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	blbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	blbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.add_child(blbl)
+	# v0.8.144: '사용 가능/불가' 문구 배지 제거 — 사용 가능한 카드는 테두리 빛(글로우) 애니메이션으로 구분
+	var glow := Panel.new()
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var gsb := StyleBoxFlat.new()
+	gsb.bg_color = Color(0, 0, 0, 0)
+	gsb.border_color = Color(1.0, 0.94, 0.62)
+	gsb.set_border_width_all(4)
+	gsb.set_corner_radius_all(12)
+	gsb.shadow_color = Color(1.0, 0.86, 0.38, 0.55)
+	gsb.shadow_size = 10
+	glow.add_theme_stylebox_override("panel", gsb)
+	glow.position = Vector2(-3, -3)
+	glow.size = Vector2(236, 328)
+	glow.visible = false
+	card.add_child(glow)
 	card.set_meta("ctype", t)
 	card.set_meta("art", art)
-	card.set_meta("badge", badge)
-	card.set_meta("badge_lbl", blbl)
+	card.set_meta("glow", glow)
 	_apply_card_avail(card)
 
 	# 호버 확대 — 하단 피벗이라 아래 끝이 그대로라 잘림 없음, 위치 이동 없어 커서 진동도 없음 (v0.8.65)
@@ -3920,20 +3937,178 @@ func _make_hand_card(t: int, idx: int = 0, total: int = 1) -> Panel:
 			card.z_index = 0))
 	card.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-			_play_card_from_hand(t))   # 카드 클릭 = 사용 (v0.8.142: 호버가 펼침을 맡는다)
+			_play_card_from_hand(t, card))   # 카드 클릭 = 사용 (v0.8.144: 카드가 날아가 사라지는 연출용으로 카드 노드도 넘김)
 	return card
 
-func _play_card_from_hand(t: int) -> void:
+func _play_card_from_hand(t: int, card: Control = null) -> void:
 	var res: Dictionary = tm.use_card(t)
 	if res.get("ok", false):
-		_toggle_card_hand(false)
-		_show_result(tm.deck.card_name(t), { "message": "%s 카드 발동!" % tm.deck.card_name(t) })
+		var used: int = int(res.get("card", t))
+		_card_use_show(card, used)   # v0.8.144: 카드가 날아가 사라지는 애니메이션 + 발동 연출
+		_show_result(tm.deck.card_name(used), { "message": "%s 카드 발동!" % tm.deck.card_name(used) })
 		_update_info()
 	else:
 		var why: String = str(res.get("reason", ""))
 		var msg := "같은 종류는 경기당 1회입니다" if why == "already_used_this_match" else ("지금은 사용할 수 없는 상태입니다" if why != "not_in_hand" else "손패에 없습니다")
 		_show_result("카드 사용 불가", { "message": msg })
 
+
+## ── v0.8.144: 능력 카드 사용 연출 — 카드가 경기장으로 날아가 사라지고, 발동 배너·섬광·버스트가 터진다 ──
+var cast_log: Array = []   # 테스트·디버그용 기록 [{card, flew, banner, bursts, flash}]
+
+func _card_use_show(card: Control, t: int) -> void:
+	_hide_hand_tip()
+	_hover_card = null
+	_hand_raised = false
+	var col: Color = CARD_COLORS.get(t, Color(1.0, 0.85, 0.4))
+	var flew: bool = false
+	var used_card: Control = card
+	if used_card == null or not is_instance_valid(used_card):
+		used_card = null
+		for c: Node in card_hand_box.get_children():
+			if c is Control:
+				used_card = c as Control
+				break
+	if used_card != null:
+		_fly_card_away(used_card)
+		flew = true
+	_tuck_card_hand()   # 남은 손패는 아래로 내려 감춘다
+	var n_burst: int = _card_cast_fx(t, col)
+	cast_log.append({ "card": t, "flew": flew, "banner": true, "bursts": n_burst, "flash": true })
+
+## 사용한 카드가 경기장 중앙으로 떠오르며 커지고 사라진다
+func _fly_card_away(card: Control) -> void:
+	var gp: Vector2 = card.global_position
+	var grot: float = card.rotation
+	var gscl: Vector2 = card.scale
+	card_hand_box.remove_child(card)
+	ui_layer.add_child(card)
+	card.position = gp
+	card.rotation = grot
+	card.scale = gscl
+	card.z_index = 30
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bc: Vector2 = to_global(Vector2(ORIGIN.x + Board.WIDTH * CELL * 0.5, ORIGIN.y + Board.HEIGHT * CELL * 0.5))
+	var target: Vector2 = bc - card.size * 0.5
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(card, "position", target, 0.40).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(card, "scale", gscl * 1.12, 0.40).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(card, "rotation", 0.0, 0.40).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(card, "modulate:a", 0.0, 0.22).set_delay(0.20)
+	tw.chain().tween_callback(card.queue_free)
+
+## 발동 연출 — 화면 색 섬광 + 카드 이름 배너 + 경기장 버스트 (반환: 터뜨린 버스트 수)
+func _card_cast_fx(t: int, col: Color) -> int:
+	var vs := get_viewport_rect().size
+	var flash := ColorRect.new()
+	flash.color = Color(col.r, col.g, col.b, 0.0)
+	flash.position = Vector2.ZERO
+	flash.size = vs
+	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flash.set_meta("card_fx_flash", true)
+	ui_layer.add_child(flash)
+	ui_layer.move_child(flash, 0)
+	var ft := create_tween()
+	ft.tween_property(flash, "color:a", 0.20, 0.10).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	ft.tween_property(flash, "color:a", 0.0, 0.42).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	ft.tween_callback(flash.queue_free)
+	_show_card_banner(t, col)
+	var n: int = 1
+	_spawn_card_burst(Vector2(ORIGIN.x + Board.WIDTH * CELL * 0.5, ORIGIN.y + Board.HEIGHT * CELL * 0.5), col, 1.25)
+	match t:
+		0:   # 체력 — 추가 이동할 선수(선택된 말, 없으면 내 첫 선수) 발밑
+			var p: Player = selected_player
+			if p == null or p.team != tm.current_team:
+				p = _own_players_in_order()[0] if not _own_players_in_order().is_empty() else null
+			if p != null:
+				_spawn_card_burst(_cell_to_px(p.pos) + Vector2(0, -18), col, 0.7)
+				n += 1
+		1:   # 중거리 슛 — 상대 골대 문전
+			var gy: int = int(board.attack_goal_y.get(tm.current_team, 0))
+			var gcell := Vector2i(Board.WIDTH / 2, clampi(gy, 0, Board.HEIGHT - 1))
+			_spawn_card_burst(_cell_to_px(gcell), col, 0.9)
+			n += 1
+		2:   # 티키 타카 — 공 위치
+			_spawn_card_burst(_cell_to_px(tm.ball.pos), col, 0.8)
+			n += 1
+		3:   # 철벽 수비 — 내 선수 전원
+			for p2: Player in _own_players_in_order():
+				_spawn_card_burst(_cell_to_px(p2.pos) + Vector2(0, -14), col, 0.55)
+				n += 1
+		4:   # 토탈 풋볼 — 내 선수 전원 크게
+			for p3: Player in _own_players_in_order():
+				_spawn_card_burst(_cell_to_px(p3.pos) + Vector2(0, -14), col, 0.7)
+				n += 1
+	return n
+
+func _own_players_in_order() -> Array:
+	var arr: Array = []
+	if tm == null:
+		return arr
+	for p: Player in tm.players:
+		if p.team == tm.current_team and not p.sent_off:
+			arr.append(p)
+	return arr
+
+## 카드 발동 배너 — 화면 위쪽에서 내려와 잠시 머문 뒤 사라진다 (이름 + 효과 설명)
+func _show_card_banner(t: int, col: Color) -> void:
+	var vs := get_viewport_rect().size
+	var b := Panel.new()
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.size = Vector2(540, 100)
+	b.z_index = 40   # 날아가는 카드(30)보다 위 — 배너가 가려지지 않게
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.07, 0.07, 0.11, 0.95)
+	sb.border_color = col
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(10)
+	sb.shadow_color = Color(col.r, col.g, col.b, 0.45)
+	sb.shadow_size = 12
+	b.add_theme_stylebox_override("panel", sb)
+	b.set_meta("card_fx_banner", true)
+	ui_layer.add_child(b)
+	var nm := Label.new()
+	nm.text = "%s 카드 발동!" % tm.deck.card_name(t)
+	nm.position = Vector2(0, 10)
+	nm.size = Vector2(540, 40)
+	nm.add_theme_font_size_override("font_size", 27)
+	nm.add_theme_color_override("font_color", col.lightened(0.45))
+	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(nm)
+	var ds := Label.new()
+	ds.text = str(CARD_DESCS.get(t, "")).replace("\n", " ")   # 설명은 카드와 같은 문구
+	ds.position = Vector2(0, 54)
+	ds.size = Vector2(540, 34)
+	ds.add_theme_font_size_override("font_size", 16)
+	ds.add_theme_color_override("font_color", Color(0.93, 0.94, 0.98))
+	ds.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ds.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	ds.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(ds)
+	b.position = Vector2((vs.x - b.size.x) * 0.5, -120.0)
+	var tw := create_tween()
+	tw.tween_property(b, "position:y", 88.0, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(1.15)
+	tw.tween_property(b, "modulate:a", 0.0, 0.30).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_callback(b.queue_free)
+
+## 카드 버스트 고리 — 퍼지며 사라진다
+func _spawn_card_burst(at: Vector2, col: Color, scl: float = 1.0) -> void:
+	var b := CardBurst.new()
+	b.col = col
+	b.position = at
+	b.z_index = 20
+	b.scale = Vector2(0.4, 0.4) * scl
+	b.set_meta("card_fx_burst", true)
+	add_child(b)
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(b, "scale", Vector2(2.0, 2.0) * scl, 0.45).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(b, "modulate:a", 0.0, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(b.queue_free)
 
 ## 레드카드 퇴장 — 말 숨김 + 공 소실 처리, 모든 태클 경로 공용 (v0.8.33)
 func _apply_red_card(p: Player) -> void:
@@ -4255,19 +4430,38 @@ func _apply_card_avail(card: Control) -> void:
 		return
 	var av: Dictionary = _card_avail(int(card.get_meta("ctype")))
 	var ok: bool = bool(av["ok"])
-	var lbl: Label = card.get_meta("badge_lbl") as Label
-	if lbl != null:
-		lbl.text = "사용 가능" if ok else "사용 불가"
-		lbl.add_theme_color_override("font_color", Color(0.80, 1.0, 0.85) if ok else Color(1.0, 0.72, 0.72))
-	var badge: Panel = card.get_meta("badge") as Panel
-	if badge != null:
-		var sb := badge.get_theme_stylebox("panel") as StyleBoxFlat
-		if sb != null:
-			sb.bg_color = Color(0.10, 0.34, 0.18) if ok else Color(0.32, 0.10, 0.12)
-			sb.border_color = Color(0.45, 0.95, 0.55) if ok else Color(0.90, 0.45, 0.45)
+	var glow := card.get_meta("glow") as Panel
+	if glow != null:
+		if ok:
+			glow.visible = true
+			_start_card_glow(card, glow)
+		else:
+			_stop_card_glow(card, glow)
 	var art := card.get_meta("art") as TextureRect
 	if art != null:
 		art.modulate = Color(1, 1, 1) if ok else Color(0.45, 0.45, 0.52)
+
+## v0.8.144: 사용 가능한 카드 테두리 빛 — 골드 테두리 위로 빛이 숨쉬듯 오르내린다
+func _start_card_glow(card: Control, glow: Panel) -> void:
+	if card.has_meta("glow_tw"):
+		var old: Variant = card.get_meta("glow_tw")
+		if old != null and (old as Tween).is_valid():
+			return
+	glow.modulate.a = 0.30
+	var tw := card.create_tween()
+	tw.set_loops()
+	tw.tween_property(glow, "modulate:a", 1.0, 0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(glow, "modulate:a", 0.25, 0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	card.set_meta("glow_tw", tw)
+
+func _stop_card_glow(card: Control, glow: Panel) -> void:
+	if card.has_meta("glow_tw"):
+		var tw: Variant = card.get_meta("glow_tw")
+		if tw != null and (tw as Tween).is_valid():
+			(tw as Tween).kill()
+		card.remove_meta("glow_tw")
+	glow.visible = false
+	glow.modulate.a = 1.0
 
 ## 손패 전체 배지 다시 계산 (턴·단계·카드 사용이 바뀔 때마다)
 func _refresh_hand_marks() -> void:
