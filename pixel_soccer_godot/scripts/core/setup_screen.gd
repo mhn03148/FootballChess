@@ -6,6 +6,7 @@ class_name SetupScreen
 ## v0.8.178: ROLL_ONLY — 대전 설정 화면 다음에 ① 능력치 추첨만 보여주고(배치·배정 건너뜀) 바로 경기 시작.
 ## v0.8.179: ROLL_ONLY 흐름에 ③ 포메이션 배치 추가 — A팀 추첨 → B팀 추첨 → A팀 배치 → B팀 배치 → 경기 시작.
 ##  배치 화면은 어두운 배경·상단 배너를 숨기고 보드 오른쪽 컬럼에 선수 선택 패널을 띄운다.
+## v0.8.180: 포메이션 배치에서 선수를 끌어서(드래그 앤 드롭) 옮길 수 있다 — 클릭 선택·이동도 그대로.
 
 signal setup_finished
 
@@ -40,6 +41,10 @@ var place_hint: Label = null
 var btn_place_next: Button = null
 var _bg: ColorRect = null
 var _top: PanelContainer = null
+var _drag_player: Player = null     # v0.8.180: 누른 선수 (드래그 후보)
+var _drag_press_px := Vector2.ZERO
+var _drag_active := false
+var _drag_orig_z := 0
 var btn_next: Button = null
 var btn_auto: Button = null
 var btn_roll: Button = null
@@ -284,7 +289,7 @@ func _step_sub() -> String:
 		return "선수 카드를 눌러 고르고 재굴림할 수 있습니다 — 남은 재굴림 %d/3 (경기 전체). 다음 → 배정" % roll_rerolls
 	if step == STEP_ASSIGN:
 		return "선수를 클릭해 선택한 뒤, 남은 ATK/DEF 값을 클릭해 배정하세요. 1~10 각 값은 팀에서 한 번만 쓰입니다."
-	return "선수를 클릭해 선택한 뒤, 자기 진영 반(중앙선 포함)의 칸을 클릭해 배치하세요. GK는 고정입니다."
+	return "선수를 끌어서(드래그) 자기 진영 반(중앙선 포함)의 빈 칸에 놓으세요. 클릭 선택 뒤 빈 칸 클릭도 됩니다 — GK는 고정."
 
 func _show_step() -> void:
 	top_title.text = ("%s — %s" if ROLL_ONLY else "%s 셋업 — %s") % [_team_name(), _step_name()]
@@ -310,6 +315,8 @@ func _show_step() -> void:
 		btn_next.text = "경기 시작 ▶"
 	else:
 		btn_next.text = "다음 ▶"
+	_drag_player = null
+	_drag_active = false
 	for c: Node in body.get_children():
 		c.queue_free()
 	if sel_player != null:
@@ -607,7 +614,7 @@ func _build_place_bar() -> void:
 			b.add_theme_color_override("font_color", Color("141016"))
 		b.pressed.connect(_select_place.bind(p))
 		place_grid.add_child(b)
-	place_hint.text = "보드에서 우리 팀 선수를 클릭해도 선택됩니다. GK는 고정."
+	place_hint.text = "선수를 끌어서(드래그) 자기 진영 빈 칸에 놓으세요 · 클릭 선택도 가능 · GK는 고정."
 	btn_place_next.text = "경기 시작 ▶" if team == 1 else "다음 ▶"
 
 func _select_place(p: Player) -> void:
@@ -618,7 +625,7 @@ func _select_place(p: Player) -> void:
 		nd.modulate = Color(1.0, 1.0, 0.45)
 		_hl_node = nd
 	_build_place_bar()
-	place_hint.text = "%s 선택됨 — 자기 진영 반의 빈 칸을 클릭해 옮기세요." % _role_name(p, _outfield(team).find(p))
+	place_hint.text = "%s 선택됨 — 끌어서(드래그) 자기 진영 빈 칸에 놓거나, 빈 칸을 클릭하세요." % _role_name(p, _outfield(team).find(p))
 
 func _on_root_input(event: InputEvent) -> void:
 	var mb := event as InputEventMouseButton
@@ -645,12 +652,12 @@ func _handle_press(mb: InputEventMouseButton) -> void:
 		return
 	if step != STEP_PLACE:
 		return
-	# 창 좌표 → 보드 설계 좌표 (board_ui 는 창 크기에 맞춰 스케일·이동된다, v0.8.179)
-	var lp: Vector2 = (mb.position - ui.position) / ui.scale.x
-	var c := Vector2i(int(floor((lp.x - float(ui.ORIGIN.x)) / float(ui.CELL))), int(floor((lp.y - float(ui.ORIGIN.y)) / float(ui.CELL))))
+	_drag_player = null
+	_drag_active = false
+	var c := _cell_at(mb.position)
 	if not ui.board.in_play(c) or ui.board.is_goal_cell(c):
 		return
-	# 보드에서 우리 팀 선수를 클릭하면 선택 (GK는 고정이라 안내만) — v0.8.179
+	# 보드에서 우리 팀 선수를 누르면 선택 + 드래그 후보 (v0.8.179 클릭 선택 · v0.8.180 드래그)
 	var occ: Player = null
 	for p: Player in ui.tm.players:
 		if p.is_on_field() and p.team == team and p.pos == c:
@@ -659,27 +666,94 @@ func _handle_press(mb: InputEventMouseButton) -> void:
 	if occ != null:
 		if occ.is_goalkeeper():
 			place_hint.text = "GK는 고정입니다 — 다른 선수를 선택하세요."
-		else:
-			_select_place(occ)
-		return
-	if sel_player == null:
-		place_hint.text = "먼저 오른쪽 목록에서 옮길 선수를 고르세요 (또는 보드에서 우리 팀 선수 클릭)."
-		return
-	if team == 0 and c.y < 7:
-		place_hint.text = "A팀은 아래쪽 자기 진영(중앙선 포함)에만 배치할 수 있습니다."
-		return
-	if team == 1 and c.y > 7:
-		place_hint.text = "B팀은 위쪽 자기 진영(중앙선 포함)에만 배치할 수 있습니다."
-		return
-	for p2: Player in ui.tm.players:
-		if p2 != sel_player and p2.is_on_field() and p2.pos == c:
-			place_hint.text = "다른 선수가 있는 칸입니다 — 빈 칸을 고르세요."
 			return
-	sel_player.pos = c
-	var nd: Node2D = ui.piece_nodes.get(sel_player.id)
+		_select_place(occ)
+		_drag_player = occ
+		_drag_press_px = mb.position
+		return
+	# 빈 칸 클릭 → 고른 선수를 그 칸으로 (클릭 이동 경로는 그대로 유지)
+	if sel_player == null:
+		place_hint.text = "선수를 끌어서 옮기거나, 선수를 고른 뒤 빈 칸을 클릭하세요."
+		return
+	var err := _drop_move(sel_player, c)
+	place_hint.text = err if err != "" else _placed_msg(sel_player, c)
+
+## 창 좌표 → 보드 설계 좌표 칸 (board_ui 는 창 크기에 맞춰 스케일·이동된다, v0.8.179)
+func _cell_at(win_px: Vector2) -> Vector2i:
+	var lp: Vector2 = (win_px - ui.position) / ui.scale.x
+	return Vector2i(int(floor((lp.x - float(ui.ORIGIN.x)) / float(ui.CELL))), int(floor((lp.y - float(ui.ORIGIN.y)) / float(ui.CELL))))
+
+func _placed_msg(p: Player, c: Vector2i) -> String:
+	return "%s → (%d, %d) 배치 — 다른 선수를 고르거나 '%s'를 누르세요." % [_role_name(p, _outfield(team).find(p)), c.x, c.y, btn_place_next.text]
+
+## 배치 가능 여부 — 가능하면 "", 아니면 안내 문구 (v0.8.180)
+func _drop_error(p: Player, c: Vector2i) -> String:
+	if p == null or not ui.board.in_play(c) or ui.board.is_goal_cell(c):
+		return "보드 밖입니다 — 자기 진영의 빈 칸에 놓으세요."
+	if team == 0 and c.y < 7:
+		return "A팀은 아래쪽 자기 진영(중앙선 포함)에만 배치할 수 있습니다."
+	if team == 1 and c.y > 7:
+		return "B팀은 위쪽 자기 진영(중앙선 포함)에만 배치할 수 있습니다."
+	for p2: Player in ui.tm.players:
+		if p2 != p and p2.is_on_field() and p2.pos == c:
+			return "다른 선수가 있는 칸입니다 — 빈 칸을 고르세요."
+	return ""
+
+## (p 를 c 로 옮긴다 — 규칙 위반이면 아무것도 바꾸지 않고 문구를 돌려준다)
+func _drop_move(p: Player, c: Vector2i) -> String:
+	var err := _drop_error(p, c)
+	if err != "":
+		return err
+	if p.pos != c:
+		p.pos = c
+	var nd: Node2D = ui.piece_nodes.get(p.id)
 	if nd != null:
 		nd.position = ui._cell_to_px(c)
-	place_hint.text = "%s → (%d, %d) 배치 — 다른 선수를 고르거나 '%s'를 누르세요." % [_role_name(sel_player, _outfield(team).find(sel_player)), c.x, c.y, btn_place_next.text]
+	return ""
+
+## ── 드래그 앤 드롭 (v0.8.180) ──
+func _handle_motion(mm: InputEventMouseMotion) -> void:
+	if _drag_player == null:
+		return
+	if not _drag_active and mm.position.distance_to(_drag_press_px) > 6.0:
+		_drag_active = true
+		var nd0: Node2D = ui.piece_nodes.get(_drag_player.id)
+		if nd0 != null:
+			_drag_orig_z = nd0.z_index
+			nd0.z_index = 90          # 끌고 다니는 선수를 맨 위로
+			nd0.scale = Vector2(1.12, 1.12)
+			nd0.modulate = Color(1.0, 1.0, 1.0)
+			if _hl_node == nd0:
+				_hl_node = null
+		Input.set_default_cursor_shape(Input.CURSOR_DRAG)
+	if not _drag_active:
+		return
+	var nd: Node2D = ui.piece_nodes.get(_drag_player.id)
+	if nd != null:
+		nd.position = (mm.position - ui.position) / ui.scale.x   # 말이 커서를 따라온다 (설계 좌표)
+	var c := _cell_at(mm.position)
+	var err := _drop_error(_drag_player, c)
+	place_hint.text = ("(%d, %d)에 놓으면 배치됩니다." % [c.x, c.y]) if err == "" else err
+
+func _handle_release(mb: InputEventMouseButton) -> void:
+	if _drag_player == null:
+		return
+	var p: Player = _drag_player
+	_drag_player = null
+	if not _drag_active:
+		return                       # 움직이지 않은 클릭 — press 에서 이미 선택됨
+	_drag_active = false
+	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+	var nd: Node2D = ui.piece_nodes.get(p.id)
+	if nd != null:
+		nd.scale = Vector2.ONE
+		nd.z_index = _drag_orig_z
+	var c := _cell_at(mb.position)
+	var err := _drop_move(p, c)
+	if err != "" and nd != null:
+		nd.position = ui._cell_to_px(p.pos)   # 거부 — 원래 칸으로 되돌림
+	_select_place(p)
+	place_hint.text = err if err != "" else _placed_msg(p, p.pos)
 
 func _find_button_at(pos: Vector2) -> Button:
 	var found: Button = null
@@ -696,9 +770,20 @@ func _input(event: InputEvent) -> void:
 	if not visible or btn_next == null:
 		return
 	var mb := event as InputEventMouseButton
-	if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
-		_handle_press(mb)
-		get_viewport().set_input_as_handled()
+	if mb != null and mb.button_index == MOUSE_BUTTON_LEFT:
+		if mb.pressed:
+			_handle_press(mb)
+			get_viewport().set_input_as_handled()
+			return
+		if _drag_player != null:
+			_handle_release(mb)
+			get_viewport().set_input_as_handled()
+		return
+	var mm := event as InputEventMouseMotion
+	if mm != null:
+		if _drag_player != null:
+			_handle_motion(mm)
+			get_viewport().set_input_as_handled()
 		return
 	var key := event as InputEventKey
 	if key != null and key.pressed and not key.echo:
