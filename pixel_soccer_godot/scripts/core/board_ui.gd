@@ -410,9 +410,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.147 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.148 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.147 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.148 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1068,65 +1068,19 @@ func _build_ui() -> void:
 	rps.content_margin_bottom = 10
 	rec_panel.add_theme_stylebox_override("panel", rps)
 	rec_panel.mouse_filter = Control.MOUSE_FILTER_STOP   # 휠 스크롤 받게 (v0.8.107)
-	# ── v0.8.147: 방송 중계 스코어버그풍 턴 표시 — [1H] 12' · 턴 3 / 20 · 하프 진행 바 ──
+	# ── v0.8.148: 방송 그래픽 바 — 점수판과 턴 위젯을 하나의 300×96 판으로 통합 ──
+	#    판(배경)은 여기서 만들고, 안의 내용물은 아래 점수판 블록(scoreboard_root, z 20)에서 얹는다
 	_turn_strip = Panel.new()
 	_no_mouse(_turn_strip)
 	var tss := StyleBoxFlat.new()
 	tss.bg_color = Color(0.06, 0.07, 0.10, 0.95)
 	tss.border_color = Color(0.85, 0.86, 0.92, 1.0)
 	tss.set_border_width_all(2)
-	tss.set_corner_radius_all(6)
+	tss.set_corner_radius_all(8)
 	_turn_strip.add_theme_stylebox_override("panel", tss)
-	_turn_strip.position = Vector2(col_x, 56)
-	_turn_strip.size = Vector2(300, 58)
+	_turn_strip.position = Vector2(col_x, 10)
+	_turn_strip.size = Vector2(300, 96)
 	add_child(_turn_strip)
-	# 하프 배지 — 1H / 2H (방송 그래픽의 전·후반 표시)
-	_turn_badge = Panel.new()
-	_no_mouse(_turn_badge)
-	var tbs := StyleBoxFlat.new()
-	tbs.bg_color = Color(1.0, 0.84, 0.35)
-	tbs.set_corner_radius_all(4)
-	_turn_badge.add_theme_stylebox_override("panel", tbs)
-	_turn_badge.position = Vector2(10, 8)
-	_turn_badge.size = Vector2(46, 26)
-	_turn_strip.add_child(_turn_badge)
-	_turn_badge_lbl = Label.new()
-	_no_mouse(_turn_badge_lbl)
-	_turn_badge_lbl.text = "1H"
-	_turn_badge_lbl.position = Vector2.ZERO
-	_turn_badge_lbl.size = Vector2(46, 26)
-	_turn_badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_turn_badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_turn_badge_lbl.add_theme_font_size_override("font_size", 15)
-	_turn_badge_lbl.add_theme_color_override("font_color", Color(0.08, 0.07, 0.05))
-	_turn_badge.add_child(_turn_badge_lbl)
-	# 분 표시 — 경기 기록의 분과 같은 값 (분 = 지난 턴 수)
-	_turn_min_lbl = Label.new()
-	_no_mouse(_turn_min_lbl)
-	_turn_min_lbl.text = "1'"
-	_turn_min_lbl.position = Vector2(64, 3)
-	_turn_min_lbl.size = Vector2(96, 36)
-	_turn_min_lbl.add_theme_font_size_override("font_size", 24)
-	_turn_min_lbl.add_theme_color_override("font_color", Color(1.0, 0.97, 0.88))
-	_turn_strip.add_child(_turn_min_lbl)
-	# 턴 카운터 — 턴 3 / 20
-	_turn_lbl = Label.new()
-	_no_mouse(_turn_lbl)
-	_turn_lbl.text = "턴 1 / %d" % TurnMachine.TURNS_PER_HALF
-	_turn_lbl.position = Vector2(168, 12)
-	_turn_lbl.size = Vector2(122, 22)
-	_turn_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_turn_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_turn_lbl.add_theme_font_size_override("font_size", 14)
-	_turn_lbl.add_theme_color_override("font_color", Color(0.80, 0.83, 0.90))
-	_turn_strip.add_child(_turn_lbl)
-	# 하프 진행 바 — 20칸 눈금, 지난 턴만큼 채워진다
-	_turn_bar = TurnBar.new()
-	_no_mouse(_turn_bar)
-	_turn_bar.position = Vector2(10, 42)
-	_turn_bar.size = Vector2(280, 8)
-	_turn_bar.segments = TurnMachine.TURNS_PER_HALF
-	_turn_strip.add_child(_turn_bar)
 
 	rec_panel.position = Vector2(col_x, 120)   # v0.8.147: 턴 위젯 아래 · 폭은 점수판과 같은 300
 	rec_panel.custom_minimum_size = Vector2(300, 0)
@@ -1219,17 +1173,12 @@ func _build_ui() -> void:
 	)
 	add_child(card_overlay)
 
-	# ── 점수판 (실제 중계화면 레퍼런스): [A 로지] 0 : 0 [로지 B] + 턴 인디케이터 ──
+	# ── v0.8.148: 방송 그래픽 바 내용물 — [A RED] 0 : 0 [B BLUE] / 1H 12' · 턴 3 / 20 · 하프 진행 바 ──
+	#    바탕 판은 _turn_strip(300×96, (col_x,10)), 이 블록은 그 안 좌표계(0,0)~(300,96)에 얹는다
 	scoreboard_root = Node2D.new()
 	scoreboard_root.z_index = 20
 	scoreboard_root.position = Vector2(ORIGIN.x + Board.WIDTH * CELL + 20, 10)   # v0.8.147: 컬럼(col_x=620)과 왼쪽 정렬
 	add_child(scoreboard_root)
-	var sc_bg := ColorRect.new()
-	_no_mouse(sc_bg)
-	sc_bg.position = Vector2.ZERO
-	sc_bg.size = Vector2(300, 46)
-	sc_bg.color = Color(0.07, 0.09, 0.12, 0.92)
-	scoreboard_root.add_child(sc_bg)
 	var a_side := ColorRect.new()
 	_no_mouse(a_side)
 	a_side.position = Vector2(6, 6)
@@ -1271,10 +1220,10 @@ func _build_ui() -> void:
 	score_lbl.add_theme_font_size_override("font_size", 20)
 	score_lbl.add_theme_color_override("font_color", Color(1, 1, 0.85))
 	scoreboard_root.add_child(score_lbl)
-	# 턴 인디케이터 — 현재 턴 팀 아래 흰 삼각 마커
+	# 턴 인디케이터 — 현재 턴 팀 아래 흰 막대(점수 박스 안쪽)
 	turn_ind_a = ColorRect.new()
 	_no_mouse(turn_ind_a)
-	turn_ind_a.position = Vector2(50, 36)   # v0.8.147: 점수판 박스 안쪽(=턴 위젯과 붙지 않게)
+	turn_ind_a.position = Vector2(50, 36)
 	turn_ind_a.size = Vector2(20, 4)
 	turn_ind_a.color = Color(1, 1, 1, 0.95)
 	scoreboard_root.add_child(turn_ind_a)
@@ -1284,6 +1233,60 @@ func _build_ui() -> void:
 	turn_ind_b.size = Vector2(20, 4)
 	turn_ind_b.color = Color(1, 1, 1, 0.0)
 	scoreboard_root.add_child(turn_ind_b)
+	# 점수 줄과 턴 줄을 가르는 가는 구분선
+	var sc_sep := ColorRect.new()
+	_no_mouse(sc_sep)
+	sc_sep.position = Vector2(10, 45)
+	sc_sep.size = Vector2(280, 1)
+	sc_sep.color = Color(1, 1, 1, 0.16)
+	scoreboard_root.add_child(sc_sep)
+	# 하프 배지 — 1H / 2H
+	_turn_badge = Panel.new()
+	_no_mouse(_turn_badge)
+	var tbs := StyleBoxFlat.new()
+	tbs.bg_color = Color(1.0, 0.84, 0.35)
+	tbs.set_corner_radius_all(4)
+	_turn_badge.add_theme_stylebox_override("panel", tbs)
+	_turn_badge.position = Vector2(10, 50)
+	_turn_badge.size = Vector2(46, 26)
+	scoreboard_root.add_child(_turn_badge)
+	_turn_badge_lbl = Label.new()
+	_no_mouse(_turn_badge_lbl)
+	_turn_badge_lbl.text = "1H"
+	_turn_badge_lbl.position = Vector2.ZERO
+	_turn_badge_lbl.size = Vector2(46, 26)
+	_turn_badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_turn_badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_turn_badge_lbl.add_theme_font_size_override("font_size", 15)
+	_turn_badge_lbl.add_theme_color_override("font_color", Color(0.08, 0.07, 0.05))
+	_turn_badge.add_child(_turn_badge_lbl)
+	# 분 표시 — 경기 기록의 분과 같은 값
+	_turn_min_lbl = Label.new()
+	_no_mouse(_turn_min_lbl)
+	_turn_min_lbl.text = "1'"
+	_turn_min_lbl.position = Vector2(64, 45)
+	_turn_min_lbl.size = Vector2(96, 36)
+	_turn_min_lbl.add_theme_font_size_override("font_size", 24)
+	_turn_min_lbl.add_theme_color_override("font_color", Color(1.0, 0.97, 0.88))
+	scoreboard_root.add_child(_turn_min_lbl)
+	# 턴 카운터 — 턴 3 / 20
+	_turn_lbl = Label.new()
+	_no_mouse(_turn_lbl)
+	_turn_lbl.text = "턴 1 / %d" % TurnMachine.TURNS_PER_HALF
+	_turn_lbl.position = Vector2(170, 53)
+	_turn_lbl.size = Vector2(120, 22)
+	_turn_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_turn_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_turn_lbl.add_theme_font_size_override("font_size", 14)
+	_turn_lbl.add_theme_color_override("font_color", Color(0.80, 0.83, 0.90))
+	scoreboard_root.add_child(_turn_lbl)
+	# 하프 진행 바 — 20칸 눈금, 지난 턴만큼 채워진다
+	_turn_bar = TurnBar.new()
+	_no_mouse(_turn_bar)
+	_turn_bar.position = Vector2(10, 82)
+	_turn_bar.size = Vector2(280, 8)
+	_turn_bar.segments = TurnMachine.TURNS_PER_HALF
+	scoreboard_root.add_child(_turn_bar)
 
 	# 주사위 오버레이 — 판정 시 중앙에 굴러가는 주사위 표시
 	dice_overlay = Node2D.new()
