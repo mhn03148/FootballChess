@@ -8,15 +8,27 @@ const GK_DEF := 4
 
 ## ──────────────────────────── 1. 패스 (§7) ────────────────────────────
 
-## 패스 사거리 = min(5, 올림((ATK+DEF)/4))
-func pass_range(passer: Player) -> int:
-	## 사거리 = |ATK − DEF| + 1 (v0.8.13: 음수면 1로 자르지 않고 절대값 — GK 사거리 문제 수정)
+## v0.8.176: 골키퍼 패스력 — 기본 사거리 5칸, 패스 주사위(d10)가 1~5 면 그 수만큼 추가된다 (6~10 이면 추가 없음)
+const GK_PASS_BASE := 5
+const GK_PASS_BONUS_MAX := 5
+
+## 패스 사거리 — 일반 선수: |ATK − DEF| + 1 (v0.8.13: 절대값)
+## v0.8.176: 골키퍼는 ATK·DEF 와 무관하게 패스력 5 고정 + 패스 주사위 보정(gk_bonus)만 더한다
+func pass_range(passer: Player, gk_bonus: int = 0) -> int:
+	if passer != null and passer.is_goalkeeper():
+		return GK_PASS_BASE + clampi(gk_bonus, 0, GK_PASS_BONUS_MAX)
 	return absi(passer.atk - passer.def_) + 1
 
+## v0.8.176: 골키퍼 패스 주사위 눈 → 추가 사거리 — 1~5 만 그 수만큼, 6~10 은 0
+func gk_pass_bonus(eye: int) -> int:
+	if eye >= 1 and eye <= GK_PASS_BONUS_MAX:
+		return eye
+	return 0
+
 ## 패스 가능한 아군 목록: 같은 라인(가로/세로/대각) 직선상, 사거리 이내
-func pass_targets(board: Board, ball: Ball, passer: Player, players: Array) -> Array:
+func pass_targets(board: Board, ball: Ball, passer: Player, players: Array, gk_bonus: int = 0) -> Array:
 	var targets: Array = []
-	var rng: int = pass_range(passer)
+	var rng: int = pass_range(passer, gk_bonus)
 	for p: Player in players:
 		if p.team != passer.team or p == passer or not p.is_on_field():
 			continue

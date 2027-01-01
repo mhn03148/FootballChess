@@ -332,7 +332,8 @@ func _auto_end_if_no_actions() -> void:
 		return
 	# 패스 가능 여부: 미사용이고 실제 타깃이 존재하면 아직 할 수 있음
 	if not pass_used:
-		var targets: Array = Rules.pass_targets(board, ball, ball.owner, players) if ball.owner != null else []
+		# v0.8.176: 골키퍼는 패스 주사위 보정(최대 +5)까지 보고 패스 가능 여부를 판단
+		var targets: Array = Rules.pass_targets(board, ball, ball.owner, players, Rules.GK_PASS_BONUS_MAX) if ball.owner != null else []
 		if not targets.is_empty():
 			return
 	# 카드: 사용했으면 소진, 미사용이면 손에 있으면 아직 가능(사용 시도 여지)

@@ -385,6 +385,7 @@ var _contact_marks_hidden := false              # v0.8.170: 슛 경로 표시 �
 var _hidden_contact_cells: Array[Vector2i] = [] # v0.8.170: 숨길 때의 접촉 브래킷 셀 스냅샷 — 닫으면 그대로 복원
 var _contact_hover_id: int = -1          # 마우스가 올라가 있는 대상 id — 이 대상만 주사위 배지로 확대
 var pass_mode := false
+var _gk_pass_eye: int = 0   # v0.8.176: 이번 턴 골키퍼 패스 주사위 눈 (0 = 아직 안 굴림 — 턴마다 한 번만)
 var swapping := false
 var resolving := false
 var ball_flying := false
@@ -515,9 +516,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.175 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.176 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.175 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.176 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1621,7 +1622,7 @@ func _input(event: InputEvent) -> void:
 						get_viewport().set_input_as_handled()
 						return
 					if hit.team == tm.current_team and tm.ball.owner == hit and not tm.pass_used:
-						_show_result("안내", { "message": "사거리 %d 안에 직선상 아군이 없어 패스 불가 — 선택 해제" % Rules.pass_range(hit) }, false)
+						_show_result("안내", { "message": "사거리 %d 안에 직선상 아군이 없어 패스 불가 — 선택 해제" % Rules.pass_range(hit, Rules.GK_PASS_BONUS_MAX) }, false)
 					_clear_selection()
 					_clear_shot_donuts()
 					if click_debug != null:
@@ -2319,18 +2320,54 @@ func _can_enter_pass_phase(p: Player) -> bool:
 		return false
 	if tm.pass_used:
 		return false
-	return not Rules.pass_targets(board, tm.ball, p, tm.players).is_empty()
+	# v0.8.176: 골키퍼는 패스 주사위(+1~5)로 사거리가 늘 수 있어 최대 보정까지 보고 진입을 허용한다
+	return not Rules.pass_targets(board, tm.ball, p, tm.players, Rules.GK_PASS_BONUS_MAX).is_empty()
 
 ## v0.8.133: 패스 페이즈 — 선택한 선수를 다시 클릭했을 때만 진입 (P 키 즉시 표시 제거)
+## v0.8.176: 골키퍼가 공을 가지고 있으면 패스 주사위(d10)를 먼저 굴린다 — 1~5 면 그 수만큼 사거리 +
 func _enter_pass_phase() -> void:
 	var passer: Player = tm.ball.owner
 	if passer == null:
 		return
-	var rng: int = Rules.pass_range(passer)
-	var targets: Array = Rules.pass_targets(board, tm.ball, passer, tm.players)
+	if passer.is_goalkeeper():
+		_gk_pass_phase(passer)
+		return
+	_open_pass_phase(0)
+
+## v0.8.176: 골키퍼 패스 — 패스 주사위를 굴려(턴에 한 번, 패스 페이즈를 껐다 켜도 같은 눈) 보정 사거리로 패스 페이즈를 연다
+func _gk_pass_phase(passer: Player) -> void:
+	var fresh := _gk_pass_eye <= 0
+	if fresh:
+		_gk_pass_eye = Dice.roll_d10()
+	var eye: int = _gk_pass_eye
+	var bonus: int = Rules.gk_pass_bonus(eye)
+	print("[패스] GK 패스 주사위=", eye, " 추가 사거리=", bonus)
+	if fresh:
+		# 주사위 오버레이가 끝난 뒤 패스 페이즈 (그동안 입력 잠금)
+		resolving = true
+		var open_after := func() -> void:
+			resolving = false
+			_open_pass_phase(bonus)
+		_dice_then(eye, false, open_after, 1.8, passer.team, 0, _cell_to_px(passer.pos))
+		return
+	_open_pass_phase(bonus)
+
+## v0.8.176: 패스 페이즈 표시 — gk_bonus 는 골키퍼 패스 주사위 보정(일반 선수는 0)
+func _open_pass_phase(gk_bonus: int = 0) -> void:
+	var passer: Player = tm.ball.owner
+	if passer == null:
+		return
+	var rng: int = Rules.pass_range(passer, gk_bonus)
+	var targets: Array = Rules.pass_targets(board, tm.ball, passer, tm.players, gk_bonus)
 	_clear_hints()
+	var rng_txt: String = "사거리 %d" % rng
+	if passer.is_goalkeeper():
+		if gk_bonus > 0:
+			rng_txt = "골키퍼 패스력 %d + 주사위 %d = 사거리 %d" % [Rules.GK_PASS_BASE, gk_bonus, rng]
+		else:
+			rng_txt = "골키퍼 패스력 %d (주사위 %d — 추가 없음) = 사거리 %d" % [Rules.GK_PASS_BASE, _gk_pass_eye, rng]
 	if targets.is_empty():
-		_show_result("안내", { "message": "사거리 %d 안에 직선상 아군이 없습니다 — 패스 불가. 행동이 남지 않으면 E(턴종료)를 누르세요" % rng }, false)
+		_show_result("안내", { "message": "%s 안에 직선상 아군이 없습니다 — 패스 불가. 행동이 남지 않으면 E(턴종료)를 누르세요" % rng_txt }, false)
 		return
 	print("[패스] passer=", passer.label(), " 사거리=", rng, " 타깃=", targets.map(func(p): return p.label()))
 	for t: Player in targets:
@@ -2341,7 +2378,7 @@ func _enter_pass_phase() -> void:
 	# v0.8.126: 경로 위 최강 수비수에게 성공 눈 배지 + 코너 브래킷 (슛 경로와 동일)
 	_show_pass_eyes(passer, targets)
 	pass_mode = true
-	_show_result("패스", { "message": "사거리 %d — 초록 표시 선수를 클릭해 패스 (선수 한 번 더 클릭=선택 해제)" % rng }, false)
+	_show_result("패스", { "message": "%s — 초록 표시 선수를 클릭해 패스 (선수 한 번 더 클릭=선택 해제)" % rng_txt }, false)
 
 func _execute_pass(pt: Player) -> void:
 	var passer: Player = tm.ball.owner
@@ -3340,6 +3377,7 @@ func _on_turn_started(team: int, half: int, turn_in_half: int) -> void:
 	_opp_ring_hide()
 	_hover_lock_id = -1
 	_last_click_id = -1
+	_gk_pass_eye = 0   # v0.8.176: 골키퍼 패스 주사위는 턴마다 새로
 	_clear_path_dots()
 	selection_ring.visible = false
 	selected_player = null
