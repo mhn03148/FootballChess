@@ -78,7 +78,7 @@ func try_pass(board: Board, ball: Ball, passer: Player, receiver: Player, player
 ## 슛 실행 전체 흐름: 유효 사거리 체크 → 경로 선택(수비 DEF 총합 최소) → 경로상 전체 수비수 순차 돌파 (v1.11) → GK 저지
 ## shooter_shoots_from: 슛터 현재 위치. gk_in_goal: 슛 순간 GK가 페널티 박스(1x3) 안에 있는지 — 있으면 경로와 무관하게 반드시 GK 저지 주사위 (v0.8.20)
 ## 반환 예: { "goal": true } / { "goal": false, "reason": "intercepted", "ball_owner": Player }
-func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal: bool, players: Array, range_bonus: int = 0) -> Dictionary:
+func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal: bool, players: Array, range_bonus: int = 0, max_diag: int = 1) -> Dictionary:
 	var attacking_y: int = board.attack_goal_y[shooter.team]
 	# 유효 사거리제 (v0.8.15 / 규칙 v1.6): 거리 주사위 폐지
 	# 슛 가능 = 골대까지 거리(골대 안쪽 칸도 1칸으로 셈, 체스 거리) <= 유효 사거리
@@ -88,7 +88,7 @@ func try_shot(board: Board, ball: Ball, shooter: Player, gk: Player, gk_in_goal:
 	# (v1.11: 경로상 전체 수비수 DEF 총합 기준 — 순차 판정으로 누적 수비가 의미를 갖게 됨에 정합)
 	var best_path: Dictionary = {}
 	var best_score: int = 999
-	for p_info: Dictionary in board.shot_paths(shooter.pos, attacking_y):
+	for p_info: Dictionary in board.shot_paths(shooter.pos, attacking_y, max_diag):
 		var dist: int = p_info["distance"]
 		if dist > max_dist:
 			continue
@@ -193,13 +193,13 @@ func _attack_vs_def_roll(attacker_atk: int, defender_def: int) -> Dictionary:
 	return { "success": eye > defender_def, "eye": eye, "roller": "defender", "lo": 1, "hi": defender_def, "basis": "def" }
 
 ## GK 저지 표 (§8): 거리별 저지 성공 눈 상한
-func shot_preview_cells(board: Board, shooter: Player, players: Array, range_bonus: int = 0) -> Array[Vector2i]:
-	## 슛 경로 미리보기 — 판정 없이 유효 사거리 내 최약 수비 경로의 중간 칸들 (v0.8.15)
+func shot_preview_path(board: Board, shooter: Player, players: Array, range_bonus: int = 0, max_diag: int = 1) -> Dictionary:
+	## 슛 미리보기 — 판정 없이 유효 사거리 내 최약 수비 경로 info (v0.8.155: goal·distance 포함)
 	var attacking_y: int = board.attack_goal_y[shooter.team]
 	var eff: int = shooter.atk + range_bonus
 	var best: Dictionary = {}
 	var best_score: int = 999
-	for p_info: Dictionary in board.shot_paths(shooter.pos, attacking_y):
+	for p_info: Dictionary in board.shot_paths(shooter.pos, attacking_y, max_diag):
 		if int(p_info["distance"]) > eff:
 			continue
 		var total_def: int = 0
@@ -211,9 +211,14 @@ func shot_preview_cells(board: Board, shooter: Player, players: Array, range_bon
 		if total_def < best_score:
 			best_score = total_def
 			best = p_info
-	if best.is_empty():
-		return []
+	return best
+
+func shot_preview_cells(board: Board, shooter: Player, players: Array, range_bonus: int = 0, max_diag: int = 1) -> Array[Vector2i]:
+	## 슛 경로 미리보기 — 판정 없이 유효 사거리 내 최약 수비 경로의 중간 칸들 (v0.8.15)
+	var best: Dictionary = shot_preview_path(board, shooter, players, range_bonus, max_diag)
 	var cells: Array[Vector2i] = []
+	if best.is_empty():
+		return cells
 	for c: Vector2i in best["cells"]:
 		if board.in_play(c):
 			cells.append(c)

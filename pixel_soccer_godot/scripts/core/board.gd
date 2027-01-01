@@ -131,41 +131,60 @@ func pass_path(from: Vector2i, to: Vector2i) -> Dictionary:
 			return { "valid": false, "cells": none }
 	return { "valid": true, "cells": cells }
 
-func shot_paths(from: Vector2i, attacking_y: int) -> Array:
-	## 슛 경로 후보 (v0.8.18 / 규칙 v1.8): 수평(좌우) 이동 불가 —
-	## 골을 향한 직진 또는 대각선 이동만으로 골대 칸에 도달하는 경로 전부.
-	## 사거리 이내라면 짧은 경로도 유효 (거리를 전부 소모할 필요 없음).
+func shot_paths(from: Vector2i, attacking_y: int, max_diag: int = 1) -> Array:
+	## 슛 경로 후보 (v0.8.155): 골을 향한 직진만 — 대각선은 '마지막 꺾임'에만 최대 max_diag 칸.
+	## (v0.8.155 규칙 변경) 예전처럼 여러 번 지그재그 대각선으로 옆으로 새지 못한다.
+	##  바나나킥 카드가 생기면 max_diag + 1 로 넘겨 대각선 2칸까지 허용할 예정.
 	## 반환: [{ "cells": 중간칸들, "goal": 골대칸, "distance": 칸수 }, ...]
 	var toward: int = signi(attacking_y - from.y)
 	if toward == 0:
 		return []
 	var results: Array = []
+	var seen: Dictionary = {}
 	for goal: Vector2i in goal_cells(attacking_y):
-		# BFS — 스텝: 직진(0, toward) 또는 대각선. 수평(±1, 0)은 금지.
-		var prev: Dictionary = { from: from }
-		var queue: Array[Vector2i] = [from]
-		var found := false
-		while not queue.is_empty() and not found:
-			var cur: Vector2i = queue.pop_front()
-			for d: Vector2i in [Vector2i(0, toward), Vector2i(1, toward), Vector2i(-1, toward), Vector2i(1, -toward), Vector2i(-1, -toward)]:
-				var nxt: Vector2i = cur + d
-				if prev.has(nxt):
+		for k: int in range(0, max_diag + 1):
+			# 대각선 구간 k칸의 방향들 (k=0 이면 직진 하나)
+			var dirs: Array = [0]
+			if k > 0:
+				dirs = [-1, 1]
+			for dir: int in dirs:
+				# 대각선 구간의 시작 칸(꺾이는 칸) — 여기서부터 k칸 대각선으로 goal 에 닿는다
+				var s: Vector2i = Vector2i(goal.x - dir * k, goal.y - toward * k)
+				if s.x != from.x:
 					continue
-				if not (in_play(nxt) or is_goal_cell(nxt)):
+				if s.y != from.y and signi(s.y - from.y) != toward:
+					continue   # 직진 구간이 골 반대쪽을 향하면 잘못된 경로
+				var cells: Array[Vector2i] = []
+				var cur: Vector2i = from
+				var ok := true
+				while cur != s:
+					cur += Vector2i(0, toward)
+					if cur == s:
+						break
+					if not in_play(cur):
+						ok = false
+						break
+					cells.append(cur)
+				if not ok:
 					continue
-				prev[nxt] = cur
-				if nxt == goal:
-					found = true
-					break
-				queue.append(nxt)
-		if not prev.has(goal):
-			continue
-		var cells: Array[Vector2i] = []
-		var cur2: Vector2i = goal
-		while cur2 != from:
-			var p: Vector2i = prev[cur2]
-			if p != from:
-				cells.push_front(p)
-			cur2 = p
-		results.append({ "cells": cells, "goal": goal, "distance": cells.size() + 1 })
+				if k > 0:
+					if not in_play(s):
+						continue
+					cells.append(s)
+					var dcur: Vector2i = s
+					for i2: int in range(0, k):
+						dcur += Vector2i(dir, toward)
+						if dcur == goal:
+							break
+						if not in_play(dcur):
+							ok = false
+							break
+						cells.append(dcur)
+					if not ok:
+						continue
+				var key: String = str(goal) + str(cells)   # 골대칸까지 키에 포함 (같은 경로 칸·다른 골대 구분)
+				if seen.has(key):
+					continue
+				seen[key] = true
+				results.append({ "cells": cells, "goal": goal, "distance": cells.size() + 1 })
 	return results

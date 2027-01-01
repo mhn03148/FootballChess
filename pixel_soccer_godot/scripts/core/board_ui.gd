@@ -424,9 +424,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.154 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.155 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.154 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.155 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -666,19 +666,38 @@ func _build_penalty_box() -> void:
 	var box := Node2D.new()
 	box.z_index = 1
 	box.draw.connect(func() -> void:
-		var w: int = (Board.GOAL_WIDTH_MAX - Board.GOAL_WIDTH_MIN + 1) * CELL
+		var line_col := Color(1, 1, 1, 0.85)
+		var gw: int = Board.GOAL_WIDTH_MAX - Board.GOAL_WIDTH_MIN + 1
+		var w: int = gw * CELL
+		# 골문 앞 골키퍼 박스(3x1)
 		var top: Rect2 = Rect2(ORIGIN + Vector2(Board.GOAL_WIDTH_MIN * CELL, 0), Vector2(w, Board.BOX_DEPTH * CELL))
 		var bot: Rect2 = Rect2(ORIGIN + Vector2(Board.GOAL_WIDTH_MIN * CELL, (Board.HEIGHT - Board.BOX_DEPTH) * CELL), Vector2(w, Board.BOX_DEPTH * CELL))
-		box.draw_rect(top, Color(1, 1, 1, 0.85), false, 3)
-		box.draw_rect(bot, Color(1, 1, 1, 0.85), false, 3)
+		box.draw_rect(top, line_col, false, 3)
+		box.draw_rect(bot, line_col, false, 3)
+		# v0.8.155: 실제 경기장처럼 골문 박스보다 한 칸 더 넓은 사각 그리드(5x1) — 양옆에 한 칸씩 더 붙인다
+		var ow: int = (gw + 2) * CELL
+		var oleft: float = ORIGIN.x + (Board.GOAL_WIDTH_MIN - 1) * CELL
+		var top_y: float = ORIGIN.y
+		var bot_y: float = ORIGIN.y + (Board.HEIGHT - Board.BOX_DEPTH) * CELL
+		var oh: float = float(Board.BOX_DEPTH * CELL)
+		box.draw_rect(Rect2(Vector2(oleft, top_y), Vector2(ow, oh)), line_col, false, 3)
+		box.draw_rect(Rect2(Vector2(oleft, bot_y), Vector2(ow, oh)), line_col, false, 3)
+		# 넓힌 그리드의 칸 구분 세로선 (옅게) — 5칸 그리드가 눈에 보이도록
+		for i: int in range(1, gw + 2):
+			var gx: float = oleft + i * CELL
+			if gx > oleft + 1.0 and gx < oleft + ow - 1.0:
+				box.draw_line(Vector2(gx, top_y), Vector2(gx, top_y + oh), Color(1, 1, 1, 0.22), 1.5)
+				box.draw_line(Vector2(gx, bot_y), Vector2(gx, bot_y + oh), Color(1, 1, 1, 0.22), 1.5)
 		# 중앙 원 — 반경 1.5칸(3x3) + 중앙 점 (v0.8.31)
 		var cc := Vector2(ORIGIN.x + 4.5 * CELL, ORIGIN.y + (Board.HEIGHT / 2.0) * CELL)
-		box.draw_arc(cc, 1.5 * CELL, 0.0, TAU, 72, Color(1, 1, 1, 0.85), 3)
+		box.draw_arc(cc, 1.5 * CELL, 0.0, TAU, 72, line_col, 3)
 		box.draw_circle(cc, 5, Color(1, 1, 1, 0.9))
-		# 페널티 아크 — 박스 앞라인 중심의 바깥 반원 (v0.8.31)
+		# v0.8.155: 반원(페널티 아크) — 넓힌 5x1 그리드 '안'에 들어오도록. 평평한 면은 박스의 경기장 쪽 변,
+		#  골문 쪽으로 볼록하게. 반지름 0.5칸이면 5x1 박스(한 칸 높이) 안에 딱 들어온다.
 		var gcx: float = ORIGIN.x + 4.5 * CELL
-		box.draw_arc(Vector2(gcx, ORIGIN.y + Board.BOX_DEPTH * CELL), 1.1 * CELL, 0.0, PI, 48, Color(1, 1, 1, 0.85), 3)
-		box.draw_arc(Vector2(gcx, ORIGIN.y + (Board.HEIGHT - Board.BOX_DEPTH) * CELL), 1.1 * CELL, PI, TAU, 48, Color(1, 1, 1, 0.85), 3))
+		var arc_r: float = 0.5 * CELL
+		box.draw_arc(Vector2(gcx, top_y + oh), arc_r, PI, TAU, 32, line_col, 3)
+		box.draw_arc(Vector2(gcx, bot_y), arc_r, 0.0, PI, 32, line_col, 3))
 	add_child(box)
 
 ## 선수 애칭 풀 (v0.8.130) — 배치 순서: GK, DF×4, MF×4, FW×2 → 등번호 1~11
@@ -3384,7 +3403,7 @@ func _show_shot_preview(goal_cell: Vector2i) -> void:
 	# v0.8.124: 경로상 상대 선수에게 태클·드리블과 같은 성공 눈 배지 + 코너 브래킷
 	_show_shot_eyes(best["cells"])
 	# v0.8.150: GK 가 골키퍼 존 안에 있으면 경로 위로 자동 이동(연출) + GK 저지 주사위 눈 배지
-	_show_gk_cover(best["cells"], int(best["distance"]))
+	_show_gk_cover(best["cells"], int(best["distance"]), goal_cell)
 
 ## 슛 경로 수비수 눈 배지 — 태클·드리블과 같은 방식: 코너 브래킷(굴리는 쪽 색) + 머리 위 눈 배지 (v0.8.124)
 ##  · 슛터 ATK vs 수비수 DEF — 초록 = 내가 굴려 DEF~ATK / 동률 그 눈 하나 / 빨강 = 상대가 굴려 1~DEF
@@ -3426,7 +3445,7 @@ func _clear_shot_eyes() -> void:
 ## v0.8.150: 수비 GK 가 골키퍼 존(골키퍼 라인) 안에 있으면 슛 경로 위로 자동으로 이동하는 연출 +
 ## GK 저지 주사위 눈 배지. GK 는 경로와 무관하게 저지 판정을 하므로(v0.8.20) 경로상 가장 골문에 가까운
 ## GK 존 칸으로 미끄러져 들어간다. 실제 데이터 위치(gk.pos)는 바꾸지 않는다 — 미리보기 연출 전용.
-func _show_gk_cover(path_cells: Array, distance: int) -> void:
+func _show_gk_cover(path_cells: Array, distance: int, goal_cell: Vector2i = Vector2i(-1, -1)) -> void:
 	_clear_gk_cover()
 	if selected_player == null or tm == null or board == null:
 		return
@@ -3447,7 +3466,13 @@ func _show_gk_cover(path_cells: Array, distance: int) -> void:
 			best_d = dd
 			target = c
 	if target == Vector2i(-1, -1):
-		return
+		# v0.8.155: 경로가 GK 존을 지나지 않아도(예: 2열에서 대각선으로 골대 진입) GK 저지 판정은 있다.
+		#  → 공격받는 골대 칸 바로 앞 GK 존 칸을 점프 타깃으로 삼고 눈 배지는 반드시 띄운다.
+		var gx: int = goal_cell.x
+		if gx < 0 and path_cells.size() > 0:
+			gx = (path_cells[path_cells.size() - 1] as Vector2i).x
+		var zone_y: int = 0 if def_y == -1 else Board.HEIGHT - 1
+		target = Vector2i(clampi(gx, Board.GOAL_WIDTH_MIN, Board.GOAL_WIDTH_MAX), zone_y)
 	_ensure_hints()
 	_gk_cover_id = gk.id
 	_gk_cover_cell = target
@@ -3508,7 +3533,8 @@ func _gk_save_jump_target(shooter: Player) -> Vector2i:
 	var gk: Player = tm._find_goalkeeper_of(1 - shooter.team)
 	if gk == null:
 		return Vector2i(-1, -1)
-	var cells: Array[Vector2i] = Rules.shot_preview_cells(board, shooter, tm.players, tm._extra_shot_dice)
+	var best: Dictionary = Rules.shot_preview_path(board, shooter, tm.players, tm._extra_shot_dice)
+	var cells: Array = best.get("cells", [])
 	var target := Vector2i(-1, -1)
 	var best_d: int = 999
 	var def_y: int = int(board.defend_goal_y[gk.team])
@@ -3519,6 +3545,11 @@ func _gk_save_jump_target(shooter: Player) -> Vector2i:
 		if dd < best_d:
 			best_d = dd
 			target = c
+	if target == Vector2i(-1, -1) and not best.is_empty():
+		# v0.8.155: 경로가 GK 존을 지나지 않으면 골대 칸 바로 앞 GK 존 칸으로 (대각선 진입 슛)
+		var gc: Vector2i = best["goal"]
+		var zone_y: int = 0 if def_y == -1 else Board.HEIGHT - 1
+		target = Vector2i(clampi(gc.x, Board.GOAL_WIDTH_MIN, Board.GOAL_WIDTH_MAX), zone_y)
 	return target
 
 ## v0.8.152: GK 선방 점프 — 막은 순간 골키퍼 말이 그 경로 칸으로 포물선 점프해 막는다
@@ -3656,7 +3687,11 @@ func _toggle_shot_path(sel: Player) -> void:
 	if path_dots_on:
 		_clear_path_dots()
 		return
-	var cells: Array[Vector2i] = Rules.shot_preview_cells(board, sel, tm.players, tm._extra_shot_dice)
+	var best: Dictionary = Rules.shot_preview_path(board, sel, tm.players, tm._extra_shot_dice)
+	var cells: Array[Vector2i] = []
+	for c: Vector2i in best.get("cells", []):
+		if board.in_play(c):
+			cells.append(c)
 	if cells.is_empty():
 		info_detail_lbl.text = "유효 사거리(ATK %d칸) 안에 도달 가능한 골대 경로가 없습니다" % sel.atk
 		return
@@ -3668,7 +3703,7 @@ func _toggle_shot_path(sel: Player) -> void:
 	path_dots.visible = true
 	path_dots.queue_redraw()
 	# v0.8.150: GK 가 골키퍼 존 안에 있으면 이 경로로 자동 이동(연출) + GK 저지 주사위 눈 배지
-	_show_gk_cover(cells, cells.size() + 1)
+	_show_gk_cover(cells, cells.size() + 1, best["goal"])
 
 func _ensure_path_dots() -> void:
 	if path_dots != null:
