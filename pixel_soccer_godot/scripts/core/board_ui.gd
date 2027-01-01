@@ -194,6 +194,10 @@ var _marker_spr: Sprite2D
 var selection_ring: Node2D
 var opp_ring: Node2D   # 상대 핀 테두리 — 내 선택 링(노랑)과 다른 청록 (v0.8.107)
 var hint_root: Node2D
+var _board_root: Node2D          # v0.8.139: 보드 판 루트 — 하프타임 180° 회전 연출용
+var _pieces_root: Node2D         # v0.8.139: 말 루트 — 하프타임 180° 회전 연출용
+var view_flip: bool = false      # v0.8.139: 후반 화면 180° 회전 — 내 팀(A)이 늘 화면 아래에서 공격
+var half_cine: bool = false      # v0.8.139: 하프타임 연출 재생 중 — 입력 잠금
 var hint_nodes: Dictionary = {}
 var contact_eye_nodes: Dictionary = {}   # Player.id -> EyeChipGrid — 접촉 대상 머리 위 성공 조건 주사위 눈 배지 (v0.8.116/117)
 var contact_targets: Array = []          # 이번 선택에서 태클·드리블 대상이 되는 상대들 (v0.8.121)
@@ -296,9 +300,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.138 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.139 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.138 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.139 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -597,6 +601,7 @@ func _build_board_visual() -> void:
 	var board_root := Node2D.new()
 	board_root.name = "Board"
 	add_child(board_root)
+	_board_root = board_root   # v0.8.139: 하프타임 회전 연출용 참조
 	for y: int in Board.HEIGHT:
 		for x: int in Board.WIDTH:
 			var rect := ColorRect.new()
@@ -678,14 +683,33 @@ func _no_mouse(c: Control) -> Control:
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return c
 
+## v0.8.139: 뷰 플립(후반 180° 회전) — 논리 셀 ↔ 화면 셀 (대합: 두 번 뒤집으면 제자리, 골대 밖 y=-1/HEIGHT 도 성립)
+func _view_cell(cell: Vector2i) -> Vector2i:
+	if not view_flip:
+		return cell
+	return Vector2i(Board.WIDTH - 1 - cell.x, Board.HEIGHT - 1 - cell.y)
+
+## 화면 셀 중심 픽셀 (미러만 적용, ORIGIN 은 더하지 않음 — ShotPreview 로컬 좌표용)
+func _view_cell_px(cell: Vector2i) -> Vector2:
+	var vc: Vector2i = _view_cell(cell)
+	return Vector2(vc.x * float(CELL) + CELL / 2.0, vc.y * float(CELL) + CELL / 2.0)
+
+func _view_cells(cells: Array) -> Array:
+	var out: Array = []
+	for c: Vector2i in cells:
+		out.append(_view_cell(c))
+	return out
+
 func _cell_to_px(cell: Vector2i) -> Vector2:
-	return ORIGIN + Vector2(cell.x * CELL + CELL / 2.0, cell.y * CELL + CELL / 2.0)
+	var vc: Vector2i = _view_cell(cell)
+	return ORIGIN + Vector2(vc.x * CELL + CELL / 2.0, vc.y * CELL + CELL / 2.0)
 
 ## ── 말(선수) 생성 — 픽셀 도트 느낌의 사각 말 + 능력치 표기 ──
 func _build_pieces() -> void:
 	var pieces_root := Node2D.new()
 	pieces_root.name = "Pieces"
 	add_child(pieces_root)
+	_pieces_root = pieces_root   # v0.8.139: 하프타임 회전 연출용 참조
 	for p: Player in tm.players:
 		if not p.is_on_field():
 			continue
@@ -1132,7 +1156,7 @@ func _build_stadium_bg() -> void:
 
 ## ── 클릭 처리 ──
 func _on_piece_clicked(id: int) -> void:
-	if game_over:
+	if game_over or half_cine:   # v0.8.139: 하프타임 연출 중 클릭 잠금
 		return
 	var p := _player_by_id(id)
 	if p == null or not p.is_on_field():
@@ -1172,7 +1196,7 @@ func _on_piece_clicked(id: int) -> void:
 
 func _px_to_cell(px: Vector2) -> Vector2i:
 	var rel := (to_local(px) - ORIGIN) / CELL
-	return Vector2i(floori(rel.x), floori(rel.y))
+	return _view_cell(Vector2i(floori(rel.x), floori(rel.y)))   # v0.8.139: 화면 셀 → 논리 셀
 
 func _occupant_at(cell: Vector2i) -> Player:
 	for p: Player in tm.players:
@@ -1213,7 +1237,7 @@ func _input(event: InputEvent) -> void:
 		print("[마우스] 클릭 감지 pos=", get_global_mouse_position())
 		if _over_card_ui():   # 카드 위 클릭 — 보드 처리만 건너뛰고 이벤트는 GUI(칩·카드)로 정상 전달 (v0.8.53)
 			return
-	if game_over:
+	if game_over or half_cine:   # v0.8.139: 하프타임 연출 중 입력 잠금
 		return
 	# ── 마우스 클릭: 빈 칸 이동 / 태클 / 드리블 (§6, §9) ──
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -1799,8 +1823,8 @@ func _show_pass_paths(passer: Player, targets: Array) -> void:
 		cells.append(t.pos)
 		var pv := ShotPreview.new()
 		pv.col = Color(0.35, 0.95, 0.55, 0.95)   # 패스 = 초록 (대상 브래킷과 같은 색)
-		pv.cells = cells
-		pv.from_pt = Vector2(passer.pos.x * float(CELL) + CELL / 2.0, passer.pos.y * float(CELL) + CELL / 2.0)
+		pv.cells = _view_cells(cells)   # v0.8.139: 뷰 플립 반영
+		pv.from_pt = _view_cell_px(passer.pos)
 		pv.position = ORIGIN
 		pv.cell_size = float(CELL)
 		pv.z_index = 15
@@ -2147,10 +2171,10 @@ func _dice_then(eye: int, is_sum: bool, on_done: Callable, wait := 1.8) -> void:
 ## 공 비행 모션 공용 — from→to 날아간 뒤 콜백
 func _fly_ball(from_px: Vector2, to_px: Vector2, on_done: Callable) -> void:
 	# 발차기 모션 — 공 비행 출발 칸의 선수가 차는 연출 (v0.8.31)
-	var _kcell := Vector2i(int((from_px.x - ORIGIN.x) / CELL), int((from_px.y - ORIGIN.y) / CELL))
+	var _kcell: Vector2i = _px_to_cell(from_px)   # v0.8.139: 뷰 플립 반영
 	var _kp: Player = _occupant_at(_kcell)
 	if _kp != null:
-		var _tcell := Vector2i(roundi((to_px.x - ORIGIN.x) / CELL - 0.5), roundi((to_px.y - ORIGIN.y) / CELL - 0.5))
+		var _tcell: Vector2i = _px_to_cell(to_px)
 		var _is_goal := _tcell.y < 0 or _tcell.y >= Board.HEIGHT
 		_kick_motion(_kp, "shoot" if _is_goal else "pass")
 	ball_flying = true
@@ -2477,6 +2501,9 @@ func _on_setup_finished() -> void:
 	tm.setup_match(tm.players, Vector2i(4, 7))
 	_sync_board()   # v0.8.138: setup_match 가 새 Board 를 만들었다 — UI 보드 참조 갱신
 	tm.start_turn()
+	# v0.8.139: 새 경기는 첫 전반 화면(내 팀이 화면 아래)으로 되돌린다
+	view_flip = false
+	half_cine = false
 	_apply_formation_reset()
 	_begin_kickoff()
 	_update_info()
@@ -2506,17 +2533,151 @@ func _on_action_resolved(res: Dictionary) -> void:
 		ball_node.position = _cell_to_px(tm.ball.pos)
 
 ## 후반 시작 — 미러 전환된 선수 위치를 화면에 동기화하고 중앙 킥오프 (v0.8.22)
+## ── v0.8.139: 하프타임 연출 — 라커룸 퇴장 → 경기장 180° 회전(뷰 플립) → 반대편에서 등장·정렬 ──
+const CINE_OUT_DUR := 0.75
+const CINE_SPIN_DUR := 1.05
+const CINE_IN_DUR := 0.9
+const CINE_GAP := 0.25
+
+## 화면 아래(아래쪽 골대)를 지키는 팀 — 뷰 플립이면 논리 y=-1 쪽이 화면 아래다
+func _screen_bottom_team() -> int:
+	var gy: int = -1 if view_flip else Board.HEIGHT
+	return Board.Team.A if board.defend_goal_y[Board.Team.A] == gy else Board.Team.B
+
+## 경기장 한가운데(픽셀) — 회전 중심
+func _field_center() -> Vector2:
+	return ORIGIN + Vector2(Board.WIDTH * CELL, Board.HEIGHT * CELL) * 0.5
+
+## 라커룸 터널 y — 보드 위/아래 가장자리 바깥(화면 기준)
+func _cine_tunnel_y(go_down: bool) -> float:
+	return ORIGIN.y + (Board.HEIGHT + 0.9) * CELL if go_down else ORIGIN.y - 0.9 * CELL
+
+## 이동 방향으로 달리기 애니 재생
+func _cine_run(nd: Node2D, delta: Vector2) -> void:
+	if not nd.has_meta("anim"):
+		return
+	var an: AnimatedSprite2D = nd.get_meta("anim")
+	var dir := "side"
+	var flip := false
+	if absf(delta.y) >= absf(delta.x):
+		dir = "down" if delta.y > 0.0 else "up"
+	else:
+		flip = delta.x < 0.0
+	an.flip_h = flip
+	an.set_meta("dir", dir)
+	an.play("run_" + dir)
+
+## 서 있는 자세로 — 하프타임 뒤에는 항상 정면(down) 대기
+func _cine_idle(nd: Node2D) -> void:
+	if not nd.has_meta("anim"):
+		return
+	var an: AnimatedSprite2D = nd.get_meta("anim")
+	an.flip_h = false
+	an.set_meta("dir", "down")
+	an.play("idle_down")
+
+## 중심 c 를 축으로 180° 회전 + 살짝 멀어지는 줌 (t: 0→1)
+func _rot_about(nd: Node2D, c: Vector2, t: float) -> void:
+	var th: float = PI * t
+	var sc: float = 1.0 - 0.13 * sin(PI * t)
+	nd.rotation = th
+	nd.scale = Vector2(sc, sc)
+	nd.position = c - (c * sc).rotated(th)
+
+func _reset_spin(nd: Node2D) -> void:
+	nd.rotation = 0.0
+	nd.scale = Vector2.ONE
+	nd.position = Vector2.ZERO
+
 func _on_half_ended(half: int) -> void:
 	_sync_board()   # v0.8.138: swap_sides 는 tm.board 에만 적용 — 참조부터 맞춘다
 	_clear_selection()
 	_clear_path_dots()
+	_clear_hints()
+	_run_half_time_show()   # v0.8.139: 라커룸 퇴장 → 회전 → 등장 연출 뒤에 킥오프
+
+func _run_half_time_show() -> void:
+	half_cine = true
+	ball_marker.visible = false
+	ball_node.visible = false
+	var c: Vector2 = _field_center()
+
+	# ① 퇴장 — 각자 가까운 쪽 터널로 걸어 들어가 사라진다
+	var nodes: Array = []
 	for p: Player in tm.players:
 		var nd: Node2D = piece_nodes.get(p.id)
 		if nd != null:
-			nd.position = _cell_to_px(p.pos)
+			nodes.append(nd)
+	var out_tw := create_tween().set_parallel(true)
+	for nd: Node2D in nodes:
+		var p0: Vector2 = nd.position
+		var down: bool = p0.y > c.y
+		var tgt := Vector2(c.x + clampf((p0.x - c.x) * 0.3, -80.0, 80.0), _cine_tunnel_y(down))
+		var dur: float = CINE_OUT_DUR * (0.7 + 0.6 * clampf(absf(p0.y - tgt.y) / (Board.HEIGHT * CELL * 0.5), 0.0, 1.0))
+		_cine_run(nd, tgt - p0)
+		nd.z_index = PIECE_TOP_Z
+		out_tw.tween_property(nd, "position", tgt, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		out_tw.tween_property(nd, "modulate:a", 0.0, dur * 0.8).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	await out_tw.finished
+	for nd: Node2D in nodes:
+		nd.visible = false
+		nd.modulate.a = 1.0
+	await get_tree().create_timer(CINE_GAP).timeout
+
+	# ② 경기장 180° 회전 — 판(잔디·라인·골대)과 말 루트를 중심 c 로 함께 돌린다
+	var spin: Array = []
+	if _board_root != null:
+		spin.append(_board_root)
+	if _pieces_root != null:
+		spin.append(_pieces_root)
+	var sp_tw := create_tween().set_parallel(true)
+	for nd: Node2D in spin:
+		sp_tw.tween_method(func(t: float) -> void: _rot_about(nd, c, t), 0.0, 1.0, CINE_SPIN_DUR) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	await sp_tw.finished
+	for nd: Node2D in spin:
+		_reset_spin(nd)
+
+	# ③ 뷰 플립 — 이제 논리 셀이 화면 180° 뒤집혀 보인다 (내 팀 A 는 다시 화면 아래에서 공격)
+	view_flip = true
+	await get_tree().create_timer(CINE_GAP).timeout
+
+	# ④ 등장 — 자기 진영 쪽 터널에서 걸어 나와 새 대형으로 정렬
+	var in_tw := create_tween().set_parallel(true)
+	var i := 0
+	for p: Player in tm.players:
+		var nd: Node2D = piece_nodes.get(p.id)
+		if nd == null:
+			continue
+		var tgt: Vector2 = _cell_to_px(p.pos)
+		var down: bool = tgt.y > c.y
+		var start := Vector2(c.x + clampf((tgt.x - c.x) * 0.3, -80.0, 80.0), _cine_tunnel_y(down))
+		var dur: float = CINE_IN_DUR * (0.7 + 0.5 * clampf(absf(tgt.y - start.y) / (Board.HEIGHT * CELL * 0.5), 0.0, 1.0))
+		nd.position = start
+		nd.modulate.a = 0.0
+		nd.visible = true
+		nd.z_index = PIECE_TOP_Z
+		_cine_run(nd, tgt - start)
+		var delay: float = 0.1 * float(i % 4)
+		in_tw.tween_property(nd, "position", tgt, dur).set_delay(delay).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		in_tw.tween_property(nd, "modulate:a", 1.0, dur * 0.45).set_delay(delay).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		i += 1
+	await in_tw.finished
+	for p: Player in tm.players:
+		var nd: Node2D = piece_nodes.get(p.id)
+		if nd == null:
+			continue
+		nd.position = _cell_to_px(p.pos)
+		nd.modulate.a = 1.0
+		nd.visible = true
+		_row_z(nd)
+		_cine_idle(nd)
+
+	# ⑤ 킥오프 재개
 	ball_node.position = _cell_to_px(tm.ball.pos)
 	ball_marker.visible = false
 	ball_node.visible = true
+	half_cine = false
 	_begin_kickoff()
 	_update_info()
 
@@ -2609,8 +2770,9 @@ func _draw_minimap() -> void:
 	for p: Player in tm.players:
 		if not p.is_on_field():
 			continue
-		var x: float = float(p.pos.x) * cw
-		var y: float = float(p.pos.y) * ch
+		var mcell: Vector2i = _view_cell(p.pos)   # v0.8.139: 미니맵도 화면 방향(플립)을 따른다
+		var x: float = float(mcell.x) * cw
+		var y: float = float(mcell.y) * ch
 		var is_a: bool = p.team == Board.Team.A
 		var bg := Color(0.28, 0.10, 0.11) if is_a else Color(0.086, 0.157, 0.32)
 		var edge := Color(0.84, 0.23, 0.23) if is_a else Color(0.23, 0.44, 0.84)
@@ -2886,8 +3048,8 @@ func _show_shot_preview(goal_cell: Vector2i) -> void:
 		cells.append(c)
 	cells.append(goal_cell)
 	var pv := ShotPreview.new()
-	pv.cells = cells
-	pv.from_pt = Vector2(selected_player.pos.x * float(CELL) + CELL / 2.0, selected_player.pos.y * float(CELL) + CELL / 2.0)
+	pv.cells = _view_cells(cells)   # v0.8.139: 뷰 플립 반영
+	pv.from_pt = _view_cell_px(selected_player.pos)
 	pv.position = ORIGIN
 	pv.cell_size = float(CELL)
 	pv.z_index = 15
@@ -3396,7 +3558,7 @@ func _card_geo(p: Player) -> Dictionary:
 	var w: float = 240.0 * s
 	var fx: float = maxf(2.0, br.position.x - w - 10.0)
 	# v0.8.138: 밴드는 팀이 아니라 '지금 아래 골대를 지키는 팀' 기준 — 후반 진영 교체 때 카드가 선수를 따라간다
-	var bottom_team: int = Board.Team.A if board.defend_goal_y[Board.Team.A] == Board.HEIGHT else Board.Team.B
+	var bottom_team: int = _screen_bottom_team()   # v0.8.139: 뷰 플립까지 반영한 '화면 아래' 팀
 	var cy: float = (br.end.y - 336.0 * s - 6.0) if p.team == bottom_team else (br.position.y + 6.0)
 	return { "s": s, "w": w, "fx": fx, "cy": cy }
 
