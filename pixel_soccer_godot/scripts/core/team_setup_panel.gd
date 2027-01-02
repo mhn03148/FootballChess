@@ -14,6 +14,10 @@ class_name TeamSetupPanel
 ## v0.8.186: 배치한 선수의 카드 자리는 비워 둔다(카드가 슬롯을 떠난다) · 카드는 슬롯에서 꺼내 드래그하고 놓으면
 ##  그 카드가 보드 칸으로 날아가 미니 카드로 꽂힌다 · 호버하면 미리보기 사본이 아니라 슬롯의 그 카드 자체가
 ##  제자리에서 커진다(원래 크기의 카드가 뒤에 남지 않는다).
+## v0.8.190: 포메이션 보드에 중앙선이 걸친 줄을 한 줄 더 그린다 — 홈(team 0)은 맨 위, 어웨이는 맨 아래(반대).
+##  중앙선·센터서클은 그 줄의 한가운데에 그리고, 그 줄에는 카드를 둘 수 없다 (상대 진영 쪽 반이 보이는 자리).
+## v0.8.189: 선수 생성 = 덱에서 카드를 한 장씩 뒤집어 슬롯에 넣는 연출 · 포지션(DF/MF/FW) 표기 제거(등번호+이름만) ·
+##  호버 확대 = 카드 2×2(4장) 크기(2.0배) · 보드의 미니 카드도 호버하면 커진다 · 보드 말을 끌면 원래 말을 그대로 옮긴다(남는 사본 없음).
 ## v0.8.187: 호버로 카드가 커지면 그만큼 옆·아래 카드들이 밀려나며 자리를 비켜 준다(격자 정렬 유지 — 아코디언: 호버한 카드의
 ##  행 높이·열 폭이 커지고 나머지 카드가 그만큼 바깥으로 슬라이드, 카드 판은 폭에 맞게 살짝 축소되어 다 보인다) ·
 ##  보드 판이 포메이션 영역을 가로·세로 모두 꽉 채운다.
@@ -21,15 +25,17 @@ class_name TeamSetupPanel
 signal done_pressed(team: int)
 
 const COLS := 9
-const ROWS := 8
+const ROWS := 9                  # v0.8.190: 자기 진영 8줄 + 중앙선이 걸친 줄 1줄 (홈 = 맨 위 · 어웨이 = 맨 아래)
+const OWN_ROWS := 8
+const BLOCKED_Y := -99           # v0.8.190: 중앙선이 걸친 줄 — 어느 팀 땅도 아니라 배치 불가
 const CELL_MAX := 220.0          # v0.8.187: 보드가 영역을 꽉 채우게 되어 칸이 커질 수 있다
 const CELL_RATIO := 1.25         # v0.8.184 비율 — v0.8.187부터는 쓰지 않는다 (칸 가로·세로를 따로 계산해 영역을 꽉 채움)
 const CARD_SCALE := 0.62
 const CARD_W := 148.8            # 240 × 0.62
 const CARD_H := 208.3            # 336 × 0.62
 const GAP := 8
-const HOVER_GROW := 1.6          # v0.8.187: 호버 확대 = 제 크기의 1.6배 — 메인 화면 능력 카드 호버(_hover_card_zoom 1.6)와 같은 배율.
-                                 #  나머지 카드가 옆으로 밀려날 자리를 만들 만큼만 커진다 (3열 너비 1.927배는 2열 판을 다 덮어 버림)
+const HOVER_GROW := 2.0          # v0.8.189: 호버 확대 = 카드 4장(2×2) 크기 — 가로·세로 2배
+const PIECE_HOVER_GROW := 1.9    # v0.8.189: 보드 위 미니 카드에 호버하면 이만큼 커진다
 const HOVER_SCALE := CARD_SCALE * HOVER_GROW   # 0.992 — 노드 자체의 목표 스케일 (카드 240×336 → 238×333)
 const DRAG_SCALE := 0.8          # v0.8.184: 드래그 중 따라오는 카드 (보드를 너무 가리지 않는 크기)
 const CARD_COLS_MAX := 5         # v0.8.185: 카드 영역이 넓어도 카드는 최대 5열 (10장 = 2줄)
@@ -51,6 +57,8 @@ const TEAM_COLORS: Array = [Color("d22c2b"), Color("2f72d8")]
 ## 팀별 확정 결과 — 팀 박스 완료 표시·재진입 복원용.
 ##  team(int) -> { "atk": [10], "def": [10], "pos": [10 Vector2i(절대 좌표)], "sprite": [10 String] }
 static var RESULTS: Dictionary = {}
+static var DEAL_ANIM := true          # v0.8.189: 선수 생성 덱 연출 (headless 에서는 자동으로 끈다)
+static var FORCE_DEAL_ANIM := false   # 테스트에서 연출을 강제로 켤 때
 
 var ui: Node = null
 var team := 0
@@ -87,7 +95,11 @@ var _hover_showing := false
 var _hover_idx := -1
 var _hover_pos := Vector2(-99999.0, -99999.0)   # v0.8.184: 마지막으로 호버를 계산한 커서 위치 (누를 때 '진짜 호버 카드 위인지' 판정)
 var _slot_cards: Array = []        # idx -> Control(슬롯에 꽂힌 카드/뒷면) · 배치돼 비었으면 null
-var _drag_real := false            # drag_card 가 슬롯에서 꺼낸 진짜 카드인지 (true = free 하지 않는다)
+var _drag_real := false            # drag_card 가 슬롯/보드에서 꺼낸 진짜 카드인지 (true = free 하지 않는다)
+var _drag_piece := false           # v0.8.189: 끌고 있는 것이 보드의 말(원본 노드)인지
+var _dealing := false              # v0.8.189: 선수 생성 덱 연출 중
+var _hover_piece := -2             # v0.8.189: 호버한 보드 말 (idx · -1 GK · -2 없음)
+var _piece_tween: Tween = null
 var _fly_tweens: Array = []
 var _fx_idx := -1                 # v0.8.185: 방금 놓은 선수 — 다음 _rebuild_pieces 에서 임팩트 모션을 재생
 var _fx_tweens: Array = []
@@ -227,7 +239,7 @@ func _build_left(body: HBoxContainer) -> void:
 	left.size_flags_stretch_ratio = 7.0     # v0.8.185: 포메이션 보드 영역 = 7 (카드 영역 3)
 	left.add_theme_constant_override("separation", 4)
 	body.add_child(left)
-	left.add_child(_label("포메이션 보드 — 자기 진영 9×8 (골키퍼 칸이 자기 진영 끝)", 12, DIM))
+	left.add_child(_label("포메이션 보드 — 자기 진영 9×8 + 중앙선이 걸친 줄 (그 줄에는 카드를 둘 수 없음 · 골키퍼 칸이 자기 진영 끝)", 12, DIM))
 	board_frame = _panel_style(PANEL_BD, 2, 8)
 	board_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(board_frame)
@@ -410,15 +422,29 @@ func _draw_zones() -> void:
 		zones_view.draw_arc(Vector2(acx, ay), 1.1 * cw, 0.0, PI, 40, col, lw)
 	else:
 		zones_view.draw_arc(Vector2(acx, ay), 1.1 * cw, PI, TAU, 40, col, lw)
-	# 중앙선 + 센터서클 반원(가로 반지름 1.5칸) + 중앙 점 — 절반 보드의 중앙선 쪽 끝
-	var cy: float = h if own_top else 0.0
+	# v0.8.190: 중앙선 + 센터서클(가로 반지름 1.5칸) + 중앙 점 — 중앙선이 걸친 줄의 한가운데
+	var cy: float = _centerline_y()
 	zones_view.draw_line(Vector2(0.0, cy), Vector2(w, cy), col, lw)
 	var cc := Vector2(acx, cy)
-	if own_top:
-		zones_view.draw_arc(cc, 1.5 * cw, PI, TAU, 48, col, lw)
-	else:
-		zones_view.draw_arc(cc, 1.5 * cw, 0.0, PI, 48, col, lw)
+	zones_view.draw_arc(cc, 1.5 * cw, 0.0, TAU, 64, col, lw)   # 보드 밖으로 넘는 부분은 board_area 가 잘라 준다
 	zones_view.draw_circle(cc, maxf(3.0, cw * 0.08), Color(1, 1, 1, 0.95))
+	# 막힌 줄 빗금 — 카드를 둘 수 없는 자리임을 알린다
+	var hr: float = float(_center_row()) * ch
+	var stripe := Color(1, 1, 1, 0.055)
+	var step: float = maxf(16.0, ch * 0.5)
+	var sx: float = -ch
+	while sx < w:
+		var x0: float = maxf(sx, 0.0)
+		var x1: float = minf(sx + ch, w)
+		var y0: float = hr + (x0 - sx)
+		var y1: float = hr + (x1 - sx)
+		if x1 > x0:
+			zones_view.draw_line(Vector2(x0, y0), Vector2(x1, y1), stripe, 2.0)
+		sx += step
+
+## v0.8.190: 중앙선의 y — 중앙선이 걸친 줄의 한가운데 (홈 = 맨 위 줄 · 어웨이 = 맨 아래 줄)
+func _centerline_y() -> float:
+	return (float(_center_row()) + 0.5) * _cell_h
 
 ## 골대(그물) — 골라인 바깥 띠에 흰색 기둥 + 그물 눈 (v0.8.183)
 func _place_cells() -> void:
@@ -436,13 +462,19 @@ func _paint_cells() -> void:
 		var rect: ColorRect = cell_views[i]
 		var x: int = i % COLS
 		var row: int = i / COLS
-		if x == gk.x and _abs_y(row) == gk.y:
+		if row == _center_row():        # v0.8.190: 중앙선이 걸친 줄 = 배치 불가 (어둡게)
+			rect.color = Color(0.075, 0.18, 0.12) if (x + row) % 2 == 0 else Color(0.065, 0.16, 0.10)
+		elif x == gk.x and _abs_y(row) == gk.y:
 			rect.color = Color(0.95, 0.72, 0.24, 0.55)
 		else:
 			rect.color = Color(0.16, 0.45, 0.20) if (x + row) % 2 == 0 else Color(0.14, 0.42, 0.18)
 
 func _rebuild_pieces() -> void:
 	_kill_fx()
+	_hover_piece = -2                 # v0.8.189: 말이 다시 만들어지면 호버 상태도 초기화
+	if _piece_tween != null and _piece_tween.is_valid():
+		_piece_tween.kill()
+	_piece_tween = null
 	for v: Variant in piece_views.values():
 		(v as Node).queue_free()
 	piece_views.clear()
@@ -470,6 +502,7 @@ func _add_piece_view(idx: int, c: Vector2i, variant: String) -> void:
 		# 피벗 기준 scale 이라 화면 사각형의 한가운데 = position + pivot_offset 이 된다
 		card.position = ((r.position - board_area.global_position) + r.size * 0.5 - Vector2(120.0, 168.0)).round()
 		card.set_meta("mini_card", true)
+		card.set_meta("rest_scale", card.scale)   # v0.8.189: 호버 확대 후 되돌릴 배율
 		node = card
 	else:
 		var tr := TextureRect.new()
@@ -646,11 +679,19 @@ func _cell_at(pos: Vector2) -> Vector2i:
 		return Vector2i(-1, -1)
 	return Vector2i(col, _abs_y(row))
 
+## v0.8.190: 중앙선이 걸친 줄 — 홈(team 0)은 맨 위 줄, 어웨이(team 1)는 맨 아래 줄 (서로 반대)
+func _center_row() -> int:
+	return 0 if team == 0 else ROWS - 1
+
 func _disp_row(abs_y: int) -> int:
-	return abs_y - 7 if team == 0 else abs_y
+	if abs_y == BLOCKED_Y:
+		return _center_row()
+	return abs_y - 6 if team == 0 else abs_y
 
 func _abs_y(row: int) -> int:
-	return row + 7 if team == 0 else row
+	if row == _center_row():
+		return BLOCKED_Y
+	return row + 6 if team == 0 else row
 
 func _gk_cell() -> Vector2i:
 	return Vector2i(4, 14 if team == 0 else 0)
@@ -670,12 +711,15 @@ func _outfield() -> Array:
 			outs.append(p)
 	return outs
 
+## v0.8.189: 포지션(DF/MF/FW) 표기 제거 — 선수는 등번호+이름으로만 부른다
 func _role_name_by_idx(idx: int) -> String:
 	var outs: Array = _outfield()
 	if idx < 0 or idx >= outs.size():
 		return "?"
 	var p: Player = outs[idx]
-	return "%s%d" % [["DF", "MF", "FW"][p.role - 1], idx + 1]
+	if p.pname != "":
+		return "%d번 %s" % [p.number, p.pname]
+	return "선수 %d" % (idx + 1)
 
 # ── 카드·상태 표시 ──
 func _refresh_all() -> void:
@@ -698,7 +742,9 @@ func _rebuild_cards() -> void:
 		slot.size = Vector2(CARD_W, SLOT_H)     # v0.8.187: 수동 배치 — 크기를 직접 준다
 		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var card_node: Control = null
-		if placed.has(i):
+		if _dealing:
+			pass        # v0.8.189: 생성 연출 중 — 카드는 덱에서 한 장씩 날아온다
+		elif placed.has(i):
 			# v0.8.186: 보드에 배치한 선수 — 카드 자리를 비워 둔다 (빈 자리 표시만)
 			var ph := ColorRect.new()
 			ph.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -825,8 +871,9 @@ func _apply_card_columns() -> void:
 	if grid == null or card_scroll == null:
 		return
 	var w: float = card_scroll.size.x - 8.0     # 세로 스크롤바 자리
-	if w < CARD_W:
+	if w <= 0.0:
 		return
+	# v0.8.190: 영역이 카드 한 장보다 좁아도(작은 창) 1열로 두고 판을 축소해 맞춘다 — 열 수가 옛 값으로 남지 않게
 	_cols = clampi(int(floor((w + float(GAP)) / (CARD_W + float(GAP)))), 1, CARD_COLS_MAX)
 	if lbl_cards != null:
 		lbl_cards.text = "선수 카드 (%d열) — 호버하면 크게 · 끌어서(또는 눌러 고른 뒤 칸을 눌러) 보드에 배치" % _cols
@@ -948,8 +995,101 @@ func _generate() -> void:
 	pool.shuffle()
 	sprites = pool
 	_apply_stats_live()      # 생성 즉시 선수 데이터에 반영 — 미니 카드가 생성된 ATK/DEF·이미지를 그대로 보여준다
+	if _deal_anim_on():
+		_start_deal()        # v0.8.189: 덱에서 한 장씩 뒤집어 생성하는 연출
+		return
 	hint_lbl.text = "선수 카드가 생성되었습니다 — 카드를 끌어다 자기 진영 빈 칸에 놓으세요 (눌러서 고른 뒤 칸 클릭도 가능)."
 	_refresh_all()
+
+## v0.8.189: 생성 덱 연출을 켤지 — 실제 창에서는 켬, headless(테스트)에서는 끔 (FORCE_DEAL_ANIM 으로 강제)
+static func _deal_anim_on() -> bool:
+	return FORCE_DEAL_ANIM or (DEAL_ANIM and DisplayServer.get_name() != "headless")
+
+func _start_deal() -> void:
+	_dealing = true
+	_refresh_all()
+	hint_lbl.text = "덱에서 선수 카드를 한 장씩 뒤집어 생성합니다…"
+	_run_deal.call_deferred()
+
+func _run_deal() -> void:
+	var deck_pos: Vector2 = Vector2(get_global_position().x + size.x * 0.84, get_global_position().y + 92.0)
+	if btn_generate != null and is_instance_valid(btn_generate):
+		deck_pos = btn_generate.get_global_rect().get_center() + Vector2(0, -70.0)
+	# 덱 더미 — 뒤집을 카드가 나오는 곳
+	var stack: Array = []
+	if ui != null and ui.has_method("make_card_back"):
+		for k: int in 3:
+			var sb: Control = ui.make_card_back(team, Vector2(CARD_W, CARD_H))
+			sb.top_level = true
+			sb.z_as_relative = false
+			sb.z_index = 330
+			sb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			add_child(sb)
+			sb.scale = Vector2(0.7, 0.7)
+			sb.pivot_offset = sb.size * 0.5
+			sb.global_position = deck_pos + Vector2(k * 3.0, -k * 3.0) - sb.pivot_offset * 0.7
+			stack.append(sb)
+	await get_tree().create_timer(0.14).timeout
+	for i: int in 10:
+		if not is_inside_tree() or not visible or not _dealing or i >= cards.size():
+			break
+		await _deal_one(i, deck_pos)
+		await get_tree().create_timer(0.05).timeout
+	for sb2: Variant in stack:
+		if is_instance_valid(sb2):
+			(sb2 as Node).queue_free()
+	if not is_inside_tree():
+		return
+	_dealing = false
+	_refresh_all()
+	hint_lbl.text = "선수 카드가 생성되었습니다 — 카드를 끌어다 자기 진영 빈 칸에 놓으세요 (눌러서 고른 뒤 칸 클릭도 가능)."
+
+## 카드 한 장 — 덱에서 슬롯으로(뒷면) → 뒤집기 → 앞면 선수 카드가 펼쳐져 슬롯에 들어간다
+func _deal_one(i: int, deck_pos: Vector2) -> void:
+	var outs: Array = _outfield()
+	if i >= outs.size() or i >= cards.size() or ui == null:
+		return
+	var slot_c: Vector2 = (cards[i] as Control).get_global_rect().get_center() + Vector2(0, 4.0)
+	var back: Control = ui.make_card_back(team, Vector2(CARD_W, CARD_H))
+	back.top_level = true
+	back.z_as_relative = false
+	back.z_index = 340
+	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	back.pivot_offset = back.size * 0.5
+	add_child(back)
+	back.global_position = deck_pos - back.pivot_offset
+	back.rotation = -0.12
+	var mv := create_tween().set_parallel(true)
+	mv.tween_property(back, "global_position", slot_c - back.pivot_offset, 0.2).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	mv.tween_property(back, "rotation", 0.0, 0.2).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	await mv.finished
+	if not is_instance_valid(back):
+		return
+	var flip := create_tween()
+	flip.tween_property(back, "scale:x", 0.04, 0.08).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	await flip.finished
+	back.queue_free()
+	var front: Control = ui.make_player_card(outs[i], CARD_SCALE)
+	front.top_level = true
+	front.z_as_relative = false
+	front.z_index = 340
+	front.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	front.pivot_offset = front.size * 0.5
+	front.scale = Vector2(0.04 * CARD_SCALE, CARD_SCALE)
+	add_child(front)
+	front.global_position = slot_c - front.pivot_offset
+	var open_tw := create_tween()
+	open_tw.tween_property(front, "scale:x", CARD_SCALE, 0.1).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	await open_tw.finished
+	front.top_level = false
+	front.z_as_relative = true
+	front.z_index = 0
+	front.pivot_offset = Vector2.ZERO
+	front.scale = Vector2(CARD_SCALE, CARD_SCALE)
+	front.set_meta("slot_idx", i)
+	front.set_meta("rest_scale", Vector2(CARD_SCALE, CARD_SCALE))
+	front.set_meta("rest_pos", Vector2(0, CARD_TOP))
+	_dock_card(i, front)
 
 ## 생성된 능력치·이미지를 선수에게 반영 (GK 5/5 고정)
 func _apply_stats_live() -> void:
@@ -1001,6 +1141,8 @@ func _adjust(used: Array[int], raw: int, upward: bool) -> int:
 func _place_error(idx: int, c: Vector2i) -> String:
 	if idx < 0 or idx >= 10:
 		return "선수 카드를 먼저 고르세요."
+	if c.y == BLOCKED_Y:
+		return "중앙선이 걸친 줄에는 카드를 둘 수 없습니다 — 자기 진영 쪽 빈 칸에 놓으세요."
 	if c.x < 0 or c.y < 0:
 		return "보드 밖입니다 — 자기 진영의 빈 칸에 놓으세요."
 	if team == 0 and c.y < 7:
@@ -1076,6 +1218,7 @@ func _clear_hover() -> void:
 	_hover_showing = false
 	_hover_idx = -1
 	_hover_pos = Vector2(-99999.0, -99999.0)
+	_set_piece_hover(-2)      # v0.8.189: 카드 호버로 넘어가면 보드 말 호버는 푼다
 
 ## v0.8.187: 호버를 모두 풀고 카드 판을 원래 격자로 되돌린다 (밀려났던 카드가 제자리로 슬라이드)
 func _hide_hover_all() -> void:
@@ -1084,7 +1227,52 @@ func _hide_hover_all() -> void:
 	if was and is_inside_tree():
 		_layout_cards(true)
 
+## v0.8.189: 보드 위 말(미니 카드)에 마우스를 올리면 그 말이 커진다 (가운데 고정 · 다른 말 위로)
+func _set_piece_hover(idx: int) -> void:
+	if idx == _hover_piece:
+		return
+	var prev: int = _hover_piece
+	_hover_piece = idx
+	if _piece_tween != null and _piece_tween.is_valid():
+		_piece_tween.kill()
+	_piece_tween = null
+	if prev != -2 and piece_views.has(prev) and is_instance_valid(piece_views[prev]):
+		var pn: Control = piece_views[prev]
+		pn.z_index = 0
+		var rest: Vector2 = pn.get_meta("rest_scale", pn.scale) as Vector2
+		if pn.get_parent() == board_area and is_inside_tree():
+			_piece_tween = create_tween()
+			_piece_tween.tween_property(pn, "scale", rest, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		else:
+			pn.scale = rest
+	if idx != -2 and piece_views.has(idx) and is_instance_valid(piece_views[idx]):
+		var pn2: Control = piece_views[idx]
+		pn2.z_index = 30
+		var rest2: Vector2 = pn2.get_meta("rest_scale", pn2.scale) as Vector2
+		if pn2.get_parent() == board_area and is_inside_tree():
+			_piece_tween = create_tween()
+			_piece_tween.tween_property(pn2, "scale", rest2 * PIECE_HOVER_GROW, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		else:
+			pn2.scale = rest2 * PIECE_HOVER_GROW
+
+func _update_piece_hover(pos: Vector2, card_idx: int) -> void:
+	var want: int = -2
+	if card_idx < 0 and not _hover_showing and generated and _drag_kind == "" and visible and is_visible_in_tree():
+		if Rect2(get_global_position(), size).has_point(pos):
+			var c: Vector2i = _cell_at(pos)
+			if c.x >= 0:
+				if c == _gk_cell():
+					if piece_views.has(-1):
+						want = -1
+				else:
+					var hit: int = _idx_at_cell(c)
+					if hit >= 0 and piece_views.has(hit):
+						want = hit
+	_set_piece_hover(want)
+
 func _update_hover(pos: Vector2) -> void:
+	if _dealing:               # v0.8.189: 덱 연출 중에는 호버·카드 조작 없음
+		return
 	if cards.is_empty():
 		return
 	var idx: int = -1
@@ -1102,13 +1290,16 @@ func _update_hover(pos: Vector2) -> void:
 		var hn: Control = _hover_node
 		if Rect2(hn.global_position, hn.size * hn.scale).has_point(pos):
 			_hover_pos = pos
+			_update_piece_hover(pos, _hover_idx)
 			return
 	if idx == _hover_idx and _hover_showing == (idx >= 0):
 		_hover_pos = pos
+		_update_piece_hover(pos, _hover_idx)
 		return
 	_show_hover(idx)
 	_hover_idx = idx          # _show_hover 안의 정리(_clear_hover)가 -1 로 되돌리므로 마지막에 확정
 	_hover_pos = pos
+	_update_piece_hover(pos, idx)
 
 func _show_hover(idx: int) -> void:
 	if idx < 0 or idx >= _slot_cards.size() or not generated:
@@ -1175,6 +1366,8 @@ func _input(event: InputEvent) -> void:
 
 ## 누르기 — 버튼 → 카드(드래그 후보) → 보드의 말(선택·드래그 후보) → 빈 칸(선택된 카드 배치) 순서
 func _press(pos: Vector2) -> void:
+	if _dealing:               # v0.8.189: 카드가 다 펼쳐질 때까지는 입력을 받지 않는다
+		return
 	_drag_kind = ""
 	_drag_idx = -1
 	_drag_on = false
@@ -1230,6 +1423,9 @@ func _press(pos: Vector2) -> void:
 			if fly_node != null:
 				_fly_card_to_cell(fly_node, c)
 		return
+	if c.y == BLOCKED_Y:
+		hint_lbl.text = "중앙선이 걸친 줄에는 카드를 둘 수 없습니다 — 자기 진영 쪽 빈 칸에 놓으세요."
+		return
 	hint_lbl.text = "선수 카드를 끌어다 놓거나, 카드를 눌러 고른 뒤 빈 칸을 클릭하세요."
 
 func _motion(pos: Vector2) -> void:
@@ -1283,6 +1479,18 @@ func _release(pos: Vector2) -> void:
 		hover_rect.visible = false
 	if on:
 		Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+	if kind == "piece" and on:
+		# v0.8.189: 끌고 있던 '그 말'을 그대로 옮긴다 — 원래 자리에 카드가 남지 않는다
+		var c_p: Vector2i = _cell_at(pos)
+		var moved: bool = false
+		if c_p.x >= 0 and _try_place(idx, c_p):
+			moved = true
+		if node != null and is_instance_valid(node):
+			node.queue_free()            # 보드는 placed 데이터로 다시 그려진다 (이동 성공·실패 모두)
+		_refresh_all()
+		if not moved and c_p.x < 0:
+			hint_lbl.text = "보드 밖에 놓쳤습니다 — 자기 진영의 빈 칸에 놓으세요."
+		return
 	if not on:
 		# 움직이지 않은 클릭 = 선택 (카드는 슬롯에 그대로)
 		sel_idx = idx
@@ -1338,6 +1546,14 @@ func _show_drag_card(idx: int) -> void:
 			drag_card.scale = Vector2(DRAG_SCALE, DRAG_SCALE)
 			drag_card.modulate = Color(1, 1, 1, 0.96)
 			return
+	# v0.8.189: 보드의 말은 화면에 있던 그 말 자체를 들고 옮긴다 — 원래 자리에 사본이 남지 않는다
+	if _drag_kind == "piece" and piece_views.has(idx):
+		var taken: Control = _take_piece(idx)
+		if taken != null:
+			drag_card = taken
+			_drag_real = true
+			_drag_piece = true
+			return
 	var outs: Array = _outfield()
 	if idx >= outs.size():
 		return
@@ -1356,11 +1572,38 @@ func _move_drag_card(pos: Vector2) -> void:
 	# 카드를 커서 위에 들고, 커서 아래 칸(놓일 칸)은 가리지 않는다
 	drag_card.global_position = Vector2(floor(pos.x - vsz.x * 0.5), floor(pos.y - vsz.y - 26.0))
 
+## v0.8.189: 보드 위의 말 노드를 원래 자리에서 꺼내 커서로 들고 온다 (piece_views 에서 빠진다)
+func _take_piece(idx: int) -> Control:
+	if not piece_views.has(idx):
+		return null
+	var node: Control = piece_views[idx]
+	if node == null or not is_instance_valid(node):
+		return null
+	if _piece_tween != null and _piece_tween.is_valid():
+		_piece_tween.kill()
+	_piece_tween = null
+	_hover_piece = -2
+	var keep_center: Vector2 = node.global_position + node.pivot_offset    # 피벗이 카드 한가운데라 position+피벗 = 중심
+	piece_views.erase(idx)
+	if node.get_parent() != null:
+		node.get_parent().remove_child(node)
+	add_child(node)
+	node.top_level = true
+	node.z_as_relative = false
+	node.z_index = 320
+	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	node.rotation = 0.0
+	node.modulate = Color(node.modulate.r, node.modulate.g, node.modulate.b, 0.96)
+	node.scale = Vector2(DRAG_SCALE, DRAG_SCALE)
+	node.global_position = keep_center - node.pivot_offset
+	return node
+
 func _hide_drag_card() -> void:
 	if drag_card != null and is_instance_valid(drag_card) and not _drag_real:
 		drag_card.queue_free()
 	drag_card = null
 	_drag_real = false
+	_drag_piece = false
 
 func _sprite_tex(variant: String) -> Texture2D:
 	if variant == "":
