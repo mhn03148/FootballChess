@@ -536,9 +536,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(window_size_for(scr))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.188 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.192 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.188 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.192 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1751,7 +1751,7 @@ func _input(event: InputEvent) -> void:
 						if oc == "success":
 							swapping = true  # 모션 중 즉시 동기화 방지 (v0.8.48)
 							_hit_stop(0.04, 0.1)      # v0.8.188: 태클 성공 순간
-							_tremor(4.0, 0.18)
+							# v0.8.192: 화면 진동은 _animate_swap 안에서 진행 방향(태클러→소지자)으로 준다
 							_animate_swap(selected_player, occupant)  # 태클 성공 모션 — 실제 위치 교환이 일어난 판정에서만 (v0.8.108)
 							get_tree().create_timer(0.55).timeout.connect(func() -> void:
 								# 태클 모션 종료 후 공이 태클 선수에게 날아감 (성공 시에만)
@@ -2492,6 +2492,8 @@ func _execute_pass(pt: Player) -> void:
 ##    그라운드 UI: 힌트 10 · 도넛 12 · 경로 15 · 링 18 · 이펙트 20 · 눈 배지 25(힌트 10 기준 상대 → 35) / 모달: 주사위 70 · 카드 72
 const PIECE_Z := 40          # 말 기본 z — 줄(y)마다 +0..17 → 40~57
 const PIECE_TOP_Z := 58      # 모션 중 말(이동·스왑·드리블 실패) 임시 z — 다른 말 위
+const SHAKE_DIR_ACTION := 5.0   # v0.8.192: 태클·드리블 성공 — 진행 방향으로 5px 쓸렸다 잦아들며 복귀 (골 진동 11px 보다 작게)
+const SHAKE_DIR_MOVE := 1.8     # v0.8.192: 일반 이동 — 같은 방향이되 태클·드리블보다 더 작게
 const BALL_Z := 60           # 공 — 말 위
 const DICE_Z := 70           # 주사위 오버레이 — 말 위
 const CARD_Z := 72           # 카드 오버레이 — 말 위
@@ -2964,6 +2966,24 @@ func _tremor(amp := 8.0, dur := 0.35) -> void:
 		_tremor_tween.tween_property(self, "position", _tremor_home + off, dur / float(n)).set_trans(Tween.TRANS_SINE)
 	_tremor_tween.tween_property(self, "position", _tremor_home, 0.05)
 
+## v0.8.192: 방향 진동 — 경기장이 이동 방향(시작점→도착점)으로 쓸려 갔다가 원 자리로 돌아온다.
+##  왼→오 이동이면 오른쪽으로, 세로 이동이면 그 축으로, 대각선은 시작점→도착점의 각도 그대로 흔들린다.
+##  너무 크지 않게: 한 번 크게 갔다가 반대쪽으로 작게 튕기고 점점 잦아들며 제자리로 (같은 _tremor 자리 재사용)
+func _shake_dir(from_px: Vector2, to_px: Vector2, amp: float, dur := 0.24) -> void:
+	var d: Vector2 = to_px - from_px
+	if d.length() < 0.5 or amp <= 0.0:
+		return
+	var dir: Vector2 = d.normalized()
+	if _tremor_tween != null and _tremor_tween.is_valid():
+		_tremor_tween.kill()
+	else:
+		_tremor_home = position
+	_tremor_tween = create_tween()
+	_tremor_tween.tween_property(self, "position", _tremor_home + dir * amp, dur * 0.30).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_tremor_tween.tween_property(self, "position", _tremor_home - dir * amp * 0.32, dur * 0.28).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tremor_tween.tween_property(self, "position", _tremor_home + dir * amp * 0.10, dur * 0.22).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tremor_tween.tween_property(self, "position", _tremor_home, dur * 0.20).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
 ## 공 소실 체크 — 공이 상대 팀에게 넘어갔으면 즉시 턴 전환 (v0.8.3: §9 태클·§7 차단)
 func _end_turn_if_ball_stolen(msg: String = "공을 뺏겼습니다 — 상대 턴") -> void:
 	if tm.ball.owner != null and tm.ball.owner.team != tm.current_team \
@@ -3070,6 +3090,7 @@ func _animate_swap(a: Player, b: Player, dur := 0.3) -> void:
 		return
 	var pa := na.position
 	var pb := nb.position
+	_shake_dir(pa, pb, SHAKE_DIR_ACTION, 0.26)      # v0.8.192: 태클·드리블 성공 — 공격수가 움직이는 방향으로 경기장이 쓸렸다 돌아온다
 	na.z_index = PIECE_TOP_Z
 	nb.z_index = PIECE_TOP_Z - 1
 	# 겹침 방지 — 수비수가 먼저 비켜서고, 그 뒤 공격자가 제자리로 슬라이드 (v0.8.47)
@@ -3181,7 +3202,7 @@ func _kill_hover_now() -> void:
 	_hover_cd["pid"] = -1
 
 ## ── 시각 동기화 (v0.3.3: tween 부드러운 이동 — 클릭 위치로 슬라이드) ──
-func _move_piece_visual(p: Player) -> void:
+func _move_piece_visual(p: Player, shake: bool = true) -> void:
 	if p == null:
 		_update_ball_marker()
 		return
@@ -3194,9 +3215,13 @@ func _move_piece_visual(p: Player) -> void:
 		opp_ring.visible = true
 	var node: Node2D = piece_nodes.get(p.id)
 	if node != null:
+		var from_px: Vector2 = node.position
+		var to_px: Vector2 = _cell_to_px(p.pos)
+		if shake and from_px.distance_to(to_px) > 0.5:
+			_shake_dir(from_px, to_px, SHAKE_DIR_MOVE, 0.18)    # v0.8.192: 일반 이동 — 진행 방향으로 작게 진동
 		node.z_index = PIECE_TOP_Z
 		var tw := create_tween()
-		tw.tween_property(node, "position", _cell_to_px(p.pos), 0.15) \
+		tw.tween_property(node, "position", to_px, 0.15) \
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		tw.tween_callback(func() -> void: _row_z(node))
 		if node.has_meta("anim"):
@@ -3282,7 +3307,7 @@ func _on_setup_finished() -> void:
 func _on_action_resolved(res: Dictionary) -> void:
 	if swapping or resolving:
 		return  # 모션 중 — 즉시 동기화가 모션을 덮어쓰지 않게 방지
-	_move_piece_visual(_player_by_id(0) if false else tm.ball.owner)
+	_move_piece_visual(_player_by_id(0) if false else tm.ball.owner, false)   # v0.8.192: 동기화용 — 방향 진동 없음
 	for p: Player in tm.players:
 		var node: Node2D = piece_nodes.get(p.id)
 		if node != null:
