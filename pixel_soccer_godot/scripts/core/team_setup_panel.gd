@@ -8,6 +8,9 @@ class_name TeamSetupPanel
 ##  골대(그물)를 그리고, 카드에 호버하면 메인 카드 크기로 확대 미리보기를 띄운다.
 ## v0.8.184: 칸을 세로로 긴 직사각형(1 : 1.25)으로 · 호버 확대는 카드 3열 너비만큼 크게(애니메이션) · 끌 때는 카드 자체가 따라오고
 ##  확대 카드를 잡고 끌어도 그 카드를 놓는다.
+## v0.8.185: 카드 영역 7 : 포메이션 보드 영역 3 (카드 열 수는 영역 폭에 맞춰 최대 5열) · 보드는 포메이션 칸을 가로로 꽉 채운다 ·
+##  골대 그물 띠는 없앤다 · 보드에 놓는 말은 픽셀 스프라이트 대신 미니 선수 카드 · 카드를 내려놓으면 위에서 꽂히는 임팩트 모션
+##  (낙하 · 찌그러짐 · 반동 · 칸 플래시 · 먼지 · 보드 흔들림).
 
 signal done_pressed(team: int)
 
@@ -21,7 +24,7 @@ const CARD_H := 208.3            # 336 × 0.62
 const GAP := 8
 const HOVER_SCALE := 1.927       # v0.8.184: 호버 확대 = 카드 3열 너비(148.8×3 + 8×2 = 462.4) ÷ 메인 카드 폭 240
 const DRAG_SCALE := 0.8          # v0.8.184: 드래그 중 따라오는 카드 (보드를 너무 가리지 않는 크기)
-const GOAL_D_ROWS := 0.42        # v0.8.183: 골대 그물 깊이 (칸 크기 비율)
+const CARD_COLS_MAX := 5         # v0.8.185: 카드 영역이 넓어도 카드는 최대 5열 (10장 = 2줄)
 
 const GOLD := Color("f4c43c")
 const GOLD_L := Color("ffe996")
@@ -55,19 +58,22 @@ var btn_generate: Button = null
 var board_frame: PanelContainer = null
 var board_area: Control = null
 var cell_views: Array = []
-var piece_views: Dictionary = {}   # idx -> TextureRect · -1 = GK
+var piece_views: Dictionary = {}   # idx -> Control(미니 선수 카드) · -1 = GK
 var cards: Array = []              # 슬롯 Control 10개
 var grid: GridContainer = null
 var ghost: TextureRect = null
 var board_wrap: Control = null     # v0.8.183: 보드 + 골대 그물을 감싸는 판
 var zones_view: Control = null     # v0.8.183: 흰색 구역선(구역 그리드) 레이어
-var goal_view: Control = null      # v0.8.183: 골대(그물) 레이어
+var lbl_cards: Label = null        # v0.8.185: 카드 영역 안내(열 수 표시)
 var card_scroll: ScrollContainer = null
 var hover_card: Control = null     # v0.8.183: 카드 호버 확대 미리보기
 var _hover_idx := -1
 var _hover_pos := Vector2(-99999.0, -99999.0)   # v0.8.184: 마지막으로 호버를 계산한 커서 위치 (누를 때 '진짜 호버 카드 위인지' 판정)
 var _hover_cards: Dictionary = {}  # idx -> Control(확대 카드, 재사용)
-var _goal_d := 18.0
+var _fx_idx := -1                 # v0.8.185: 방금 놓은 선수 — 다음 _rebuild_pieces 에서 임팩트 모션을 재생
+var _fx_tweens: Array = []
+var _fx_nodes: Array = []
+var _shake_tween: Tween = null
 var _cell_h := 55.0               # v0.8.184: 칸 높이 (가로 _cell × CELL_RATIO)
 var drag_card: Control = null     # v0.8.184: 카드를 끌 때 커서를 따라오는 카드
 var _hover_tween: Tween = null
@@ -111,8 +117,10 @@ func open(t: int, ui_node: Node = null) -> void:
 	sprites = []
 	placed.clear()
 	sel_idx = -1
+	_fx_idx = -1
 	_tex_cache.clear()
 	_hide_hover_all()
+	_kill_fx()
 	if RESULTS.has(t):
 		_restore(t)
 	_apply_style()
@@ -195,15 +203,16 @@ func _build() -> void:
 func _build_left(body: HBoxContainer) -> void:
 	var left := VBoxContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.size_flags_stretch_ratio = 3.0     # v0.8.185: 포메이션 보드 영역 = 3
 	left.add_theme_constant_override("separation", 4)
 	body.add_child(left)
-	left.add_child(_label("포메이션 보드 — 자기 진영 9×8 (골대 쪽이 자기 진영 끝)", 12, DIM))
+	left.add_child(_label("포메이션 보드 — 자기 진영 9×8 (골키퍼 칸이 자기 진영 끝)", 12, DIM))
 	board_frame = _panel_style(PANEL_BD, 2, 8)
 	board_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(board_frame)
 	var center := CenterContainer.new()
 	board_frame.add_child(center)
-	# v0.8.183: 보드(9×8) + 골대 그물 띠를 감싸는 판 — 골대는 보드 바깥(골라인 뒤)에 그린다
+	# v0.8.185: 골대 그물 띠 없음 — 보드 판이 곧 보드(9×8칸)이고 가운데에 놓인다
 	board_wrap = Control.new()
 	board_wrap.name = "BoardWrap"
 	board_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -229,12 +238,6 @@ func _build_left(body: HBoxContainer) -> void:
 	zones_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	zones_view.draw.connect(_draw_zones)
 	board_area.add_child(zones_view)
-	# v0.8.183: 골대 그물 — 골라인 바깥 띠
-	goal_view = Control.new()
-	goal_view.name = "GoalView"
-	goal_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	goal_view.draw.connect(_draw_goal)
-	board_wrap.add_child(goal_view)
 	hover_rect = ColorRect.new()
 	hover_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hover_rect.visible = false
@@ -244,15 +247,18 @@ func _build_left(body: HBoxContainer) -> void:
 
 func _build_right(body: HBoxContainer) -> void:
 	var right := VBoxContainer.new()
-	right.custom_minimum_size = Vector2(CARD_W * 3.0 + GAP * 2.0 + 24.0, 0)
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.size_flags_stretch_ratio = 7.0    # v0.8.185: 카드 영역 = 7
 	right.add_theme_constant_override("separation", 4)
 	body.add_child(right)
-	right.add_child(_label("선수 카드 (3열) — 호버하면 크게 · 끌어서(또는 눌러 고른 뒤 칸을 눌러) 보드에 배치", 12, DIM))
+	lbl_cards = _label("선수 카드 — 호버하면 크게 · 끌어서(또는 눌러 고른 뒤 칸을 눌러) 보드에 배치", 12, DIM)
+	right.add_child(lbl_cards)
 	var sc := ScrollContainer.new()
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	right.add_child(sc)
 	card_scroll = sc
+	sc.resized.connect(_on_card_area_resized)
 	# v0.8.183: 카드 호버 확대 미리보기 — PanelContainer 배치를 피하려고 top_level
 	hover_card = Control.new()
 	hover_card.name = "HoverCard"
@@ -266,7 +272,7 @@ func _build_right(body: HBoxContainer) -> void:
 	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(wrap)
 	grid = GridContainer.new()
-	grid.columns = 3
+	grid.columns = CARD_COLS_MAX
 	grid.add_theme_constant_override("h_separation", GAP)
 	grid.add_theme_constant_override("v_separation", GAP)
 	wrap.add_child(grid)
@@ -334,29 +340,25 @@ func _layout_board() -> void:
 	var vp: Vector2 = get_viewport_rect().size
 	var budget_h: float = vp.y - get_global_position().y - 124.0
 	avail.y = minf(avail.y, maxf(budget_h - 20.0, 180.0))
-	# v0.8.183: 골대 그물 띠(위/아래 여백)를 뺀 높이로 칸 크기를 정한다
+	# v0.8.185: 골대 그물 띠 없음 — 보드 판이 곧 보드(9×8칸)이고 포메이션 칸을 가로로 꽉 채운다
 	# v0.8.184: 칸 = 가로 cw · 세로 cw×1.25 직사각형 → 높이 예산으로 가로 폭을 먼저 정한다
-	var cw: float = floor(min(avail.x / float(COLS), (avail.y - 28.0) / (float(ROWS) * CELL_RATIO)))
+	var cw: float = floor(min(avail.x / float(COLS), (avail.y - 4.0) / (float(ROWS) * CELL_RATIO)))
 	cw = clampf(cw, 20.0, CELL_MAX)
 	var ch: float = floor(cw * CELL_RATIO)
-	_goal_d = clampf(floor(cw * GOAL_D_ROWS), 12.0, 40.0)
-	var strip: float = _goal_d + 8.0
 	var pitch: Vector2 = Vector2(COLS * cw, ROWS * ch)
-	board_wrap.custom_minimum_size = Vector2(pitch.x, pitch.y + strip)
-	board_wrap.size = board_wrap.custom_minimum_size
+	board_wrap.custom_minimum_size = pitch
+	board_wrap.size = pitch
 	board_area.custom_minimum_size = pitch
 	board_area.size = pitch
-	board_area.position = Vector2(0.0, strip if team == 1 else 0.0)   # B팀 골대는 위쪽
+	if _shake_tween == null or not _shake_tween.is_valid():
+		board_area.position = Vector2.ZERO
 	zones_view.size = pitch
-	goal_view.size = board_wrap.custom_minimum_size
-	_place_cells_goal()
 	if cw != _cell or ch != _cell_h:
 		_cell = cw
 		_cell_h = ch
 		_place_cells()
 		_rebuild_pieces()
 	zones_view.queue_redraw()
-	goal_view.queue_redraw()
 
 ## 칸(가로 c, 세로 ch) 좌표 → 픽셀
 func _cpx(col: float, row: float) -> Vector2:
@@ -403,38 +405,6 @@ func _draw_zones() -> void:
 	zones_view.draw_circle(cc, maxf(3.0, cw * 0.08), Color(1, 1, 1, 0.95))
 
 ## 골대(그물) — 골라인 바깥 띠에 흰색 기둥 + 그물 눈 (v0.8.183)
-func _draw_goal() -> void:
-	if goal_view == null or board_area == null or _goal_d <= 0.0:
-		return
-	var cw: float = _cell
-	var ch: float = _cell_h
-	var gx: float = 3.0 * cw
-	var gw: float = 3.0 * cw
-	var gy_line: float = board_area.position.y + (0.0 if team == 1 else ROWS * ch)
-	var y0: float = gy_line + 3.0 if team == 0 else gy_line - _goal_d - 3.0
-	var r := Rect2(gx, y0, gw, _goal_d)
-	goal_view.draw_rect(r, Color(0.92, 0.96, 1.0, 0.12))          # 그물 안 살짝 밝게
-	# 그물 눈 — 세로 6칸 · 가로 3줄
-	var net := Color(1, 1, 1, 0.5)
-	for i: int in range(1, 6):
-		var x: float = gx + gw * float(i) / 6.0
-		goal_view.draw_line(Vector2(x, r.position.y), Vector2(x, r.end.y), net, 1.0)
-	for j: int in range(1, 3):
-		var y: float = r.position.y + _goal_d * float(j) / 3.0
-		goal_view.draw_line(Vector2(gx, y), Vector2(gx + gw, y), net, 1.0)
-	# 골포스트(양옆 흰 기둥) + 뒤 크로스바
-	var post := Color(1, 1, 1, 0.96)
-	var pw: float = maxf(2.5, cw * 0.06)
-	var far_y: float = r.end.y if team == 0 else r.position.y
-	goal_view.draw_line(Vector2(gx, gy_line), Vector2(gx, far_y), post, pw)
-	goal_view.draw_line(Vector2(gx + gw, gy_line), Vector2(gx + gw, far_y), post, pw)
-	goal_view.draw_line(Vector2(gx, far_y), Vector2(gx + gw, far_y), post, pw)
-
-## 골대 자리 → 골대 그물이 있는 쪽(자기 골문 쪽)으로 살짝 옮긴다
-func _place_cells_goal() -> void:
-	if goal_view != null and goal_view.size != board_wrap.custom_minimum_size:
-		goal_view.size = board_wrap.custom_minimum_size
-
 func _place_cells() -> void:
 	for i: int in cell_views.size():
 		var rect: ColorRect = cell_views[i]
@@ -456,6 +426,7 @@ func _paint_cells() -> void:
 			rect.color = Color(0.16, 0.45, 0.20) if (x + row) % 2 == 0 else Color(0.14, 0.42, 0.18)
 
 func _rebuild_pieces() -> void:
+	_kill_fx()
 	for v: Variant in piece_views.values():
 		(v as Node).queue_free()
 	piece_views.clear()
@@ -464,21 +435,184 @@ func _rebuild_pieces() -> void:
 		var idx: int = int(key)
 		var variant: String = str(sprites[idx]) if idx < sprites.size() else ""
 		_add_piece_view(idx, placed[idx], variant)
+	var fx: int = _fx_idx
+	_fx_idx = -1
+	if fx >= 0 and piece_views.has(fx):
+		_play_drop_fx(fx)
 
+## v0.8.185: 보드에 놓는 말 = 픽셀 스프라이트 대신 미니 선수 카드(메인 카드 축소 — 칸 높이에 꼭 맞춘다)
 func _add_piece_view(idx: int, c: Vector2i, variant: String) -> void:
 	var r := _cell_rect(c)
+	var node: Control = null
+	var sc: float = (_cell_h - 2.0) / 336.0
+	var p: Player = _gk_player() if idx < 0 else _outfield_player(idx)
+	if p != null and ui != null and ui.has_method("make_player_card") and sc > 0.05:
+		var card: Control = ui.make_player_card(p, sc)
+		card.name = "MiniCard"
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.pivot_offset = Vector2(120.0, 168.0)      # 카드 한가운데 — 낙하·찌그러짐·반동이 제자리에서 일어난다
+		# 피벗 기준 scale 이라 화면 사각형의 한가운데 = position + pivot_offset 이 된다
+		card.position = ((r.position - board_area.global_position) + r.size * 0.5 - Vector2(120.0, 168.0)).round()
+		card.set_meta("mini_card", true)
+		node = card
+	else:
+		var tr := TextureRect.new()
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		tr.texture = _sprite_tex(variant)
+		tr.position = r.position - board_area.global_position
+		tr.size = r.size
+		node = tr
+	if idx >= 0 and idx == sel_idx:
+		node.modulate = Color(1.0, 1.0, 0.55)
+	board_area.add_child(node)
+	piece_views[idx] = node
+
+## 컨트롤의 실제 차지 사각형(피벗·scale 반영) — 보드 영역 기준. 테스트에서 말/카드 위치를 잴 때 쓴다
+static func ctrl_rect(c: Control) -> Rect2:
+	if c == null or not is_instance_valid(c):
+		return Rect2()
+	var s: Vector2 = c.scale
+	var pv: Vector2 = c.pivot_offset
+	return Rect2(c.position + Vector2(pv.x * (1.0 - s.x), pv.y * (1.0 - s.y)), c.size * s)
+
+func _outfield_player(idx: int) -> Player:
+	var outs: Array = _outfield()
+	if idx < 0 or idx >= outs.size():
+		return null
+	return outs[idx]
+
+func _gk_player() -> Player:
+	if ui == null:
+		return null
+	for p: Player in ui.tm.players:
+		if int(p.team) == team and p.is_goalkeeper():
+			return p
+	return null
+
+## v0.8.185: 카드를 내려놓을 때의 임팩트 — 위에서 꽂히며 찌그러졌다가 반동으로 돌아온다 (+ 칸 플래시 · 먼지 · 보드 흔들림)
+func _play_drop_fx(idx: int) -> void:
+	var v: Control = piece_views.get(idx)
+	if v == null or not is_instance_valid(v) or v.get_parent() != board_area:
+		return
+	if not is_visible_in_tree():
+		return
+	var base_pos: Vector2 = v.position
+	var base_scale: Vector2 = v.scale
+	var tw := create_tween()
+	_fx_tweens.append(tw)
+	v.position = base_pos + Vector2(0.0, -_cell_h * 0.95)
+	v.scale = base_scale * 1.30
+	v.rotation = deg_to_rad(-9.0)
+	v.modulate = Color(v.modulate.r, v.modulate.g, v.modulate.b, 0.0)
+	# 1) 위에서 내려 꽂힘 (0.09s) — 떨어지며 찌그러진다
+	tw.tween_property(v, "position", base_pos, 0.09).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(v, "rotation", 0.0, 0.09).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(v, "scale", base_scale * 0.80, 0.09).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(v, "modulate:a", 1.0, 0.05)
+	# 2) 반동 (0.08s) — 살짝 튀어오르며 되살아난다
+	tw.tween_property(v, "scale", base_scale * 1.12, 0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	# 3) 자리 잡기 (0.07s)
+	tw.tween_property(v, "scale", base_scale, 0.07).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_flash_cell(idx)
+	_puff_dust(idx)
+	_shake_board()
+
+func _cell_of_piece(idx: int) -> Vector2i:
+	if idx < 0:
+		return _gk_cell()
+	if placed.has(idx):
+		return placed[idx]
+	return Vector2i(-1, -1)
+
+## 놓인 칸에 흰 플래시 — 말 아래(구역선 바로 위)에 그려서 카드를 가리지 않는다
+func _flash_cell(idx: int) -> void:
+	var c: Vector2i = _cell_of_piece(idx)
+	if c.x < 0:
+		return
+	var r := _cell_rect(c)
+	var box := Rect2(r.position - board_area.global_position, r.size).grow(3.0)
+	var flash := ColorRect.new()
+	flash.name = "DropFlash"
+	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flash.color = Color(1, 1, 1, 0.85)
+	flash.position = box.position
+	flash.size = box.size
+	flash.pivot_offset = box.size * 0.5
+	board_area.add_child(flash)
+	board_area.move_child(flash, mini(zones_view.get_index() + 1, board_area.get_child_count() - 1))
+	_fx_nodes.append(flash)
+	var tw := create_tween()
+	_fx_tweens.append(tw)
+	tw.tween_property(flash, "modulate:a", 0.0, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(flash, "scale", Vector2(1.25, 1.25), 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(flash.queue_free)
+
+## 착지 먼지 — fx_dust 포핏
+func _puff_dust(idx: int) -> void:
+	var c: Vector2i = _cell_of_piece(idx)
+	if c.x < 0:
+		return
+	var tex: Texture2D = _tex_cache.get("fx_dust") as Texture2D
+	if tex == null:
+		tex = load("res://assets/soccer_sprites/fx_dust.png") as Texture2D
+		if tex != null:
+			_tex_cache["fx_dust"] = tex
+	if tex == null:
+		return
+	var r := _cell_rect(c)
+	var box := Rect2(r.position - board_area.global_position, r.size)
 	var tr := TextureRect.new()
+	tr.name = "DropDust"
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	tr.texture = _sprite_tex(variant)
-	tr.position = r.position - board_area.global_position
-	tr.size = r.size
-	if idx >= 0 and idx == sel_idx:
-		tr.modulate = Color(1.0, 1.0, 0.55)
+	tr.texture = tex
+	tr.size = Vector2(_cell * 1.5, _cell * 1.05)
+	tr.pivot_offset = tr.size * 0.5
+	tr.position = Vector2(box.get_center().x - tr.size.x * 0.5, box.end.y - tr.size.y * 0.75)
+	tr.modulate = Color(1, 1, 1, 0.9)
+	tr.scale = Vector2(0.45, 0.45)
 	board_area.add_child(tr)
-	piece_views[idx] = tr
+	board_area.move_child(tr, mini(zones_view.get_index() + 1, board_area.get_child_count() - 1))
+	_fx_nodes.append(tr)
+	var tw := create_tween()
+	_fx_tweens.append(tw)
+	tw.tween_property(tr, "scale", Vector2(1.15, 1.15), 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(tr, "modulate:a", 0.0, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(tr.queue_free)
+
+## 보드가 툭 내려앉는 흔들림
+func _shake_board() -> void:
+	if board_area == null:
+		return
+	if _shake_tween != null and _shake_tween.is_valid():
+		_shake_tween.kill()
+	board_area.position = Vector2.ZERO
+	var tw := create_tween()
+	_shake_tween = tw
+	tw.tween_property(board_area, "position", Vector2(3.0, -3.0), 0.04)
+	tw.tween_property(board_area, "position", Vector2(-2.5, 2.0), 0.04)
+	tw.tween_property(board_area, "position", Vector2(1.5, -1.0), 0.04)
+	tw.tween_property(board_area, "position", Vector2.ZERO, 0.05)
+
+func _kill_fx() -> void:
+	for t: Variant in _fx_tweens:
+		if t != null and is_instance_valid(t) and (t as Tween).is_valid():
+			(t as Tween).kill()
+	_fx_tweens.clear()
+	for n: Variant in _fx_nodes:
+		if n != null and is_instance_valid(n):
+			(n as Node).queue_free()
+	_fx_nodes.clear()
+	if _shake_tween != null and _shake_tween.is_valid():
+		_shake_tween.kill()
+	_shake_tween = null
+	if board_area != null:
+		board_area.position = Vector2.ZERO
 
 func _cell_rect(c: Vector2i) -> Rect2:
 	var row: int = _disp_row(c.y)
@@ -585,6 +719,22 @@ func _rebuild_cards() -> void:
 		slot.add_child(pos_lbl)
 		grid.add_child(slot)
 		cards.append(slot)
+	_apply_card_columns()
+
+## v0.8.185: 카드 열 수는 카드 영역 폭에 맞춰 바뀐다 (최대 5열 — 10장이 2줄)
+func _on_card_area_resized() -> void:
+	_apply_card_columns()
+
+func _apply_card_columns() -> void:
+	if grid == null or card_scroll == null:
+		return
+	var w: float = card_scroll.size.x - 8.0     # 세로 스크롤바 자리
+	if w < CARD_W:
+		return
+	var cols: int = clampi(int(floor((w + float(GAP)) / (CARD_W + float(GAP)))), 1, CARD_COLS_MAX)
+	grid.columns = cols
+	if lbl_cards != null:
+		lbl_cards.text = "선수 카드 (%d열) — 호버하면 크게 · 끌어서(또는 눌러 고른 뒤 칸을 눌러) 보드에 배치" % cols
 
 func _update_status() -> void:
 	if status_lbl == null:
@@ -683,6 +833,7 @@ func _try_place(idx: int, c: Vector2i) -> bool:
 		return false
 	placed[idx] = c
 	sel_idx = idx
+	_fx_idx = idx        # v0.8.185: _refresh_all → _rebuild_pieces 에서 임팩트 모션 재생
 	hint_lbl.text = "%s → (%d, %d) 배치 — 남은 선수 %d명." % [_role_name_by_idx(idx), c.x, c.y, 10 - placed.size()]
 	return true
 
@@ -890,15 +1041,10 @@ func _motion(pos: Vector2) -> void:
 		if pos.distance_to(_drag_press) <= 6.0:
 			return
 		_drag_on = true
-		if _drag_kind == "card":
-			_show_drag_card(_drag_idx)
-		else:
-			_show_ghost(_drag_idx)
+		# v0.8.185: 놓인 말도 카드라서, 말을 끌 때도 같은 카드가 따라온다
+		_show_drag_card(_drag_idx)
 		Input.set_default_cursor_shape(Input.CURSOR_DRAG)
-	if _drag_kind == "card":
-		_move_drag_card(pos)
-	else:
-		_move_ghost(pos)
+	_move_drag_card(pos)
 	var c: Vector2i = _cell_at(pos)
 	if c.x < 0:
 		hint_lbl.text = "보드 위 자기 진영 칸에 놓으세요."
