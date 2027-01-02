@@ -1,5 +1,7 @@
 extends Node
 ## v0.8.172: 게임 흐름 셸 — 타이틀 → 대전 설정 → (능력치 추첨 · 킥오프 · 경기) → 일시정지/환경 설정/조작법.
+## v0.8.181: 대전 설정에서 팀 박스 클릭 → 팀 세팅 화면(TeamSetupScreen — 선수 생성 + 포메이션 배치) → A·B 모두 끝나면 경기 시작.
+##  팀 세팅 중에는 board_ui 를 숨겨 두고(SetupScreen.HOLD) 선수 데이터만 채운 뒤, complete_from_team_setup() 으로 경기를 연다.
 ## v0.8.178: 대전 설정 '다음' → 능력치 추첨 화면(SetupScreen ROLL_ONLY) → 경기. 재대전은 자동 추첨 후 바로 경기.
 ## v0.8.173: 경기 종료 → 승부차기(동점) → 결과 화면 → 재대전/타이틀/종료.
 ##  경기 화면(board_ui)은 그대로 두고 그 바깥의 화면들만 이 셸이 돌린다.
@@ -14,6 +16,7 @@ var settings_screen: SettingsScreen = null
 var pause_screen: PauseScreen = null
 var shootout_screen: ShootoutScreen = null
 var result_screen: ResultScreen = null
+var team_setup: TeamSetupScreen = null
 var ui: Node = null                 # board_ui 인스턴스
 var _howto_from := "title"
 var _settings_from := "title"
@@ -41,7 +44,10 @@ func _ready() -> void:
 	result_screen = ResultScreen.new()
 	result_screen.name = "ResultScreen"
 	add_child(result_screen)
-	for s: Node in [title, mode_screen, howto, settings_screen, pause_screen, shootout_screen, result_screen]:
+	team_setup = TeamSetupScreen.new()          # v0.8.181: 팀 세팅 (선수 생성 + 포메이션 배치)
+	team_setup.name = "TeamSetupScreen"
+	add_child(team_setup)
+	for s: Node in [title, mode_screen, howto, settings_screen, pause_screen, shootout_screen, result_screen, team_setup]:
 		(s as CanvasLayer).process_mode = Node.PROCESS_MODE_ALWAYS
 
 	title.start_pressed.connect(_on_title_start)
@@ -49,7 +55,10 @@ func _ready() -> void:
 	title.settings_pressed.connect(_on_title_settings)
 	title.quit_pressed.connect(_on_quit)
 	mode_screen.back_pressed.connect(_on_mode_back)
-	mode_screen.next_pressed.connect(_on_mode_next)       # v0.8.178: 다음 → 능력치 추첨 화면
+	mode_screen.next_pressed.connect(_on_mode_next)
+	mode_screen.team_pressed.connect(_on_mode_team)        # v0.8.181: 팀 박스 클릭 → 팀 세팅 화면
+	team_setup.back_pressed.connect(_on_team_back)
+	team_setup.done_pressed.connect(_on_team_done)
 	howto.back_pressed.connect(_on_howto_back)
 	howto.start_pressed.connect(_on_howto_start)
 	settings_screen.closed.connect(_on_settings_closed)
@@ -68,7 +77,7 @@ func _ready() -> void:
 		_show_title()
 
 func _hide_all() -> void:
-	for s: CanvasLayer in [title, mode_screen, howto, settings_screen, pause_screen, shootout_screen, result_screen]:
+	for s: CanvasLayer in [title, mode_screen, howto, settings_screen, pause_screen, shootout_screen, result_screen, team_setup]:
 		s.visible = false
 
 func _show_title() -> void:
@@ -77,10 +86,14 @@ func _show_title() -> void:
 
 func _on_title_start() -> void:
 	title.visible = false
+	TeamSetupScreen.reset_results()   # v0.8.181: 새 대전 — 팀 세팅 결과 초기화
 	mode_screen.open()
 
 func _on_mode_back() -> void:
 	mode_screen.visible = false
+	if ui != null and is_instance_valid(ui):   # v0.8.181: 팀 세팅 중이던 경기 인스턴스 정리
+		ui.queue_free()
+		ui = null
 	title.open()
 
 func _on_title_howto() -> void:
@@ -124,14 +137,75 @@ func _on_settings_closed() -> void:
 func _on_quit() -> void:
 	get_tree().quit()
 
-## ── 경기 시작 ──
-## v0.8.178: 대전 설정의 '다음'은 능력치 추첨 화면을 거친다(A팀 → B팀 → 경기).
-func _on_mode_next() -> void:
-	_start_match(true)
+## ── 팀 세팅 (v0.8.181) ──
+## 대전 설정의 팀 박스 클릭 또는 '다음' → 아직 설정하지 않은 팀의 세팅 화면을 연다.
+func _on_mode_team(t: int) -> void:
+	_open_team_setup(t)
 
-## stats_roll=false — 재대전·FC_SHOT 등은 능력치를 자동 추첨해 바로 경기한다.
-func _start_match(stats_roll := false) -> void:
-	SetupScreen.ROLL_ONLY = stats_roll
+func _on_mode_next() -> void:
+	if TeamSetupScreen.both_done():
+		if not _start_pending_match():
+			_start_match()
+		return
+	if not TeamSetupScreen.is_done(0):
+		_open_team_setup(0)
+	elif not TeamSetupScreen.is_done(1):
+		_open_team_setup(1)
+
+func _open_team_setup(t: int) -> void:
+	if not _ensure_pending_match():
+		return
+	mode_screen.visible = false
+	_set_ui_pending(true)
+	team_setup.open(t, ui)
+
+func _on_team_back() -> void:
+	team_setup.visible = false
+	mode_screen.open()
+
+func _on_team_done(_t: int) -> void:
+	team_setup.visible = false
+	if TeamSetupScreen.both_done():
+		if not _start_pending_match():
+			_start_match()
+		return
+	mode_screen.open()
+
+## 팀 세팅용 경기 인스턴스 — 아직 경기를 시작하지 않고(SetupScreen.HOLD) 선수 데이터만 준비해 둔다.
+func _ensure_pending_match() -> bool:
+	if ui != null and is_instance_valid(ui):
+		return true
+	SetupScreen.HOLD = true
+	SetupScreen.ROLL_ONLY = false
+	return _instantiate_match()
+
+## 두 팀이 모두 끝났을 때 — 준비해 둔 경기 인스턴스에서 셋업을 마치고 경기를 시작한다.
+func _start_pending_match() -> bool:
+	if ui == null or not is_instance_valid(ui):
+		return false
+	var su: Node = ui.get("setup_screen")
+	if su == null:
+		return false
+	_set_ui_pending(false)
+	su.complete_from_team_setup()
+	return true
+
+## 팀 세팅 중에는 경기 화면을 숨기고 입력도 받지 않게 한다.
+func _set_ui_pending(pending: bool) -> void:
+	if ui == null or not is_instance_valid(ui):
+		return
+	ui.visible = not pending
+	ui.set_process_input(not pending)
+
+## ── 경기 시작 ──
+## 재대전·FC_SHOT 등은 능력치를 자동 추첨해 바로 경기한다 (SetupScreen SKIP_SETUP 경로).
+func _start_match(_stats_roll := false) -> void:
+	SetupScreen.HOLD = false
+	SetupScreen.ROLL_ONLY = false
+	TeamSetupScreen.reset_results()
+	_instantiate_match()
+
+func _instantiate_match() -> bool:
 	_hide_all()
 	get_tree().paused = false
 	if ui != null and is_instance_valid(ui):
@@ -140,7 +214,7 @@ func _start_match(stats_roll := false) -> void:
 	var ps := load(BOARD_SCENE) as PackedScene
 	if ps == null:
 		push_error("main.tscn 을 불러오지 못했습니다")
-		return
+		return false
 	ui = ps.instantiate()
 	add_child(ui)
 	if ui.has_signal("pause_requested"):
@@ -149,6 +223,7 @@ func _start_match(stats_roll := false) -> void:
 		ui.match_finished.connect(_on_match_finished)        # v0.8.173
 	if ui.has_signal("shootout_started_ui"):
 		ui.shootout_started_ui.connect(_on_shootout_started)  # v0.8.173
+	return true
 
 ## ── 일시정지 ──
 func _on_pause_requested() -> void:

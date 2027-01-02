@@ -18,6 +18,7 @@ var tackle_fail_streak: int = 0  # 연속 태클 실패 횟수 — 2회 연속 �
 var sent_off: bool = false     # 퇴장 시 보드에서 제거, 교체 없음
 var number: int = 0            # 등번호 (v0.8.130)
 var pname: String = ""         # 선수 애칭 (v0.8.130)
+var sprite_variant: String = "" # v0.8.181: 팀 세팅에서 무작위로 배정한 스프라이트 변형 (p1~p10, 비면 등번호 기준)
 var atk_bonus: int = 0         # v0.8.159: 능력 카드로 오른 공격력 (atk 에 이미 포함, 표시용)
 var def_bonus: int = 0         # v0.8.159: 능력 카드로 오른 수비력 (def_ 에 이미 포함, 표시용)
 

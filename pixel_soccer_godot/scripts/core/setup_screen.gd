@@ -7,6 +7,7 @@ class_name SetupScreen
 ## v0.8.179: ROLL_ONLY 흐름에 ③ 포메이션 배치 추가 — A팀 추첨 → B팀 추첨 → A팀 배치 → B팀 배치 → 경기 시작.
 ##  배치 화면은 어두운 배경·상단 배너를 숨기고 보드 오른쪽 컬럼에 선수 선택 패널을 띄운다.
 ## v0.8.180: 포메이션 배치에서 선수를 끌어서(드래그 앤 드롭) 옮길 수 있다 — 클릭 선택·이동도 그대로.
+## v0.8.181: HOLD — 팀 세팅 화면(TeamSetupScreen)이 대신 설정하는 동안 추첨·배치 UI를 내보내지 않고 기다린다.
 
 signal setup_finished
 
@@ -21,6 +22,9 @@ const STEP_PLACE := 2
 ## v0.8.178: 대전 설정 → 능력치 추첨 화면만 거친다 (A팀 → B팀 → 경기 시작).
 ##  셸(app.gd)이 경기를 띄울 때 켠다. false면 예전처럼 SKIP_SETUP 을 따른다(테스트·FC_SHOT).
 static var ROLL_ONLY := false
+## v0.8.181: 팀 세팅 화면(TeamSetupScreen)이 따로 떠 있는 동안에는 이 화면이 아무것도 하지 않고 기다린다.
+##  경기는 app.gd 가 팀 세팅을 마친 뒤 complete_from_team_setup() 으로 시작시킨다.
+static var HOLD := false
 
 var ui: Node = null                 # board_ui 참조 (tm·board·piece_nodes·상수 접근)
 var team := 0                       # 현재 설정 중 팀 (0=A/빨강, 1=B/파랑)
@@ -59,6 +63,9 @@ var sel_player: Player = null
 var _hl_node: Node2D = null
 
 func open() -> void:
+	if HOLD:
+		visible = false
+		return
 	visible = true
 	team = 0
 	step = STEP_ROLL
@@ -857,6 +864,12 @@ func _apply_rolls_to_players(t: int) -> void:
 		if p2.team == t and p2.is_goalkeeper():
 			p2.atk = 5
 			p2.def_ = 5
+
+## v0.8.181: 팀 세팅 화면에서 능력치·포메이션을 모두 정한 뒤 경기를 시작시킨다.
+func complete_from_team_setup() -> void:
+	HOLD = false
+	visible = true
+	_finish()
 
 func _finish() -> void:
 	_clear_highlight()

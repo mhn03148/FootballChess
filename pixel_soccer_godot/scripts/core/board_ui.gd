@@ -516,9 +516,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.180 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.181 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.180 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.181 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -968,6 +968,8 @@ func _make_piece(p: Player) -> Node2D:
 	var variant: String = ["p1", "p2", "p3"][p.id % 3]
 	if p.is_goalkeeper():
 		variant = "gk"
+	elif p.sprite_variant != "":   # v0.8.181: 팀 세팅 화면에서 배정한 외형이 있으면 그것을 쓴다
+		variant = p.sprite_variant
 	elif p.number >= 2:   # v0.8.132 B단계: 등번호로 외형 10종 배정 (2번→p1 … 11번→p10)
 		variant = "p%d" % mini(p.number - 1, 10)
 	var team_txt := "red" if p.team == Board.Team.A else "blue"
