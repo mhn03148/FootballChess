@@ -206,6 +206,24 @@ class EmoteBubble extends Node2D:
 				draw_line(Vector2(-6, -7.5), Vector2(6, 4.5), col, 3.0, true)
 				draw_line(Vector2(6, -7.5), Vector2(-6, 4.5), col, 3.0, true)
 
+## v0.8.188: 슛 기 모으기 고리 — 바깥에서 안으로 조여들며 금빛이 짙어진다
+class ChargeRing extends Node2D:
+	var dur := 0.5
+	var t := 0.0
+	func _ready() -> void:
+		z_index = 39
+	func _process(delta: float) -> void:
+		t += delta
+		queue_redraw()
+		if t >= dur:
+			queue_free()
+	func _draw() -> void:
+		var k: float = clampf(t / maxf(dur, 0.01), 0.0, 1.0)
+		var r: float = lerpf(76.0, 18.0, k)
+		for i: int in 3:
+			draw_arc(Vector2.ZERO, r + float(i) * 3.0, 0.0, TAU, 32, Color(1.0, 0.86, 0.35, (0.3 + 0.6 * k) * (1.0 - 0.28 * float(i))), 3.2 - float(i) * 0.7)
+		draw_circle(Vector2.ZERO, 4.0 + 6.0 * k, Color(1.0, 0.95, 0.62, 0.3 + 0.45 * k))
+
 class CardBurst extends Node2D:
 	## v0.8.144: 능력 카드 발동 버스트 — 확장하는 고리 두 겹 + 중심 섬광 (카드 색)
 	var col: Color = Color(1.0, 0.86, 0.35)
@@ -363,6 +381,12 @@ var piece_nodes := {}       # Player.id -> Node2D (말)
 var ball_marker: Node2D
 var ball_node: Node2D
 var _ball_spr: Sprite2D
+var _ball_shadow: Polygon2D = null     # v0.8.188: 공 그림자 — 포물선 높이를 보여 준다
+var _pending_shot_charge := 0.0        # v0.8.188: 이번 슛의 기 모으기 시간(초) — 첫 비행이 가져간다
+var _pending_shot_arc := 0.0           # v0.8.188: 이번 슛의 포물선 높이(px)
+var _hitstopping := false              # v0.8.188: 히트 스톱 중복 방지
+var _tremor_tween: Tween = null        # v0.8.188: 화면 진동(골 순간)
+var _tremor_home := Vector2.ZERO
 var _ball_texs: Array = []
 var _ball_frame: int = 0
 var _marker_spr: Sprite2D
@@ -512,9 +536,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(window_size_for(scr))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.187 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.188 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.187 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.188 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -1052,6 +1076,17 @@ func _build_ball() -> void:
 			_ball_spr.scale = Vector2(1.5, 1.5)
 		ball_node.add_child(_ball_spr)
 	add_child(ball_node)
+	# v0.8.188: 공 그림자 — 공이 뜨면 땅에 작게 드리워 높이를 보여 준다 (공 아래 z)
+	_ball_shadow = Polygon2D.new()
+	var shp := PackedVector2Array()
+	for i: int in 20:
+		var ang: float = TAU * float(i) / 20.0
+		shp.append(Vector2(cos(ang) * 15.0, sin(ang) * 6.0))
+	_ball_shadow.polygon = shp
+	_ball_shadow.color = Color(0, 0, 0, 0.34)
+	_ball_shadow.z_index = BALL_Z - 1
+	_ball_shadow.visible = false
+	add_child(_ball_shadow)
 	# 공 소유 표시 마커 (소유 선수 칸 모서리에 흰 공)
 	ball_marker = Node2D.new()
 	ball_marker.z_index = BALL_Z
@@ -1715,6 +1750,8 @@ func _input(event: InputEvent) -> void:
 							_emote(selected_player, "x")
 						if oc == "success":
 							swapping = true  # 모션 중 즉시 동기화 방지 (v0.8.48)
+							_hit_stop(0.04, 0.1)      # v0.8.188: 태클 성공 순간
+							_tremor(4.0, 0.18)
 							_animate_swap(selected_player, occupant)  # 태클 성공 모션 — 실제 위치 교환이 일어난 판정에서만 (v0.8.108)
 							get_tree().create_timer(0.55).timeout.connect(func() -> void:
 								# 태클 모션 종료 후 공이 태클 선수에게 날아감 (성공 시에만)
@@ -1855,6 +1892,11 @@ func _do_shot() -> void:
 		_update_info()
 		return
 
+	# v0.8.188: 슛 거리 — 멀수록 기를 오래 모으고 궤적도 더 크게 뜬다
+	var shot_goal_px: Vector2 = _cell_to_px(Vector2i(4, attacking_y))
+	var shot_dist: float = from_px.distance_to(shot_goal_px)
+	_pending_shot_charge = _charge_time(shot_dist / float(CELL))
+	_pending_shot_arc = clampf(shot_dist * 0.14, 30.0, 170.0)
 	# ① 거리 주사위 모션 확정 → ② 결과 목적지로 공 비행 → ③ 결과 연출 (v0.8.6)
 	# v0.8.151: 주사위 색 = 굴리는 팀
 	# v0.8.153 수정: 슛의 GK 저지 눈금(5 ~ 슈터 ATK 보정 상한 = '골 눈')은 슈터 성공 범위 판정이다
@@ -1872,6 +1914,8 @@ func _do_shot() -> void:
 		if res.get("goal") == true:
 			# 골 — 공이 공격 골대로 날아간 뒤 배너·포메이션 리셋
 			_fly_ball(from_px, _cell_to_px(Vector2i(4, attacking_y)), func() -> void:
+				_hit_stop(0.09, 0.04)      # v0.8.188: 골 순간 히트 스톱
+				_tremor(11.0, 0.42)        # v0.8.188: 골이 터진 슛 — 화면 진동
 				_show_result("슛", res)
 				_show_goal_banner()
 				_goal_celebration(shooter)   # v0.8.130: 득점자 세리머니
@@ -1900,10 +1944,14 @@ func _do_shot() -> void:
 				else:
 					# 차단 — 결과 수령자(수비수·GK) 칸으로 공 비행 뒤 결과 반영
 					_fly_ball(from_px, _cell_to_px(fly_to.pos), func() -> void:
+						_hit_stop(0.045, 0.1)      # v0.8.188: 슛이 막히는 순간
+						_tremor(4.0, 0.18)
 						_on_action_resolved(res)
 						_update_ball_marker()
 						_update_info())
 			else:
+				_pending_shot_charge = 0.0
+				_pending_shot_arc = 0.0
 				_on_action_resolved(res)
 				_update_info()
 	var s_seq: Array = res.get("roll_seq", [])
@@ -2804,8 +2852,17 @@ func _play_shot_rolls(seq: Array, on_done: Callable) -> void:
 ## 공 비행 모션 공용 — from→to 날아간 뒤 콜백
 ## v0.8.174: dur_override(초) > 0 이면 그 시간에 맞춰 날고, ease_out = 감속하며 도착(잡히는 공),
 ##  kick = false 면 출발 칸 발차기 모션 생략 (이어지는 구간 비행)
-func _fly_ball(from_px: Vector2, to_px: Vector2, on_done: Callable, dur_override := 0.0, ease_out := false, kick := true) -> void:
-	# 발차기 모션 — 공 비행 출발 칸의 선수가 차는 연출 (v0.8.31)
+## v0.8.188: 궤적을 포물선으로(-y 로 뜬다) · 그림자·공 크기로 높이를 표현 · 슛이면 거리에 비례해 기를 모은 뒤 찬다
+func _fly_ball(from_px: Vector2, to_px: Vector2, on_done: Callable, dur_override := 0.0, ease_out := false, kick := true, arc_h := -1.0) -> void:
+	var shot_arc: float = 0.0
+	if kick and _pending_shot_charge > 0.0:
+		var cd: float = _pending_shot_charge
+		_pending_shot_charge = 0.0
+		shot_arc = _pending_shot_arc
+		_pending_shot_arc = 0.0
+		await _charge_windup(from_px, cd)      # 기를 모은다 (거리가 멀수록 길다)
+		if not is_inside_tree():
+			return
 	if kick:
 		var _kcell: Vector2i = _px_to_cell(from_px)   # v0.8.139: 뷰 플립 반영
 		var _kp: Player = _occupant_at(_kcell)
@@ -2818,26 +2875,94 @@ func _fly_ball(from_px: Vector2, to_px: Vector2, on_done: Callable, dur_override
 	ball_node.z_index = BALL_Z
 	ball_marker.visible = false
 	ball_node.position = from_px
-	var fly_dur: float = dur_override if dur_override > 0.0 else maxf(0.15, from_px.distance_to(to_px) * 0.0025)
+	var dist: float = from_px.distance_to(to_px)
+	var fly_dur: float = dur_override if dur_override > 0.0 else maxf(0.15, dist * 0.0025)
+	# 포물선 높이 — 슛은 지정값(_pending_shot_arc), 그 밖에는 거리에 비례한 낮은 탄
+	var arc: float = arc_h
+	if arc < 0.0:
+		arc = shot_arc if shot_arc > 0.0 else clampf(dist * 0.05, 8.0, 60.0)
+	if _ball_shadow != null:
+		_ball_shadow.visible = arc >= 6.0
+		_ball_shadow.position = from_px + Vector2(0, 14)
+		_ball_shadow.scale = Vector2.ONE
+		_ball_shadow.modulate = Color(1, 1, 1, 0.34)
 	var fly := create_tween()
-	if ease_out:
-		fly.tween_property(ball_node, "position", to_px, fly_dur) \
-			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	else:
-		fly.tween_property(ball_node, "position", to_px, fly_dur) \
-			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	fly.tween_method(func(t: float) -> void:
+		var p: Vector2 = from_px.lerp(to_px, t)
+		var hh: float = 4.0 * arc * t * (1.0 - t)
+		ball_node.position = p - Vector2(0, hh)
+		if _ball_shadow != null and _ball_shadow.visible:
+			_ball_shadow.position = p + Vector2(0, 14)
+			var k: float = 1.0 - (hh / maxf(arc, 1.0)) * 0.5
+			_ball_shadow.scale = Vector2(k, k)
+			_ball_shadow.modulate.a = 0.34 * k
+	, 0.0, 1.0, fly_dur).set_trans(Tween.TRANS_QUAD if ease_out else Tween.TRANS_SINE).set_ease(Tween.EASE_OUT if ease_out else Tween.EASE_IN_OUT)
 	# 공이 굴러가는 모션 — 이동 거리에 비례해 회전 (v0.8.32)
 	if _ball_spr != null:
 		var roll := create_tween()
-		roll.tween_property(_ball_spr, "rotation", _ball_spr.rotation + from_px.distance_to(to_px) / 9.0, fly_dur) \
+		roll.tween_property(_ball_spr, "rotation", _ball_spr.rotation + dist / 9.0, fly_dur) \
 			.set_trans(Tween.TRANS_LINEAR)
 	fly.tween_callback(func() -> void:
 		ball_flying = false
 		ball_node.z_index = BALL_Z
 		ball_node.visible = false
+		if _ball_shadow != null:
+			_ball_shadow.visible = false
 		if _ball_spr != null:
 			_ball_spr.rotation = 0.0
 		on_done.call())
+
+## v0.8.188: 슛 기 모으기 시간 — 거리(칸)가 멀수록 길다 (짧으면 바로 찬다)
+func _charge_time(dist_cells: float) -> float:
+	return clampf(0.2 + dist_cells * 0.07, 0.24, 1.0)
+
+## v0.8.188: 슛 기 모으기 — 발밑에 기가 모이는 금빛 고리 + 슈터 떨림, 끝나면 번쩍
+func _charge_windup(from_px: Vector2, dur: float) -> void:
+	var p: Player = _occupant_at(_px_to_cell(from_px))
+	if p != null:
+		var nd: Node2D = piece_nodes.get(p.id)
+		if nd != null and not nd.has_meta("anim"):
+			var base_x: float = nd.position.x
+			var n: int = int(max(3.0, round(dur / 0.06)))
+			var sh := create_tween()
+			for i: int in n:
+				var amp: float = 1.5 + 3.0 * float(i) / float(n)
+				sh.tween_property(nd, "position:x", base_x + (amp if i % 2 == 0 else -amp), dur / float(n) * 0.5)
+				sh.tween_property(nd, "position:x", base_x, dur / float(n) * 0.5)
+	var ring := ChargeRing.new()
+	ring.name = "ChargeRing"
+	ring.position = from_px
+	ring.dur = dur
+	add_child(ring)
+	await get_tree().create_timer(dur).timeout
+	if is_instance_valid(ring):
+		ring.queue_free()
+	_spawn_hit_fx(from_px)
+
+## v0.8.188: 히트 스톱 — 짧은 순간 시간을 거의 멈춰 타격을 강조한다 (실제 시간 기준)
+func _hit_stop(dur := 0.05, slow := 0.05) -> void:
+	if _hitstopping:
+		return
+	_hitstopping = true
+	var base: float = Settings.speed_scale()
+	Engine.time_scale = base * slow
+	await get_tree().create_timer(dur, true, false, true).timeout
+	Engine.time_scale = base
+	_hitstopping = false
+
+## v0.8.188: 화면 진동 — 골이 터진 순간 판 전체를 흔든다 (점점 잦아들며 제자리로)
+func _tremor(amp := 8.0, dur := 0.35) -> void:
+	if _tremor_tween != null and _tremor_tween.is_valid():
+		_tremor_tween.kill()
+	else:
+		_tremor_home = position
+	_tremor_tween = create_tween()
+	var n: int = int(max(3.0, round(dur / 0.03)))
+	for i: int in n:
+		var k: float = 1.0 - float(i) / float(n)
+		var off := Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * amp * k
+		_tremor_tween.tween_property(self, "position", _tremor_home + off, dur / float(n)).set_trans(Tween.TRANS_SINE)
+	_tremor_tween.tween_property(self, "position", _tremor_home, 0.05)
 
 ## 공 소실 체크 — 공이 상대 팀에게 넘어갔으면 즉시 턴 전환 (v0.8.3: §9 태클·§7 차단)
 func _end_turn_if_ball_stolen(msg: String = "공을 뺏겼습니다 — 상대 턴") -> void:
@@ -2866,6 +2991,7 @@ func _apply_dribble_result(att: Player, dfn: Player, eye: int, success: bool, au
 			else:
 				_show_result("드리블 성공", { "eye": eye, "message": "눈 %d — 위치 교환 성공" % eye })
 			_emote(att, "star")
+			_hit_stop(0.035, 0.12)     # v0.8.188: 드리블 성공 순간
 			_spin(att)
 			_animate_swap(att, dfn)
 		else:
@@ -3628,6 +3754,11 @@ func _rec_turn(team: int, turn_no: int) -> void:
 
 ## 슛존 밖 슛 — 공이 공격 골대를 향해 날아가다 골포스트 옆으로 빗겨 나가는 모션 (v0.8.6)
 func _animate_shot_wide(from_px: Vector2, attacking_y: int, on_done: Callable) -> void:
+	if _pending_shot_charge > 0.0:
+		var cd: float = _pending_shot_charge
+		_pending_shot_charge = 0.0
+		_pending_shot_arc = 0.0
+		await _charge_windup(from_px, cd)
 	ball_flying = true
 	ball_node.visible = true
 	ball_node.z_index = BALL_Z
@@ -3986,6 +4117,8 @@ func _gk_save_catch(from_px: Vector2, dest_px: Vector2, gk: Player, save_cell: V
 			_on_action_resolved(res)
 			_update_ball_marker()
 			_update_info()
+		_pending_shot_charge = 0.0
+		_pending_shot_arc = 0.0
 		_fly_ball(from_px, dest_px, done_nj, 0.0, false, false)
 		return
 	# v0.8.171: 세이브 직후 공 데이터 위치도 GK 가 다이빙해 들어갈 칸으로 — 공 마커가
@@ -3993,6 +4126,9 @@ func _gk_save_catch(from_px: Vector2, dest_px: Vector2, gk: Player, save_cell: V
 	if stay and tm != null and tm.ball != null and tm.ball.owner == gk:
 		tm.ball.pos = save_cell
 	var caught := func() -> void:
+		# v0.8.188: 선방 — 잡는 순간 짧은 히트 스톱 + 작은 진동
+		_hit_stop(0.05, 0.08)
+		_tremor(5.0, 0.2)
 		# 잡았다 — 남은 눕기·일어서기가 끝날 때까지 기다린다 (v0.8.153: 타이머 경합 방지)
 		var t_wait: float = 0.0
 		while _gk_jumping and t_wait < dur + 1.0:
