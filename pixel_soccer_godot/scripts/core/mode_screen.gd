@@ -1,14 +1,17 @@
 extends MenuScreen
 class_name ModeScreen
 ## v0.8.172: 대전 설정 — 2인 대전(한 화면), 팀 배정(A 빨강 · B 파랑).
-## v0.8.181: A팀/B팀 박스를 누르면 그 팀의 '팀 세팅 화면'(TeamSetupScreen — 선수 생성 + 포메이션 배치)이 열린다.
+## v0.8.181: A팀/B팀 박스를 누르면 같은 화면의 팀 박스 아래에 그 팀의 '팀 세팅 패널'(TeamSetupPanel — 선수 생성 + 포메이션 배치)이 펼쳐진다 (화면 이동 없음).
 ##  안내 문구 패널은 없앴다 — 박스 안의 상태 줄과 아래 한 줄 안내만 남긴다.
 ##  두 팀이 모두 설정을 마치면 '다음' 버튼으로 경기를 시작한다.
+## v0.8.182: 화면 이동 없이 — 박스 아래 남는 공간에 팀 세팅 패널(TeamSetupPanel)이 펼쳐진다.
+##  박스 클릭 = 그 팀 패널 열기(다시 클릭하면 접기) · 한 팀을 마치면 다른 팀 패널로 넘어가고 · 둘 다 끝나면 팀 완료 신호.
 ##  vs COM · 팀 색 4종 선택은 아직 없다(준비 중으로 표시).
 
 signal back_pressed
 signal next_pressed
 signal team_pressed(team: int)
+signal team_done(team: int)      # v0.8.182: 양 팀 세팅이 모두 끝났을 때 (app 이 경기를 시작)
 
 const TEAM_COLORS: Array = [Color("d22c2b"), Color("2f72d8")]
 const TEAM_TITLES: Array = ["A팀 (아래 진영 · 선공)", "B팀 (위 진영 · 후공)"]
@@ -17,6 +20,9 @@ const TEAM_COLOR_NAMES: Array = ["빨강", "파랑"]
 var _boxes: Array = []          # PanelContainer ×2
 var _status_lbls: Array = []    # Label ×2
 var _next_btn: Button = null
+var panel: TeamSetupPanel = null   # v0.8.182: 박스 아래 남는 공간의 팀 세팅 패널
+var ui_ref: Node = null            # 팀 세팅용 경기 인스턴스 (app 이 넘겨준다)
+var active_team := -1              # 지금 펼쳐진 팀 (-1 = 닫힘)
 
 func _ready() -> void:
 	layer = 60
@@ -62,9 +68,14 @@ func _build() -> void:
 	teams.add_child(vs)
 	teams.add_child(_team_box(1))
 
-	var sp_top := Control.new()
-	sp_top.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col.add_child(sp_top)
+	# v0.8.182: 팀 세팅 패널 — 박스 아래 남는 공간에 펼쳐진다 (화면 이동 없음)
+	panel = TeamSetupPanel.new()
+	panel.name = "TeamSetupPanel"
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.visible = false
+	panel.done_pressed.connect(_on_panel_done)
+	col.add_child(panel)
 
 	var foot := HBoxContainer.new()
 	foot.alignment = BoxContainer.ALIGNMENT_BEGIN
@@ -81,8 +92,8 @@ func _build() -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(14, 0)
 	foot.add_child(gap)
-	_next_btn = make_button("다음 · 팀 설정 →", Vector2(260, 46), true, 17)
-	_next_btn.pressed.connect(func() -> void: next_pressed.emit())
+	_next_btn = make_button("다음 · 팀 설정 →", Vector2(280, 46), true, 17)
+	_next_btn.pressed.connect(_on_next_pressed)
 	foot.add_child(_next_btn)
 
 func _team_box(t: int) -> PanelContainer:
@@ -134,23 +145,73 @@ func _hover_box(t: int, on: bool) -> void:
 	if sb != null:
 		sb.border_color = GOLD if on else (TEAM_COLORS[t] as Color)
 
-## 박스 상태 표시 — 각 팀 설정이 끝났는지 (v0.8.181)
+## 박스 상태 표시 — 각 팀 설정이 끝났는지·지금 펼쳐진 팀인지 (v0.8.181 · v0.8.182)
 func _refresh_boxes() -> void:
+	var p_open: bool = panel != null and panel.visible and active_team >= 0
 	for t: int in 2:
 		if t >= _status_lbls.size():
 			continue
 		var lbl: Label = _status_lbls[t]
-		if TeamSetupScreen.is_done(t):
+		var box: Control = _boxes[t]
+		var sb: StyleBoxFlat = box.get_meta("sb")
+		if p_open and active_team == t:
+			lbl.text = "설정 중 — 클릭하면 접기"
+			lbl.add_theme_color_override("font_color", GOLD)
+			if sb != null:
+				sb.border_color = GOLD
+		elif TeamSetupPanel.is_done(t):
 			lbl.text = "✓ 설정 완료 — 클릭해서 다시 설정"
 			lbl.add_theme_color_override("font_color", Color("7fd6a0"))
+			if sb != null:
+				sb.border_color = TEAM_COLORS[t] as Color
 		else:
 			lbl.text = "클릭해서 선수 세팅 →"
 			lbl.add_theme_color_override("font_color", GOLD_L)
+			if sb != null:
+				sb.border_color = TEAM_COLORS[t] as Color
 	if _next_btn != null:
-		_next_btn.text = "경기 시작 ▶" if TeamSetupScreen.both_done() else "다음 · 팀 설정 →"
+		if p_open:
+			if active_team == 0 and not TeamSetupPanel.is_done(1):
+				_next_btn.text = "다음 · B팀 세팅 ▶"
+			else:
+				_next_btn.text = "경기 시작 ▶" if TeamSetupPanel.both_done() else "다음 ▶"
+		else:
+			_next_btn.text = "경기 시작 ▶" if TeamSetupPanel.both_done() else "다음 · 팀 설정 →"
+
+## 팀 세팅 패널 펼치기 (app.gd 가 팀 세팅용 경기 인스턴스를 준비한 뒤 호출)
+func show_team(t: int, ui_node: Node) -> void:
+	visible = true                    # 경기 인스턴스를 만들며 숨겨졌을 수 있다 (_hide_all)
+	ui_ref = ui_node
+	active_team = t
+	panel.open(t, ui_node)
+	_refresh_boxes()
+
+func _close_panel() -> void:
+	panel.visible = false
+	active_team = -1
+	_refresh_boxes()
+
+## 한 팀 완료 — 상대 팀이 아직이면 그 팀 세팅을 이어서, 둘 다 끝났으면 app 에게 알린다
+func _on_panel_done(t: int) -> void:
+	if TeamSetupPanel.is_done(1 - t):
+		_refresh_boxes()
+		team_done.emit(t)
+		return
+	active_team = 1 - t
+	panel.open(1 - t, ui_ref)
+	_refresh_boxes()
+
+func _on_next_pressed() -> void:
+	if panel != null and panel.visible and active_team >= 0:
+		panel._on_next()
+		return
+	next_pressed.emit()
 
 func open() -> void:
 	visible = true
+	active_team = -1
+	if panel != null:
+		panel.visible = false
 	_refresh_boxes()
 
 func _input(event: InputEvent) -> void:
@@ -165,6 +226,9 @@ func _input(event: InputEvent) -> void:
 		for t: int in _boxes.size():
 			var box: Control = _boxes[t]
 			if box.is_visible_in_tree() and box.get_global_rect().has_point(mb.position):
-				team_pressed.emit(t)
+				if panel != null and panel.visible and active_team == t:
+					_close_panel()          # 열려 있는 팀 박스를 다시 누르면 접기 (v0.8.182)
+				else:
+					team_pressed.emit(t)
 				get_viewport().set_input_as_handled()
 				return

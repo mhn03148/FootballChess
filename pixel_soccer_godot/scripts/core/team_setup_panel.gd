@@ -1,59 +1,70 @@
-extends MenuScreen
-class_name TeamSetupScreen
-## v0.8.181: 팀 세팅 화면 — 한 팀의 '선수 능력치 생성'과 '포메이션 배치'를 한 화면에서 한다.
-##  왼쪽: 자기 진영 절반 보드(9×8) · 오른쪽: 선수 카드 3열 + [선수 생성] 버튼.
-##  [선수 생성] 을 누르면 선수 카드가 만들어지고(이미지 + 랜덤 ATK·DEF), 카드/말을 끌어다(또는 눌러 고른 뒤 칸을 눌러) 배치한다.
-##  A팀 → B팀 각각 마치면 app.gd 가 board_ui(경기)를 시작시킨다.
+extends PanelContainer
+class_name TeamSetupPanel
+## v0.8.182: 대전 설정 화면 안에 펼쳐지는 팀 세팅 패널 (화면 이동 없음 — 팀 박스 아래 남는 공간에 표시).
+##  왼쪽: 자기 진영 절반 보드(9×8) · 오른쪽: 선수 카드 3열 + [선수 생성].
+##  선수 카드는 메인 화면에서 쓰는 선수 카드(board_ui.make_player_card)를 축소해 그대로 쓴다 — 생성 전에는 능력 카드 뒷면.
+##  A팀 → B팀 각각 마치면 ModeScreen 이 app.gd 에 알려 경기를 시작한다(양 팀 완료 시).
 
-signal back_pressed
 signal done_pressed(team: int)
 
-const ROWS := 8
 const COLS := 9
-const CELL_MAX := 112.0
-const CARD_W := 158
-const CARD_H := 124
+const ROWS := 8
+const CELL_MAX := 96.0
+const CARD_SCALE := 0.62
+const CARD_W := 148.8            # 240 × 0.62
+const CARD_H := 208.3            # 336 × 0.62
+const GAP := 8
 
-## 팀별 확정 결과 — app.gd 가 다시 열거나, 대전 설정 화면이 완료 표시를 읽는다.
+const GOLD := Color("f4c43c")
+const GOLD_L := Color("ffe996")
+const TEXT := Color("eef0f6")
+const DIM := Color("9aa0b8")
+const MUTED := Color("7f87a0")
+const CREAM := Color("f4f0de")
+const BTN := Color("1c2238")
+const BTN_HOVER := Color("2b3558")
+const INK := Color("141016")
+const PANEL_BD := Color("2b3046")
+const TEAM_COLORS: Array = [Color("d22c2b"), Color("2f72d8")]
+
+## 팀별 확정 결과 — 팀 박스 완료 표시·재진입 복원용.
 ##  team(int) -> { "atk": [10], "def": [10], "pos": [10 Vector2i(절대 좌표)], "sprite": [10 String] }
 static var RESULTS: Dictionary = {}
 
-var ui: Node = null                  # board_ui (선수 데이터·이름·등번호)
-var team := 0                        # 0=A(빨강) / 1=B(파랑)
-var generated := false               # 선수 생성 완료 여부
-var atk_vals: Array = []             # 야수 10명 ATK (idx 순)
-var def_vals: Array = []             # 야수 10명 DEF
-var sprites: Array = []              # 야수 10명 스프라이트 변형 (p1~p10 무작위)
-var placed: Dictionary = {}          # 야수 idx -> Vector2i (보드 절대 좌표)
-var sel_idx := -1                    # 선택된 야수 idx
+var ui: Node = null
+var team := 0
+var generated := false
+var atk_vals: Array = []
+var def_vals: Array = []
+var sprites: Array = []
+var placed: Dictionary = {}       # 야수 idx -> Vector2i (보드 절대 좌표)
+var sel_idx := -1
 
-var crumb_lbl: Label = null
 var title_lbl: Label = null
-var board_frame: PanelContainer = null
-var board_area: Control = null
-var cell_views: Array = []           # ColorRect 72개 (9×8)
-var piece_views: Dictionary = {}     # idx -> TextureRect · -1 = GK
-var cards: Array = []                # PanelContainer 10장
-var grid: GridContainer = null
-var btn_generate: Button = null
-var btn_next: Button = null
-var btn_back: Button = null
 var status_lbl: Label = null
 var hint_lbl: Label = null
+var btn_generate: Button = null
+var board_frame: PanelContainer = null
+var board_area: Control = null
+var cell_views: Array = []
+var piece_views: Dictionary = {}   # idx -> TextureRect · -1 = GK
+var cards: Array = []              # 슬롯 Control 10개
+var grid: GridContainer = null
 var ghost: TextureRect = null
-var _cell := 56.0
+var hover_rect: ColorRect = null   # 드래그 중 커서가 가리키는 칸 표시 (초록 = 놓을 수 있음 · 빨강 = 못 놓음)
+var _cell := 44.0
 var _tex_cache: Dictionary = {}
-var _drag_kind := ""                 # "" | "card" | "piece"
+var _drag_kind := ""
 var _drag_idx := -1
 var _drag_press := Vector2.ZERO
 var _drag_on := false
 
 func _ready() -> void:
-	layer = 60
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
 	_build()
 
-# ── 정적 상태 (app.gd · ModeScreen 이 읽는다) ──
+# ── 정적 상태 ──
 static func reset_results() -> void:
 	RESULTS.clear()
 
@@ -65,7 +76,6 @@ static func both_done() -> bool:
 
 # ── 열기 ──
 func open(t: int, ui_node: Node = null) -> void:
-	visible = true
 	team = t
 	if ui_node != null:
 		ui = ui_node
@@ -77,24 +87,14 @@ func open(t: int, ui_node: Node = null) -> void:
 	sel_idx = -1
 	_tex_cache.clear()
 	if RESULTS.has(t):
-		_restore(int(t))
-	_paint_cells()          # 팀마다 골대 칸(색)이 위/아래로 달라진다
+		_restore(t)
+	_apply_style()
+	_paint_cells()
 	_place_cells()
-	_update_header()
+	hint_lbl.text = "선수 카드를 생성하고 보드에 배치하세요." if not generated else "이전 세팅을 불러왔습니다 — 다시 생성하거나 이어서 배치하세요."
 	_refresh_all()
+	visible = true
 	_layout_board.call_deferred()
-
-## 칸 색 — 골대(GK 자리) 칸만 금색으로 표시 (팀 A = 아래쪽, 팀 B = 위쪽)
-func _paint_cells() -> void:
-	var gk: Vector2i = _gk_cell()
-	for i: int in cell_views.size():
-		var rect: ColorRect = cell_views[i]
-		var x: int = i % COLS
-		var row: int = i / COLS
-		if x == gk.x and _abs_y(row) == gk.y:
-			rect.color = Color(0.95, 0.72, 0.24, 0.55)
-		else:
-			rect.color = Color(0.16, 0.45, 0.20) if (x + row) % 2 == 0 else Color(0.14, 0.42, 0.18)
 
 func _restore(t: int) -> void:
 	var r: Dictionary = RESULTS[t]
@@ -108,33 +108,50 @@ func _restore(t: int) -> void:
 		if v.x >= 0 and v.y >= 0:
 			placed[i] = v
 
+func _apply_style() -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("0d1324")
+	sb.border_color = TEAM_COLORS[team] as Color
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(8)
+	sb.content_margin_left = 12.0
+	sb.content_margin_right = 12.0
+	sb.content_margin_top = 8.0
+	sb.content_margin_bottom = 8.0
+	add_theme_stylebox_override("panel", sb)
+	var nm: String = "A팀 (빨강)" if team == 0 else "B팀 (파랑)"
+	if title_lbl != null:
+		title_lbl.text = "%s — 선수 세팅" % nm
+
 # ── 화면 구성 ──
 func _build() -> void:
-	build_root()
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	for side: String in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 24)
-	root.add_child(margin)
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 8)
-	margin.add_child(col)
-	# 머리글
-	var header := VBoxContainer.new()
-	header.add_theme_constant_override("separation", 0)
-	col.add_child(header)
-	crumb_lbl = make_label("대전 설정 › 팀 세팅", 13, MUTED)
-	header.add_child(crumb_lbl)
-	title_lbl = make_label("팀 세팅", 28, GOLD_L)
-	header.add_child(title_lbl)
-	# 본문 (왼쪽 보드 · 오른쪽 카드)
+	col.add_theme_constant_override("separation", 6)
+	add_child(col)
+	# 머리줄 — 제목 · 상태 · [선수 생성]
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	col.add_child(head)
+	title_lbl = _label("", 18, GOLD_L)
+	head.add_child(title_lbl)
+	status_lbl = _label("", 13, DIM, HORIZONTAL_ALIGNMENT_LEFT, true)
+	status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(status_lbl)
+	btn_generate = _button("선수 생성", Vector2(150, 38), true, 16)
+	btn_generate.pressed.connect(_generate)
+	head.add_child(btn_generate)
+	# 본문 — 왼쪽 보드 · 오른쪽 카드
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 18)
+	body.add_theme_constant_override("separation", 14)
 	col.add_child(body)
 	_build_left(body)
 	_build_right(body)
-	_build_footer(col)
+	# 아래 힌트
+	hint_lbl = _label("", 13, GOLD_L, HORIZONTAL_ALIGNMENT_LEFT, true)
+	hint_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	col.add_child(hint_lbl)
 	# 드래그 고스트 (맨 위)
 	ghost = TextureRect.new()
 	ghost.visible = false
@@ -143,16 +160,18 @@ func _build() -> void:
 	ghost.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	ghost.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	ghost.modulate = Color(1, 1, 1, 0.85)
+	ghost.z_as_relative = false
 	ghost.z_index = 100
-	root.add_child(ghost)
+	ghost.top_level = true      # PanelContainer 의 자동 배치에서 제외 (안 하면 패널 크기로 늘어나 거대 스프라이트가 된다)
+	add_child(ghost)
 
 func _build_left(body: HBoxContainer) -> void:
 	var left := VBoxContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left.add_theme_constant_override("separation", 6)
+	left.add_theme_constant_override("separation", 4)
 	body.add_child(left)
-	left.add_child(make_label("포메이션 보드 — 자기 진영 9×8 (골대 쪽이 자기 진영 끝)", 14, DIM))
-	board_frame = make_panel(PANEL_BD, 2, 10, 8)
+	left.add_child(_label("포메이션 보드 — 자기 진영 9×8 (골대 쪽이 자기 진영 끝)", 12, DIM))
+	board_frame = _panel_style(PANEL_BD, 2, 8)
 	board_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(board_frame)
 	var center := CenterContainer.new()
@@ -163,7 +182,6 @@ func _build_left(body: HBoxContainer) -> void:
 	board_area.custom_minimum_size = Vector2(COLS, ROWS) * _cell
 	center.add_child(board_area)
 	board_frame.resized.connect(_layout_board)
-	# 칸 72개 (9×8)
 	for row: int in ROWS:
 		for x: int in COLS:
 			var rect := ColorRect.new()
@@ -171,28 +189,23 @@ func _build_left(body: HBoxContainer) -> void:
 			rect.color = Color(0.16, 0.45, 0.20) if (x + row) % 2 == 0 else Color(0.14, 0.42, 0.18)
 			board_area.add_child(rect)
 			cell_views.append(rect)
-	# 골대 표시 (GK 자리)
-	var goal_lbl := make_label("골대", 12, Color(0.85, 0.62, 0.2))
+	var goal_lbl := _label("골대", 11, Color(0.85, 0.62, 0.2))
 	goal_lbl.name = "GoalMark"
 	goal_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	board_area.add_child(goal_lbl)
+	hover_rect = ColorRect.new()
+	hover_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hover_rect.visible = false
+	hover_rect.color = Color(1.0, 0.9, 0.35, 0.35)
+	hover_rect.z_index = 5
+	board_area.add_child(hover_rect)
 
 func _build_right(body: HBoxContainer) -> void:
 	var right := VBoxContainer.new()
-	right.custom_minimum_size = Vector2(516, 0)
-	right.add_theme_constant_override("separation", 8)
+	right.custom_minimum_size = Vector2(CARD_W * 3.0 + GAP * 2.0 + 24.0, 0)
+	right.add_theme_constant_override("separation", 4)
 	body.add_child(right)
-	var gen_row := HBoxContainer.new()
-	gen_row.add_theme_constant_override("separation", 12)
-	right.add_child(gen_row)
-	btn_generate = make_button("선수 생성", Vector2(190, 44), true, 18)
-	btn_generate.pressed.connect(_generate)
-	gen_row.add_child(btn_generate)
-	status_lbl = make_label("", 14, DIM, HORIZONTAL_ALIGNMENT_LEFT, true)
-	status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	status_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	gen_row.add_child(status_lbl)
-	right.add_child(make_label("선수 카드 (3열) — 카드를 끌어다(또는 눌러 고른 뒤 칸을 눌러) 보드에 배치", 14, DIM))
+	right.add_child(_label("선수 카드 (3열) — 카드를 끌어다(또는 눌러 고른 뒤 칸을 눌러) 보드에 배치", 12, DIM))
 	var sc := ScrollContainer.new()
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -202,41 +215,70 @@ func _build_right(body: HBoxContainer) -> void:
 	sc.add_child(wrap)
 	grid = GridContainer.new()
 	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
+	grid.add_theme_constant_override("h_separation", GAP)
+	grid.add_theme_constant_override("v_separation", GAP)
 	wrap.add_child(grid)
 
-func _build_footer(col: VBoxContainer) -> void:
-	var foot := HBoxContainer.new()
-	foot.add_theme_constant_override("separation", 12)
-	col.add_child(foot)
-	btn_back = make_button("← 대전 설정으로", Vector2(200, 46), false, 17)
-	btn_back.pressed.connect(func() -> void: back_pressed.emit())
-	foot.add_child(btn_back)
-	hint_lbl = make_label("", 14, GOLD_L, HORIZONTAL_ALIGNMENT_LEFT, true)
-	hint_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hint_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	foot.add_child(hint_lbl)
-	btn_next = make_button("다음 ▶", Vector2(220, 46), true, 17)
-	btn_next.pressed.connect(_on_next)
-	foot.add_child(btn_next)
+func _label(text: String, fs: int, col: Color = TEXT, align: int = HORIZONTAL_ALIGNMENT_LEFT, wrap: bool = false) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", fs)
+	l.add_theme_color_override("font_color", col)
+	l.horizontal_alignment = align
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wrap else TextServer.AUTOWRAP_OFF
+	return l
 
-func _update_header() -> void:
-	if title_lbl == null:
-		return
-	var nm: String = "A팀 (빨강)" if team == 0 else "B팀 (파랑)"
-	crumb_lbl.text = "대전 설정 › %s 세팅" % ("A팀" if team == 0 else "B팀")
-	title_lbl.text = "%s — 선수 세팅" % nm
+func _button(text: String, sz: Vector2, gold: bool = false, fs: int = 16) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = sz
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", fs)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = GOLD if gold else BTN
+	normal.border_color = Color("f8ee4e") if gold else GOLD
+	normal.set_border_width_all(2)
+	normal.set_corner_radius_all(6)
+	normal.content_margin_left = 10.0
+	normal.content_margin_right = 10.0
+	normal.content_margin_top = 5.0
+	normal.content_margin_bottom = 5.0
+	var hover: StyleBoxFlat = normal.duplicate()
+	hover.bg_color = Color("ffe066") if gold else BTN_HOVER
+	var pressed: StyleBoxFlat = normal.duplicate()
+	pressed.bg_color = Color("e0b02c") if gold else Color("151a2c")
+	b.add_theme_stylebox_override("normal", normal)
+	b.add_theme_stylebox_override("hover", hover)
+	b.add_theme_stylebox_override("pressed", pressed)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.add_theme_color_override("font_color", INK if gold else TEXT)
+	b.add_theme_color_override("font_hover_color", INK if gold else TEXT)
+	b.add_theme_color_override("font_pressed_color", INK if gold else TEXT)
+	return b
+
+func _panel_style(border: Color, bw: int = 2, pad: int = 8) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("101728")
+	sb.border_color = border
+	sb.set_border_width_all(bw)
+	sb.set_corner_radius_all(6)
+	sb.content_margin_left = float(pad)
+	sb.content_margin_right = float(pad)
+	sb.content_margin_top = float(pad)
+	sb.content_margin_bottom = float(pad)
+	p.add_theme_stylebox_override("panel", sb)
+	return p
 
 # ── 보드 배치·그리기 ──
 func _layout_board() -> void:
 	if board_frame == null or board_area == null:
 		return
-	var avail: Vector2 = board_frame.size - Vector2(24, 24)
+	var avail: Vector2 = board_frame.size - Vector2(20, 20)
 	if avail.x < 60.0 or avail.y < 60.0:
 		return
 	var c: float = floor(min(avail.x / float(COLS), avail.y / float(ROWS)))
-	c = clampf(c, 24.0, CELL_MAX)
+	c = clampf(c, 22.0, CELL_MAX)
 	board_area.custom_minimum_size = Vector2(COLS, ROWS) * c
 	if c != _cell:
 		_cell = c
@@ -252,7 +294,19 @@ func _place_cells() -> void:
 		rect.size = Vector2(_cell, _cell)
 	var gm: Label = board_area.get_node_or_null("GoalMark") as Label
 	if gm != null:
-		gm.position = Vector2(_gk_cell().x, _disp_row(_gk_cell().y)) * _cell + Vector2(4, 2)
+		gm.position = Vector2(_gk_cell().x, _disp_row(_gk_cell().y)) * _cell + Vector2(4, 1)
+
+## 칸 색 — 골대(GK 자리) 칸만 금색으로 (팀 A = 아래쪽 · 팀 B = 위쪽)
+func _paint_cells() -> void:
+	var gk: Vector2i = _gk_cell()
+	for i: int in cell_views.size():
+		var rect: ColorRect = cell_views[i]
+		var x: int = i % COLS
+		var row: int = i / COLS
+		if x == gk.x and _abs_y(row) == gk.y:
+			rect.color = Color(0.95, 0.72, 0.24, 0.55)
+		else:
+			rect.color = Color(0.16, 0.45, 0.20) if (x + row) % 2 == 0 else Color(0.14, 0.42, 0.18)
 
 func _rebuild_pieces() -> void:
 	for v: Variant in piece_views.values():
@@ -328,12 +382,11 @@ func _role_name_by_idx(idx: int) -> String:
 
 # ── 카드·상태 표시 ──
 func _refresh_all() -> void:
-	_update_header()
 	_rebuild_cards()
 	_rebuild_pieces()
 	_update_status()
-	_update_next()
 
+## 선수 카드 자리 — 생성 전 = 능력 카드 뒷면(미생성), 생성 후 = 메인 화면 선수 카드를 축소한 카드
 func _rebuild_cards() -> void:
 	for c: Node in grid.get_children():
 		grid.remove_child(c)
@@ -341,71 +394,58 @@ func _rebuild_cards() -> void:
 	cards.clear()
 	var outs: Array = _outfield()
 	for i: int in outs.size():
-		var p: Player = outs[i]
-		var card := PanelContainer.new()
-		card.custom_minimum_size = Vector2(CARD_W, CARD_H)
-		var sb := StyleBoxFlat.new()
-		var is_sel: bool = i == sel_idx
-		sb.bg_color = BTN_HOVER if is_sel else BTN
-		sb.border_color = GOLD if is_sel else (Color("3f9a62") if placed.has(i) else PANEL_BD)
-		sb.set_border_width_all(3 if is_sel else 2)
-		sb.set_corner_radius_all(8)
-		sb.content_margin_left = 8.0
-		sb.content_margin_right = 8.0
-		sb.content_margin_top = 6.0
-		sb.content_margin_bottom = 6.0
-		card.add_theme_stylebox_override("panel", sb)
-		var v := VBoxContainer.new()
-		v.add_theme_constant_override("separation", 2)
-		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.add_child(v)
-		var top := HBoxContainer.new()
-		top.add_theme_constant_override("separation", 8)
-		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		v.add_child(top)
-		var pic := TextureRect.new()
-		pic.custom_minimum_size = Vector2(52, 52)
-		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		pic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		if generated and i < sprites.size():
-			pic.texture = _sprite_tex(str(sprites[i]))
-		top.add_child(pic)
-		var tv := VBoxContainer.new()
-		tv.add_theme_constant_override("separation", 0)
-		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		top.add_child(tv)
-		tv.add_child(make_label(_role_name_by_idx(i), 17, CREAM))
-		tv.add_child(make_label("%d번 %s" % [p.number, p.pname], 12, DIM))
-		if generated and i < atk_vals.size():
-			v.add_child(make_label("ATK %d   DEF %d" % [int(atk_vals[i]), int(def_vals[i])], 16, GOLD_L))
-		else:
-			v.add_child(make_label("이미지 · 능력치 미생성", 12, MUTED))
-		var st_txt: String = "배치됨" if placed.has(i) else ("생성 완료" if generated else "생성 전")
-		var st_col: Color = Color("7fd6a0") if placed.has(i) else MUTED
-		v.add_child(make_label(st_txt, 12, st_col))
-		grid.add_child(card)
-		cards.append(card)
+		var slot := Control.new()
+		slot.custom_minimum_size = Vector2(CARD_W, CARD_H + 26.0)
+		slot.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if generated and i < sprites.size() and ui != null and ui.has_method("make_player_card"):
+			var card: Control = ui.make_player_card(outs[i], CARD_SCALE)
+			card.position = Vector2(0, 24)
+			slot.add_child(card)
+		elif ui != null and ui.has_method("make_card_back"):
+			var back: Control = ui.make_card_back(team, Vector2(CARD_W, CARD_H))
+			back.position = Vector2(0, 24)
+			slot.add_child(back)
+			var q := _label("?", 26, Color(1.0, 0.84, 0.35, 0.9), HORIZONTAL_ALIGNMENT_CENTER)
+			q.position = Vector2(0, 24 + CARD_H * 0.5 - 20.0)
+			q.size = Vector2(CARD_W, 40)
+			q.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			q.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			slot.add_child(q)
+		# 상태 테두리 (선택 = 금색 · 배치됨 = 초록색)
+		var line_sel: bool = i == sel_idx
+		if line_sel or placed.has(i):
+			var fr := Panel.new()
+			fr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = Color(0, 0, 0, 0)
+			sb.border_color = GOLD if line_sel else Color("3f9a62")
+			sb.set_border_width_all(3)
+			sb.set_corner_radius_all(12)
+			fr.add_theme_stylebox_override("panel", sb)
+			fr.position = Vector2(-4, 20)
+			fr.size = Vector2(CARD_W + 8.0, CARD_H + 8.0)
+			slot.add_child(fr)
+		var pos_lbl := _label(_role_name_by_idx(i) + (" · 배치됨" if placed.has(i) else ""), 11, Color("7fd6a0") if placed.has(i) else DIM)
+		pos_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pos_lbl.position = Vector2(2, 0)
+		slot.add_child(pos_lbl)
+		grid.add_child(slot)
+		cards.append(slot)
 
 func _update_status() -> void:
 	if status_lbl == null:
 		return
 	if not generated:
-		status_lbl.text = "선수 생성 버튼을 누르면 각 선수의 이미지와 랜덤 능력치(ATK · DEF)가 정해집니다."
+		status_lbl.text = "[선수 생성]을 누르면 각 선수의 이미지와 랜덤 능력치(ATK · DEF)가 정해집니다."
 	else:
 		status_lbl.text = "선수 생성 완료 — 보드에 %d / 10명 배치" % placed.size()
 	btn_generate.text = "다시 생성" if generated else "선수 생성"
 
-func _update_next() -> void:
-	if btn_next == null:
-		return
-	btn_next.text = "경기 시작 ▶" if is_done(1 - team) else "다음 ▶"
-
-# ── 선수 생성 ──
+## ── 선수 생성 ──
 func _generate() -> void:
 	generated = true
+	RESULTS.erase(team)      # 다시 생성하면 이 팀은 '완료'가 풀린다 — 다시 10명을 배치하고 다음을 눌러야 확정
 	placed.clear()
 	sel_idx = -1
 	atk_vals = _roll_perm(true)
@@ -416,10 +456,27 @@ func _generate() -> void:
 		pool.append("p%d" % n)
 	pool.shuffle()
 	sprites = pool
+	_apply_stats_live()      # 생성 즉시 선수 데이터에 반영 — 미니 카드가 생성된 ATK/DEF·이미지를 그대로 보여준다
 	hint_lbl.text = "선수 카드가 생성되었습니다 — 카드를 끌어다 자기 진영 빈 칸에 놓으세요 (눌러서 고른 뒤 칸 클릭도 가능)."
 	_refresh_all()
 
-## 야수 10명 능력치 — d10 열 번, 중복이면 ATK는 위로 · DEF는 아래로 보정 (규칙집 §4, SetupScreen 과 같은 규칙)
+## 생성된 능력치·이미지를 선수에게 반영 (GK 5/5 고정)
+func _apply_stats_live() -> void:
+	if ui == null:
+		return
+	var outs: Array = _outfield()
+	for i: int in outs.size():
+		if i < atk_vals.size():
+			var p: Player = outs[i]
+			p.atk = int(atk_vals[i])
+			p.def_ = int(def_vals[i])
+			p.sprite_variant = str(sprites[i])
+	for p2: Player in ui.tm.players:
+		if int(p2.team) == team and p2.is_goalkeeper():
+			p2.atk = 5
+			p2.def_ = 5
+
+## 야수 10명 능력치 — d10 열 번, 중복이면 ATK는 위로 · DEF는 아래로 보정 (규칙집 §4)
 func _roll_perm(upward: bool) -> Array:
 	var used: Array[int] = []
 	var out: Array = []
@@ -480,18 +537,12 @@ func _try_place(idx: int, c: Vector2i) -> bool:
 func _commit() -> void:
 	if ui == null:
 		return
+	_apply_stats_live()
 	var outs: Array = _outfield()
 	for i: int in outs.size():
 		var p: Player = outs[i]
-		p.atk = int(atk_vals[i])
-		p.def_ = int(def_vals[i])
-		p.sprite_variant = str(sprites[i])
 		if placed.has(i):
 			p.pos = placed[i]
-	for p2: Player in ui.tm.players:
-		if int(p2.team) == team and p2.is_goalkeeper():
-			p2.atk = 5
-			p2.def_ = 5
 	var pos_arr: Array = []
 	for i: int in 10:
 		pos_arr.append(placed.get(i, Vector2i(-1, -1)))
@@ -514,42 +565,37 @@ func _on_next() -> void:
 
 # ── 입력 ──
 func _input(event: InputEvent) -> void:
-	if not _showing():
+	if not visible or not is_visible_in_tree():
+		return
+	if event is InputEventKey:
+		var key := event as InputEventKey
+		if key.pressed and not key.echo and (key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER):
+			_on_next()
+			get_viewport().set_input_as_handled()
 		return
 	var mb := event as InputEventMouseButton
 	if mb != null and mb.button_index == MOUSE_BUTTON_LEFT:
+		var inside: bool = Rect2(get_global_position(), size).has_point(mb.position)
 		if mb.pressed:
-			_press(mb.position)
-		else:
+			if inside:
+				_press(mb.position)
+				get_viewport().set_input_as_handled()
+		elif _drag_kind != "":
 			_release(mb.position)
-		get_viewport().set_input_as_handled()
+			get_viewport().set_input_as_handled()
 		return
 	var mm := event as InputEventMouseMotion
-	if mm != null:
+	if mm != null and _drag_kind != "":
 		_motion(mm.position)
-		return
-	var key := event as InputEventKey
-	if key != null and key.pressed and not key.echo:
-		if key.keycode == KEY_ESCAPE:
-			back_pressed.emit()
-			get_viewport().set_input_as_handled()
-		elif key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER:
-			_on_next()
-			get_viewport().set_input_as_handled()
+		get_viewport().set_input_as_handled()
 
 ## 누르기 — 버튼 → 카드(드래그 후보) → 보드의 말(선택·드래그 후보) → 빈 칸(선택된 카드 배치) 순서
 func _press(pos: Vector2) -> void:
 	_drag_kind = ""
 	_drag_idx = -1
 	_drag_on = false
-	if btn_back.get_global_rect().has_point(pos):
-		back_pressed.emit()
-		return
 	if btn_generate.get_global_rect().has_point(pos):
 		_generate()
-		return
-	if btn_next.get_global_rect().has_point(pos):
-		_on_next()
 		return
 	for i: int in cards.size():
 		var card: Control = cards[i]
@@ -595,9 +641,24 @@ func _motion(pos: Vector2) -> void:
 	var c: Vector2i = _cell_at(pos)
 	if c.x < 0:
 		hint_lbl.text = "보드 위 자기 진영 칸에 놓으세요."
+		_set_hover(Vector2i(-1, -1), false)
 		return
 	var err: String = _place_error(_drag_idx, c)
+	_set_hover(c, err == "")
 	hint_lbl.text = ("(%d, %d)에 놓으면 배치됩니다." % [c.x, c.y]) if err == "" else err
+
+## 드래그 중 대상 칸 강조 — ok=true 초록/금색, false 빨강
+func _set_hover(c: Vector2i, ok: bool) -> void:
+	if hover_rect == null:
+		return
+	if c.x < 0:
+		hover_rect.visible = false
+		return
+	var r: Rect2 = _cell_rect(c)
+	hover_rect.position = r.position - board_area.global_position
+	hover_rect.size = r.size
+	hover_rect.color = Color(1.0, 0.9, 0.35, 0.35) if ok else Color(1.0, 0.25, 0.2, 0.35)
+	hover_rect.visible = true
 
 func _release(pos: Vector2) -> void:
 	if _drag_kind == "":
@@ -608,6 +669,8 @@ func _release(pos: Vector2) -> void:
 	_drag_idx = -1
 	_drag_on = false
 	_hide_ghost()
+	if hover_rect != null:
+		hover_rect.visible = false
 	if on:
 		Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	if not on:
@@ -635,7 +698,7 @@ func _show_ghost(idx: int) -> void:
 
 func _move_ghost(pos: Vector2) -> void:
 	if ghost != null and ghost.visible:
-		ghost.position = pos - ghost.size * 0.5
+		ghost.global_position = (pos - ghost.size * 0.5).floor()
 
 func _hide_ghost() -> void:
 	if ghost != null:

@@ -516,9 +516,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(ww, wh))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.181 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.182 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.181 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.182 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -4579,6 +4579,47 @@ func _card_label(r: Rect2, fs: int, col: Color) -> Label:
 func _capture_card_refs() -> Dictionary:
 	return { "root": player_card, "tex": _card_tex, "spr": _card_spr, "spr_bg": _card_spr_bg, "name": _card_name_lbl, "atk": _card_atk_lbl, "def": _card_def_lbl, "atk_cap": _card_atk_cap, "def_cap": _card_def_cap, "stats": _card_stats_lbl, "note": _card_note_lbl, "slot": _card_slot, "slot_cap": _card_slot_cap, "empty": _card_empty_lbl, "frame": _card_frame_panel, "shown": false, "pid": -1, "band_team": -2, "twn": null }
 
+## v0.8.182: 팀 세팅 화면용 선수 카드 — 메인 화면 선수 카드와 같은 그림(프레임·초상·ATK/DEF 배지·능력 카드 칸)을
+##  새로 만들어 돌려준다. 기존 카드 3장(내 핀·상대 호버·상대 핀)의 멤버 참조는 저장했다가 되돌린다.
+func make_player_card(p: Player, scale_f: float = 0.62) -> Control:
+	var saved: Array = [player_card, _card_bg_root, _card_frame_panel, _card_tex, _card_spr, _card_spr_bg, _card_name_lbl, _card_atk_lbl, _card_def_lbl, _card_atk_cap, _card_def_cap, _card_stats_lbl, _card_note_lbl, _card_slot, _card_slot_cap, _card_empty_lbl]
+	_build_player_card()
+	var ctrl: Control = player_card
+	ui_layer.remove_child(ctrl)
+	ctrl.visible = true
+	ctrl.position = Vector2.ZERO
+	var cd: Dictionary = _capture_card_refs()
+	_card_content(cd, p)
+	_card_no_mouse(cd)
+	player_card = saved[0]
+	_card_bg_root = saved[1]
+	_card_frame_panel = saved[2]
+	_card_tex = saved[3]
+	_card_spr = saved[4]
+	_card_spr_bg = saved[5]
+	_card_name_lbl = saved[6]
+	_card_atk_lbl = saved[7]
+	_card_def_lbl = saved[8]
+	_card_atk_cap = saved[9]
+	_card_def_cap = saved[10]
+	_card_stats_lbl = saved[11]
+	_card_note_lbl = saved[12]
+	_card_slot = saved[13]
+	_card_slot_cap = saved[14]
+	_card_empty_lbl = saved[15]
+	ctrl.set_meta("cd", cd)
+	ctrl.scale = Vector2(scale_f, scale_f)
+	return ctrl
+
+## v0.8.182: 팀 세팅 화면용 능력 카드 뒷면 (미생성 선수 카드 자리)
+func make_card_back(team_i: int, sz: Vector2) -> Control:
+	var b := CardBack.new()
+	b.team = team_i
+	b.size = sz
+	b.custom_minimum_size = sz
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return b
+
 ## v0.8.159: 정보 패널용 능력치 문자열 — 능력 카드 증가분이 있으면 "7 (+2)" 처럼 붙인다
 func _stat_with_bonus(value: int, bonus: int) -> String:
 	if bonus > 0:
@@ -4619,7 +4660,10 @@ func _card_content(cd: Dictionary, p: Player) -> void:
 	var team_txt: String = "red" if p.team == Board.Team.A else "blue"
 	var vname: String = "gk"
 	if not p.is_goalkeeper():
-		vname = "p%d" % mini(p.number - 1, 10) if p.number >= 2 else ["p1", "p2", "p3"][p.id % 3]
+		if p.sprite_variant != "":   # v0.8.182: 팀 세팅에서 배정한 외형(보드 말과 같은 p1~p10)
+			vname = p.sprite_variant
+		else:
+			vname = "p%d" % mini(p.number - 1, 10) if p.number >= 2 else ["p1", "p2", "p3"][p.id % 3]
 	var port: Texture2D = _load_tex("assets/card_ports/%s_%s.png" % [team_txt, vname])
 	var sp := cd.get("spr") as TextureRect
 	if sp != null:
