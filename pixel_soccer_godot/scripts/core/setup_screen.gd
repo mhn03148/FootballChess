@@ -697,10 +697,13 @@ func _placed_msg(p: Player, c: Vector2i) -> String:
 func _drop_error(p: Player, c: Vector2i) -> String:
 	if p == null or not ui.board.in_play(c) or ui.board.is_goal_cell(c):
 		return "보드 밖입니다 — 자기 진영의 빈 칸에 놓으세요."
-	if team == 0 and c.y < 7:
-		return "A팀은 아래쪽 자기 진영(중앙선 포함)에만 배치할 수 있습니다."
-	if team == 1 and c.y > 7:
-		return "B팀은 위쪽 자기 진영(중앙선 포함)에만 배치할 수 있습니다."
+	# v0.8.193: 중앙선 줄(절대 y 7)에는 선수를 두지 않는다 — 자기 진영 7줄(y 8~14 · y 0~6)만
+	if c.y == 7:
+		return "중앙선이 걸친 줄(y 7)에는 선수를 둘 수 없습니다 — 자기 진영 빈 칸에 놓으세요."
+	if team == 0 and c.y < 8:
+		return "A팀은 아래쪽 자기 진영(중앙선 줄 위)에만 배치할 수 있습니다."
+	if team == 1 and c.y > 6:
+		return "B팀은 위쪽 자기 진영(중앙선 줄 아래)에만 배치할 수 있습니다."
 	for p2: Player in ui.tm.players:
 		if p2 != p and p2.is_on_field() and p2.pos == c:
 			return "다른 선수가 있는 칸입니다 — 빈 칸을 고르세요."
