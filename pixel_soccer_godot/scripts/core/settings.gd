@@ -90,12 +90,13 @@ func _apply_audio() -> void:
 
 ## v0.8.175: 경기 화면(board_ui)과 같은 창 크기 — board_ui._ready 와 같은 규칙
 ##  (화면 높이의 80%, 가로:세로 = 6:5, 폭은 화면 폭의 85% 이하)
+## v0.8.183: 창을 더 크게 — 화면 높이의 90% · 가로세로 1.3 : 1 (폭은 화면 폭의 92% 까지)
 func board_window_size(scr: Vector2i) -> Vector2i:
-	var wh: int = int(scr.y * 0.8)
-	var ww: int = int(wh * 1.2)
-	if ww > int(scr.x * 0.85):
-		ww = int(scr.x * 0.85)
-		wh = int(ww / 1.2)
+	var wh: int = int(scr.y * 0.9)
+	var ww: int = int(wh * 1.3)
+	if ww > int(scr.x * 0.92):
+		ww = int(scr.x * 0.92)
+		wh = int(ww / 1.3)
 	return Vector2i(maxi(ww, 1), maxi(wh, 1))
 
 ## v0.8.175: 시작 화면도 경기 화면과 같은 크기로 — 창을 그 크기로 맞추고 화면 가용 영역 안에 가둬 가운데 놓는다

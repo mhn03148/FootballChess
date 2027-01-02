@@ -4,6 +4,8 @@ class_name TeamSetupPanel
 ##  왼쪽: 자기 진영 절반 보드(9×8) · 오른쪽: 선수 카드 3열 + [선수 생성].
 ##  선수 카드는 메인 화면에서 쓰는 선수 카드(board_ui.make_player_card)를 축소해 그대로 쓴다 — 생성 전에는 능력 카드 뒷면.
 ##  A팀 → B팀 각각 마치면 ModeScreen 이 app.gd 에 알려 경기를 시작한다(양 팀 완료 시).
+## v0.8.183: 보드에 흰색 구역선(페널티 에리어 · 골키퍼 박스 · 페널티 아크 · 중앙선/센터서클 = 메인 보드와 같은 표시)과
+##  골대(그물)를 그리고, 카드에 호버하면 메인 카드 크기로 확대 미리보기를 띄운다.
 
 signal done_pressed(team: int)
 
@@ -14,6 +16,8 @@ const CARD_SCALE := 0.62
 const CARD_W := 148.8            # 240 × 0.62
 const CARD_H := 208.3            # 336 × 0.62
 const GAP := 8
+const HOVER_SCALE := 1.0         # v0.8.183: 카드 호버 확대 = 메인 화면 카드 원래 크기(240×336)
+const GOAL_D_ROWS := 0.42        # v0.8.183: 골대 그물 깊이 (칸 크기 비율)
 
 const GOLD := Color("f4c43c")
 const GOLD_L := Color("ffe996")
@@ -51,6 +55,14 @@ var piece_views: Dictionary = {}   # idx -> TextureRect · -1 = GK
 var cards: Array = []              # 슬롯 Control 10개
 var grid: GridContainer = null
 var ghost: TextureRect = null
+var board_wrap: Control = null     # v0.8.183: 보드 + 골대 그물을 감싸는 판
+var zones_view: Control = null     # v0.8.183: 흰색 구역선(구역 그리드) 레이어
+var goal_view: Control = null      # v0.8.183: 골대(그물) 레이어
+var card_scroll: ScrollContainer = null
+var hover_card: Control = null     # v0.8.183: 카드 호버 확대 미리보기
+var _hover_idx := -1
+var _hover_cards: Dictionary = {}  # idx -> Control(확대 카드, 재사용)
+var _goal_d := 18.0
 var hover_rect: ColorRect = null   # 드래그 중 커서가 가리키는 칸 표시 (초록 = 놓을 수 있음 · 빨강 = 못 놓음)
 var _cell := 44.0
 var _tex_cache: Dictionary = {}
@@ -63,6 +75,12 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
 	_build()
+	if not get_viewport().size_changed.is_connected(_on_vp_resized):
+		get_viewport().size_changed.connect(_on_vp_resized)
+
+func _on_vp_resized() -> void:
+	if visible:
+		_layout_board()
 
 # ── 정적 상태 ──
 static func reset_results() -> void:
@@ -86,6 +104,7 @@ func open(t: int, ui_node: Node = null) -> void:
 	placed.clear()
 	sel_idx = -1
 	_tex_cache.clear()
+	_hide_hover_all()
 	if RESULTS.has(t):
 		_restore(t)
 	_apply_style()
@@ -176,11 +195,18 @@ func _build_left(body: HBoxContainer) -> void:
 	left.add_child(board_frame)
 	var center := CenterContainer.new()
 	board_frame.add_child(center)
+	# v0.8.183: 보드(9×8) + 골대 그물 띠를 감싸는 판 — 골대는 보드 바깥(골라인 뒤)에 그린다
+	board_wrap = Control.new()
+	board_wrap.name = "BoardWrap"
+	board_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	board_wrap.custom_minimum_size = Vector2(COLS, ROWS) * _cell
+	center.add_child(board_wrap)
 	board_area = Control.new()
 	board_area.name = "BoardArea"
 	board_area.clip_contents = true
+	board_area.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	board_area.custom_minimum_size = Vector2(COLS, ROWS) * _cell
-	center.add_child(board_area)
+	board_wrap.add_child(board_area)
 	board_frame.resized.connect(_layout_board)
 	for row: int in ROWS:
 		for x: int in COLS:
@@ -189,10 +215,18 @@ func _build_left(body: HBoxContainer) -> void:
 			rect.color = Color(0.16, 0.45, 0.20) if (x + row) % 2 == 0 else Color(0.14, 0.42, 0.18)
 			board_area.add_child(rect)
 			cell_views.append(rect)
-	var goal_lbl := _label("골대", 11, Color(0.85, 0.62, 0.2))
-	goal_lbl.name = "GoalMark"
-	goal_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	board_area.add_child(goal_lbl)
+	# v0.8.183: 흰색 구역 그리드(페널티 에리어 · 골키퍼 박스 · 페널티 아크 · 중앙선 · 센터서클) — 칸 위·말 아래
+	zones_view = Control.new()
+	zones_view.name = "ZonesView"
+	zones_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	zones_view.draw.connect(_draw_zones)
+	board_area.add_child(zones_view)
+	# v0.8.183: 골대 그물 — 골라인 바깥 띠
+	goal_view = Control.new()
+	goal_view.name = "GoalView"
+	goal_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	goal_view.draw.connect(_draw_goal)
+	board_wrap.add_child(goal_view)
 	hover_rect = ColorRect.new()
 	hover_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hover_rect.visible = false
@@ -205,11 +239,21 @@ func _build_right(body: HBoxContainer) -> void:
 	right.custom_minimum_size = Vector2(CARD_W * 3.0 + GAP * 2.0 + 24.0, 0)
 	right.add_theme_constant_override("separation", 4)
 	body.add_child(right)
-	right.add_child(_label("선수 카드 (3열) — 카드를 끌어다(또는 눌러 고른 뒤 칸을 눌러) 보드에 배치", 12, DIM))
+	right.add_child(_label("선수 카드 (3열) — 호버하면 크게 · 끌어서(또는 눌러 고른 뒤 칸을 눌러) 보드에 배치", 12, DIM))
 	var sc := ScrollContainer.new()
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	right.add_child(sc)
+	card_scroll = sc
+	# v0.8.183: 카드 호버 확대 미리보기 — PanelContainer 배치를 피하려고 top_level
+	hover_card = Control.new()
+	hover_card.name = "HoverCard"
+	hover_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hover_card.top_level = true
+	hover_card.z_as_relative = false
+	hover_card.z_index = 300
+	hover_card.visible = false
+	add_child(hover_card)
 	var wrap := CenterContainer.new()
 	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(wrap)
@@ -277,13 +321,101 @@ func _layout_board() -> void:
 	var avail: Vector2 = board_frame.size - Vector2(20, 20)
 	if avail.x < 60.0 or avail.y < 60.0:
 		return
-	var c: float = floor(min(avail.x / float(COLS), avail.y / float(ROWS)))
+	# v0.8.183: 창 높이 예산 — 패널이 창 아래로 삐져나가면(보드 최소 높이가 원인) 화면 밖으로 잘려 보인다.
+	#  창 아래 끝 - 패널 위 - (힌트줄 · 여백 · 아래 버튼줄) 만큼만 보드에 쓴다.
+	var vp: Vector2 = get_viewport_rect().size
+	var budget_h: float = vp.y - get_global_position().y - 124.0
+	avail.y = minf(avail.y, maxf(budget_h - 20.0, 180.0))
+	# v0.8.183: 골대 그물 띠(위/아래 여백)를 뺀 높이로 칸 크기를 정한다
+	var c: float = floor(min(avail.x / float(COLS), (avail.y - 28.0) / float(ROWS)))
 	c = clampf(c, 22.0, CELL_MAX)
-	board_area.custom_minimum_size = Vector2(COLS, ROWS) * c
+	_goal_d = clampf(floor(c * GOAL_D_ROWS), 12.0, 40.0)
+	var strip: float = _goal_d + 8.0
+	var pitch: Vector2 = Vector2(COLS, ROWS) * c
+	board_wrap.custom_minimum_size = Vector2(pitch.x, pitch.y + strip)
+	board_wrap.size = board_wrap.custom_minimum_size
+	board_area.custom_minimum_size = pitch
+	board_area.size = pitch
+	board_area.position = Vector2(0.0, strip if team == 1 else 0.0)   # B팀 골대는 위쪽
+	zones_view.size = pitch
+	goal_view.size = board_wrap.custom_minimum_size
+	_place_cells_goal()
 	if c != _cell:
 		_cell = c
 		_place_cells()
 		_rebuild_pieces()
+	zones_view.queue_redraw()
+	goal_view.queue_redraw()
+
+## 페널티 박스/아크·중앙선/센터서클 — 메인 보드(_build_penalty_box)와 같은 모양을 절반 보드 좌표로 (v0.8.183)
+func _draw_zones() -> void:
+	if zones_view == null:
+		return
+	var c: float = _cell
+	var w: float = COLS * c
+	var h: float = ROWS * c
+	var lw: float = maxf(2.0, c * 0.045)
+	# 칸 구분 구역 그리드 (흰색 옅게)
+	var gcol := Color(1, 1, 1, 0.14)
+	for i: int in range(1, COLS):
+		zones_view.draw_line(Vector2(i * c, 0.0), Vector2(i * c, h), gcol, 1.0)
+	for j: int in range(1, ROWS):
+		zones_view.draw_line(Vector2(0.0, j * c), Vector2(w, j * c), gcol, 1.0)
+	var col := Color(1, 1, 1, 0.88)
+	var own_top: bool = team == 1        # B팀 = 자기 골대가 위쪽
+	# 페널티 에리어 — 2줄 깊이 × 5칸 폭 (x 2~6열), 자기 골라인에 붙는다
+	var py: float = 0.0 if own_top else h - 2.0 * c
+	zones_view.draw_rect(Rect2(2.0 * c, py, 5.0 * c, 2.0 * c), col, false, lw)
+	# 골키퍼 박스 — 1줄 깊이 × 3칸 폭 (x 3~5열)
+	var ky: float = 0.0 if own_top else h - c
+	zones_view.draw_rect(Rect2(3.0 * c, ky, 3.0 * c, c), col, false, lw)
+	# 페널티 아크 — 박스의 경기장 쪽 라인에서 경기장 안쪽으로 볼록 (반지름 1.1칸)
+	var ay: float = 2.0 * c if own_top else h - 2.0 * c
+	if own_top:
+		zones_view.draw_arc(Vector2(4.5 * c, ay), 1.1 * c, 0.0, PI, 40, col, lw)
+	else:
+		zones_view.draw_arc(Vector2(4.5 * c, ay), 1.1 * c, PI, TAU, 40, col, lw)
+	# 중앙선 + 센터서클 반원(반지름 1.5칸) + 중앙 점 — 절반 보드의 중앙선 쪽 끝
+	var cy: float = h if own_top else 0.0
+	zones_view.draw_line(Vector2(0.0, cy), Vector2(w, cy), col, lw)
+	var cc := Vector2(4.5 * c, cy)
+	if own_top:
+		zones_view.draw_arc(cc, 1.5 * c, PI, TAU, 48, col, lw)
+	else:
+		zones_view.draw_arc(cc, 1.5 * c, 0.0, PI, 48, col, lw)
+	zones_view.draw_circle(cc, maxf(3.0, c * 0.07), Color(1, 1, 1, 0.95))
+
+## 골대(그물) — 골라인 바깥 띠에 흰색 기둥 + 그물 눈 (v0.8.183)
+func _draw_goal() -> void:
+	if goal_view == null or board_area == null or _goal_d <= 0.0:
+		return
+	var c: float = _cell
+	var gx: float = 3.0 * c
+	var gw: float = 3.0 * c
+	var gy_line: float = board_area.position.y + (0.0 if team == 1 else ROWS * c)
+	var y0: float = gy_line + 3.0 if team == 0 else gy_line - _goal_d - 3.0
+	var r := Rect2(gx, y0, gw, _goal_d)
+	goal_view.draw_rect(r, Color(0.92, 0.96, 1.0, 0.12))          # 그물 안 살짝 밝게
+	# 그물 눈 — 세로 6칸 · 가로 3줄
+	var net := Color(1, 1, 1, 0.5)
+	for i: int in range(1, 6):
+		var x: float = gx + gw * float(i) / 6.0
+		goal_view.draw_line(Vector2(x, r.position.y), Vector2(x, r.end.y), net, 1.0)
+	for j: int in range(1, 3):
+		var y: float = r.position.y + _goal_d * float(j) / 3.0
+		goal_view.draw_line(Vector2(gx, y), Vector2(gx + gw, y), net, 1.0)
+	# 골포스트(양옆 흰 기둥) + 뒤 크로스바
+	var post := Color(1, 1, 1, 0.96)
+	var pw: float = maxf(2.5, c * 0.055)
+	var far_y: float = r.end.y if team == 0 else r.position.y
+	goal_view.draw_line(Vector2(gx, gy_line), Vector2(gx, far_y), post, pw)
+	goal_view.draw_line(Vector2(gx + gw, gy_line), Vector2(gx + gw, far_y), post, pw)
+	goal_view.draw_line(Vector2(gx, far_y), Vector2(gx + gw, far_y), post, pw)
+
+## 골대 자리 → 골대 그물이 있는 쪽(자기 골문 쪽)으로 살짝 옮긴다
+func _place_cells_goal() -> void:
+	if goal_view != null and goal_view.size != board_wrap.custom_minimum_size:
+		goal_view.size = board_wrap.custom_minimum_size
 
 func _place_cells() -> void:
 	for i: int in cell_views.size():
@@ -292,9 +424,6 @@ func _place_cells() -> void:
 		var row: int = i / COLS
 		rect.position = Vector2(col, row) * _cell
 		rect.size = Vector2(_cell, _cell)
-	var gm: Label = board_area.get_node_or_null("GoalMark") as Label
-	if gm != null:
-		gm.position = Vector2(_gk_cell().x, _disp_row(_gk_cell().y)) * _cell + Vector2(4, 1)
 
 ## 칸 색 — 골대(GK 자리) 칸만 금색으로 (팀 A = 아래쪽 · 팀 B = 위쪽)
 func _paint_cells() -> void:
@@ -388,6 +517,7 @@ func _refresh_all() -> void:
 
 ## 선수 카드 자리 — 생성 전 = 능력 카드 뒷면(미생성), 생성 후 = 메인 화면 선수 카드를 축소한 카드
 func _rebuild_cards() -> void:
+	_hide_hover_all()
 	for c: Node in grid.get_children():
 		grid.remove_child(c)
 		c.queue_free()
@@ -564,6 +694,70 @@ func _on_next() -> void:
 	done_pressed.emit(team)
 
 # ── 입력 ──
+## v0.8.183: 카드 호버 확대 미리보기 — 생성된 카드 위에 마우스를 올리면 메인 카드 크기(HOVER_SCALE)로 크게 보여 준다
+func _hide_hover_all() -> void:
+	_hover_idx = -1
+	if hover_card != null:
+		hover_card.visible = false
+	for k: Variant in _hover_cards.keys():
+		var h: Control = _hover_cards[k]
+		if is_instance_valid(h):
+			h.visible = false
+
+func _update_hover(pos: Vector2) -> void:
+	if hover_card == null:
+		return
+	var idx: int = -1
+	if visible and is_visible_in_tree() and generated and _drag_kind == "" and _drag_idx < 0 and Rect2(get_global_position(), size).has_point(pos):
+		if card_scroll == null or card_scroll.get_global_rect().has_point(pos):
+			for i: int in cards.size():
+				var slot: Control = cards[i]
+				if slot.get_global_rect().has_point(pos):
+					idx = i
+					break
+	if idx == _hover_idx:
+		return
+	_hover_idx = idx
+	_show_hover(idx)
+
+func _show_hover(idx: int) -> void:
+	if hover_card == null:
+		return
+	for k: Variant in _hover_cards.keys():
+		var h0: Control = _hover_cards[k]
+		if is_instance_valid(h0):
+			h0.visible = false
+	var outs: Array = _outfield()
+	if idx < 0 or not generated or ui == null or idx >= outs.size() or idx >= cards.size():
+		hover_card.visible = false
+		return
+	var card: Control = _hover_cards.get(idx)
+	if card == null or not is_instance_valid(card):
+		card = ui.make_player_card(outs[idx], HOVER_SCALE)
+		card.top_level = true
+		card.z_as_relative = false
+		card.z_index = 300
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(card)
+		_hover_cards[idx] = card
+	card.size = Vector2(240.0, 336.0) * HOVER_SCALE          # 메인 화면 선수 카드 원래 크기
+	# 호버한 카드 왼쪽에 붙여 띄우고, 화면(패널) 밖으로 나가지 않게 가둔다
+	var sr: Rect2 = (cards[idx] as Control).get_global_rect()
+	var pr: Rect2 = Rect2(get_global_position(), size)
+	var vr: Rect2 = get_viewport_rect()
+	var bounds: Rect2 = pr.intersection(vr)
+	if bounds.size.x < card.size.x + 16.0 or bounds.size.y < card.size.y + 16.0:
+		bounds = vr
+	var px: float = sr.position.x - card.size.x - 14.0
+	if px < bounds.position.x + 8.0:
+		px = sr.end.x + 14.0
+	px = clampf(px, bounds.position.x + 8.0, maxf(bounds.end.x - card.size.x - 8.0, bounds.position.x + 8.0))
+	var py: float = sr.position.y + sr.size.y * 0.5 - card.size.y * 0.5 + 12.0
+	py = clampf(py, bounds.position.y + 8.0, maxf(bounds.end.y - card.size.y - 8.0, bounds.position.y + 8.0))
+	card.global_position = Vector2(floor(px), floor(py))
+	card.visible = true
+	hover_card.visible = true
+
 func _input(event: InputEvent) -> void:
 	if not visible or not is_visible_in_tree():
 		return
@@ -585,15 +779,19 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 	var mm := event as InputEventMouseMotion
-	if mm != null and _drag_kind != "":
-		_motion(mm.position)
-		get_viewport().set_input_as_handled()
+	if mm != null:
+		if _drag_kind != "":
+			_motion(mm.position)
+			get_viewport().set_input_as_handled()
+		else:
+			_update_hover(mm.position)
 
 ## 누르기 — 버튼 → 카드(드래그 후보) → 보드의 말(선택·드래그 후보) → 빈 칸(선택된 카드 배치) 순서
 func _press(pos: Vector2) -> void:
 	_drag_kind = ""
 	_drag_idx = -1
 	_drag_on = false
+	_hide_hover_all()
 	if btn_generate.get_global_rect().has_point(pos):
 		_generate()
 		return
@@ -669,6 +867,8 @@ func _release(pos: Vector2) -> void:
 	_drag_idx = -1
 	_drag_on = false
 	_hide_ghost()
+	_hover_idx = -2      # 다음 마우스 이동에서 다시 계산
+	_update_hover.call_deferred(pos)
 	if hover_rect != null:
 		hover_rect.visible = false
 	if on:

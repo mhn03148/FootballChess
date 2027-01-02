@@ -141,9 +141,15 @@ func _team_box(t: int) -> PanelContainer:
 func _hover_box(t: int, on: bool) -> void:
 	if t < 0 or t >= _boxes.size():
 		return
-	var sb: StyleBoxFlat = (_boxes[t] as Control).get_meta("sb")
+	# v0.8.183: 지금 펼쳐진(눌린) 팀 박스는 호버가 끝나도 금색 강조를 유지한다
+	if panel != null and panel.visible and active_team == t:
+		_refresh_boxes()
+		return
+	var box: Control = _boxes[t]
+	var sb: StyleBoxFlat = box.get_meta("sb")
 	if sb != null:
 		sb.border_color = GOLD if on else (TEAM_COLORS[t] as Color)
+	box.modulate = Color(1, 1, 1, 1) if on or panel == null or not panel.visible else Color(0.78, 0.8, 0.88)
 
 ## 박스 상태 표시 — 각 팀 설정이 끝났는지·지금 펼쳐진 팀인지 (v0.8.181 · v0.8.182)
 func _refresh_boxes() -> void:
@@ -154,21 +160,36 @@ func _refresh_boxes() -> void:
 		var lbl: Label = _status_lbls[t]
 		var box: Control = _boxes[t]
 		var sb: StyleBoxFlat = box.get_meta("sb")
+		var tc: Color = TEAM_COLORS[t] as Color
 		if p_open and active_team == t:
-			lbl.text = "설정 중 — 클릭하면 접기"
-			lbl.add_theme_color_override("font_color", GOLD)
+			# v0.8.183: '눌린' 느낌 — 팀 색으로 채우고 금색 두꺼운 테두리 + ▼ 표시 (호버해도 유지)
+			lbl.text = "▼ 설정 중 — 클릭하면 접기"
+			lbl.add_theme_color_override("font_color", Color("141016"))
+			box.modulate = Color(1, 1, 1, 1)
 			if sb != null:
-				sb.border_color = GOLD
+				sb.bg_color = tc.lerp(GOLD, 0.30)
+				sb.border_color = GOLD_L
+				sb.set_border_width_all(5)
+				sb.shadow_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.45)
+				sb.shadow_size = 10
 		elif TeamSetupPanel.is_done(t):
 			lbl.text = "✓ 설정 완료 — 클릭해서 다시 설정"
 			lbl.add_theme_color_override("font_color", Color("7fd6a0"))
+			box.modulate = Color(1, 1, 1, 1) if not p_open else Color(0.86, 0.88, 0.94)
 			if sb != null:
-				sb.border_color = TEAM_COLORS[t] as Color
+				sb.bg_color = PANEL
+				sb.border_color = tc
+				sb.set_border_width_all(3)
+				sb.shadow_size = 0
 		else:
 			lbl.text = "클릭해서 선수 세팅 →"
 			lbl.add_theme_color_override("font_color", GOLD_L)
+			box.modulate = Color(1, 1, 1, 1) if not p_open else Color(0.72, 0.74, 0.84)
 			if sb != null:
-				sb.border_color = TEAM_COLORS[t] as Color
+				sb.bg_color = PANEL
+				sb.border_color = tc
+				sb.set_border_width_all(3)
+				sb.shadow_size = 0
 	if _next_btn != null:
 		if p_open:
 			if active_team == 0 and not TeamSetupPanel.is_done(1):
@@ -187,6 +208,7 @@ func show_team(t: int, ui_node: Node) -> void:
 	_refresh_boxes()
 
 func _close_panel() -> void:
+	panel._hide_hover_all()      # v0.8.183: 확대 미리보기도 함께 닫는다
 	panel.visible = false
 	active_team = -1
 	_refresh_boxes()
@@ -198,7 +220,7 @@ func _on_panel_done(t: int) -> void:
 		team_done.emit(t)
 		return
 	active_team = 1 - t
-	panel.open(1 - t, ui_ref)
+	panel.open(1 - t, ui_ref)      # open() 이 확대 미리보기·호버를 초기화한다
 	_refresh_boxes()
 
 func _on_next_pressed() -> void:
