@@ -14,20 +14,27 @@ class_name TeamSetupPanel
 ## v0.8.186: 배치한 선수의 카드 자리는 비워 둔다(카드가 슬롯을 떠난다) · 카드는 슬롯에서 꺼내 드래그하고 놓으면
 ##  그 카드가 보드 칸으로 날아가 미니 카드로 꽂힌다 · 호버하면 미리보기 사본이 아니라 슬롯의 그 카드 자체가
 ##  제자리에서 커진다(원래 크기의 카드가 뒤에 남지 않는다).
+## v0.8.187: 호버로 카드가 커지면 그만큼 옆·아래 카드들이 밀려나며 자리를 비켜 준다(격자 정렬 유지 — 아코디언: 호버한 카드의
+##  행 높이·열 폭이 커지고 나머지 카드가 그만큼 바깥으로 슬라이드, 카드 판은 폭에 맞게 살짝 축소되어 다 보인다) ·
+##  보드 판이 포메이션 영역을 가로·세로 모두 꽉 채운다.
 
 signal done_pressed(team: int)
 
 const COLS := 9
 const ROWS := 8
-const CELL_MAX := 88.0
-const CELL_RATIO := 1.25         # v0.8.184: 칸 세로/가로 비율 — 세로로 긴 직사각형 칸
+const CELL_MAX := 220.0          # v0.8.187: 보드가 영역을 꽉 채우게 되어 칸이 커질 수 있다
+const CELL_RATIO := 1.25         # v0.8.184 비율 — v0.8.187부터는 쓰지 않는다 (칸 가로·세로를 따로 계산해 영역을 꽉 채움)
 const CARD_SCALE := 0.62
 const CARD_W := 148.8            # 240 × 0.62
 const CARD_H := 208.3            # 336 × 0.62
 const GAP := 8
-const HOVER_SCALE := 1.927       # v0.8.184: 호버 확대 = 카드 3열 너비(148.8×3 + 8×2 = 462.4) ÷ 메인 카드 폭 240
+const HOVER_GROW := 1.6          # v0.8.187: 호버 확대 = 제 크기의 1.6배 — 메인 화면 능력 카드 호버(_hover_card_zoom 1.6)와 같은 배율.
+                                 #  나머지 카드가 옆으로 밀려날 자리를 만들 만큼만 커진다 (3열 너비 1.927배는 2열 판을 다 덮어 버림)
+const HOVER_SCALE := CARD_SCALE * HOVER_GROW   # 0.992 — 노드 자체의 목표 스케일 (카드 240×336 → 238×333)
 const DRAG_SCALE := 0.8          # v0.8.184: 드래그 중 따라오는 카드 (보드를 너무 가리지 않는 크기)
 const CARD_COLS_MAX := 5         # v0.8.185: 카드 영역이 넓어도 카드는 최대 5열 (10장 = 2줄)
+const CARD_TOP := 24.0           # 슬롯 안에서 카드가 시작하는 높이 (그 위 24px = 역할 라벨 줄)
+const SLOT_H := CARD_H + 26.0    # 슬롯(카드 + 라벨 줄) 높이
 
 const GOLD := Color("f4c43c")
 const GOLD_L := Color("ffe996")
@@ -63,7 +70,13 @@ var board_area: Control = null
 var cell_views: Array = []
 var piece_views: Dictionary = {}   # idx -> Control(미니 선수 카드) · -1 = GK
 var cards: Array = []              # 슬롯 Control 10개
-var grid: GridContainer = null
+var grid: Control = null           # v0.8.187: 카드 판(수동 배치 Control — 호버 때 밀려나는 아코디언 레이아웃)
+var _grid_wrap: Control = null     # 카드 판을 감싸는 칸 (축소된 카드 판 크기로 CenterContainer 가 가운데 정렬)
+var _cols := 2                     # 지금 카드 열 수
+var _zoom := 1.0                   # 카드 판 축소 배율 (호버로 판이 넓어지면 영역 폭에 맞게 1 아래로)
+var _layout_tween: Tween = null
+var _scroll_tween: Tween = null
+var _slot_target: Array = []       # 슬롯별 목표 위치 (카드 판 로컬) — 스크롤 계산에도 쓴다
 var ghost: TextureRect = null
 var board_wrap: Control = null     # v0.8.183: 보드 + 골대 그물을 감싸는 판
 var zones_view: Control = null     # v0.8.183: 흰색 구역선(구역 그리드) 레이어
@@ -134,6 +147,8 @@ func open(t: int, ui_node: Node = null) -> void:
 	_place_cells()
 	hint_lbl.text = "선수 카드를 생성하고 보드에 배치하세요." if not generated else "이전 세팅을 불러왔습니다 — 다시 생성하거나 이어서 배치하세요."
 	_refresh_all()
+	if card_scroll != null:
+		card_scroll.scroll_vertical = 0      # v0.8.187: 팀을 바꾸면 카드 목록 맨 위부터
 	visible = true
 	_layout_board.call_deferred()
 
@@ -269,11 +284,15 @@ func _build_right(body: HBoxContainer) -> void:
 	var wrap := CenterContainer.new()
 	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(wrap)
-	grid = GridContainer.new()
-	grid.columns = CARD_COLS_MAX
-	grid.add_theme_constant_override("h_separation", GAP)
-	grid.add_theme_constant_override("v_separation", GAP)
-	wrap.add_child(grid)
+	# v0.8.187: 카드 판은 수동 배치 — 호버로 카드가 커지면 그 행·열이 넓어지며 나머지 카드가 밀려난다 (아코디언)
+	_grid_wrap = Control.new()
+	_grid_wrap.name = "CardBoard"
+	_grid_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(_grid_wrap)
+	grid = Control.new()
+	grid.name = "CardSlots"
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_grid_wrap.add_child(grid)
 
 func _label(text: String, fs: int, col: Color = TEXT, align: int = HORIZONTAL_ALIGNMENT_LEFT, wrap: bool = false) -> Label:
 	var l := Label.new()
@@ -338,11 +357,10 @@ func _layout_board() -> void:
 	var vp: Vector2 = get_viewport_rect().size
 	var budget_h: float = vp.y - get_global_position().y - 124.0
 	avail.y = minf(avail.y, maxf(budget_h - 20.0, 180.0))
-	# v0.8.185: 골대 그물 띠 없음 — 보드 판이 곧 보드(9×8칸)이고 포메이션 칸을 가로로 꽉 채운다
-	# v0.8.184: 칸 = 가로 cw · 세로 cw×1.25 직사각형 → 높이 예산으로 가로 폭을 먼저 정한다
-	var cw: float = floor(min(avail.x / float(COLS), (avail.y - 4.0) / (float(ROWS) * CELL_RATIO)))
-	cw = clampf(cw, 20.0, CELL_MAX)
-	var ch: float = floor(cw * CELL_RATIO)
+	# v0.8.187: 보드 판이 포메이션 영역을 가로·세로 모두 꽉 채운다 — 칸 가로·세로를 각각 영역에 맞춘다
+	#  (v0.8.184의 1:1.25 세로 긴 칸 비율은 여기서 버린다 — 영역이 7:3 로 가로로 넓어 칸이 가로로 길어진다)
+	var cw: float = clampf(floor(avail.x / float(COLS)), 20.0, CELL_MAX)
+	var ch: float = clampf(floor(avail.y / float(ROWS)), 20.0, CELL_MAX)
 	var pitch: Vector2 = Vector2(COLS * cw, ROWS * ch)
 	board_wrap.custom_minimum_size = pitch
 	board_wrap.size = pitch
@@ -667,17 +685,17 @@ func _refresh_all() -> void:
 
 ## 선수 카드 자리 — 생성 전 = 능력 카드 뒷면(미생성), 생성 후 = 메인 화면 선수 카드를 축소한 카드
 func _rebuild_cards() -> void:
-	_hide_hover_all()
+	_clear_hover()
 	for c: Node in grid.get_children():
 		grid.remove_child(c)
 		c.queue_free()
 	cards.clear()
 	_slot_cards.clear()
 	var outs: Array = _outfield()
+	_slot_target.clear()
 	for i: int in outs.size():
 		var slot := Control.new()
-		slot.custom_minimum_size = Vector2(CARD_W, CARD_H + 26.0)
-		slot.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		slot.size = Vector2(CARD_W, SLOT_H)     # v0.8.187: 수동 배치 — 크기를 직접 준다
 		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var card_node: Control = null
 		if placed.has(i):
@@ -728,6 +746,7 @@ func _rebuild_cards() -> void:
 		pos_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pos_lbl.position = Vector2(2, 0)
 		slot.add_child(pos_lbl)
+		slot.set_meta("lbl", pos_lbl)
 		grid.add_child(slot)
 		cards.append(slot)
 		_slot_cards.append(card_node)
@@ -762,11 +781,9 @@ func _take_card(idx: int) -> Control:
 	var node: Control = _slot_cards[idx]
 	if node == null or not is_instance_valid(node):
 		return null
-	if _hover_tween != null and _hover_tween.is_valid():
-		_hover_tween.kill()
 	if _hover_node == node:
-		_hover_node = null
-		_hover_showing = false
+		_clear_hover()
+	var keep_center: Vector2 = node.global_position + node.size * node.scale * 0.5
 	if node.get_parent() != null:
 		node.get_parent().remove_child(node)
 	add_child(node)
@@ -775,8 +792,9 @@ func _take_card(idx: int) -> Control:
 	node.z_as_relative = false
 	node.z_index = 320
 	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	node.pivot_offset = node.size * 0.5
+	node.pivot_offset = node.size * 0.5    # v0.8.187: 이제 여기서부터는 피벗(중심) 기준 — 중심을 유지한 채 옮긴다
 	node.rotation = 0.0
+	node.global_position = keep_center - node.pivot_offset
 	return node
 
 ## v0.8.186: 놓은 카드가 보드 칸으로 날아가 미니 카드 자리에 꽂힌다
@@ -789,10 +807,13 @@ func _fly_card_to_cell(node: Control, c: Vector2i) -> void:
 	node.top_level = true
 	node.z_as_relative = false
 	node.z_index = 340
-	node.pivot_offset = node.size * 0.5
+	if node.pivot_offset == Vector2.ZERO:
+		var kc: Vector2 = node.global_position + node.size * node.scale * 0.5
+		node.pivot_offset = node.size * 0.5
+		node.global_position = kc - node.pivot_offset
 	var tw := create_tween()
 	_fly_tweens.append(tw)
-	tw.tween_property(node, "global_position", target_center - node.size * mini * 0.5, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(node, "global_position", target_center - node.pivot_offset, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.parallel().tween_property(node, "scale", Vector2(mini, mini), 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.parallel().tween_property(node, "modulate:a", 0.0, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_callback(node.queue_free)
@@ -806,10 +827,100 @@ func _apply_card_columns() -> void:
 	var w: float = card_scroll.size.x - 8.0     # 세로 스크롤바 자리
 	if w < CARD_W:
 		return
-	var cols: int = clampi(int(floor((w + float(GAP)) / (CARD_W + float(GAP)))), 1, CARD_COLS_MAX)
-	grid.columns = cols
+	_cols = clampi(int(floor((w + float(GAP)) / (CARD_W + float(GAP)))), 1, CARD_COLS_MAX)
 	if lbl_cards != null:
-		lbl_cards.text = "선수 카드 (%d열) — 호버하면 크게 · 끌어서(또는 눌러 고른 뒤 칸을 눌러) 보드에 배치" % cols
+		lbl_cards.text = "선수 카드 (%d열) — 호버하면 크게 · 끌어서(또는 눌러 고른 뒤 칸을 눌러) 보드에 배치" % _cols
+	_layout_cards(false)
+
+## v0.8.187: 카드 판 레이아웃 — 보통은 10장 격자, 호버 중이면 호버한 카드의 열 폭·행 높이가 커지는 아코디언.
+##  나머지 카드는 그만큼 바깥으로 밀려나고(정렬 유지), 판이 영역보다 넓어지면 영역에 맞게 살짝 축소해 다 보이게 한다.
+func _layout_cards(anim: bool) -> void:
+	if grid == null or _grid_wrap == null or cards.is_empty():
+		return
+	var n: int = cards.size()
+	var cols: int = maxi(_cols, 1)
+	var nrows: int = int(ceil(float(n) / float(cols)))
+	var h: int = _hover_idx if (_hover_showing and _hover_idx >= 0 and _hover_idx < n and _hover_idx < _slot_cards.size() and _slot_cards[_hover_idx] != null) else -1
+	var hc: int = h % cols if h >= 0 else -1
+	var hr: int = h / cols if h >= 0 else -1
+	var ws: Array = []
+	var hs: Array = []
+	for c: int in cols:
+		ws.append(CARD_W * HOVER_GROW if c == hc else CARD_W)
+	for r: int in nrows:
+		hs.append(SLOT_H + CARD_H * (HOVER_GROW - 1.0) if r == hr else SLOT_H)
+	var xs: Array = []
+	var acc := 0.0
+	for c: int in cols:
+		xs.append(acc)
+		acc += (ws[c] as float) + float(GAP)
+	var total_w: float = acc - float(GAP)
+	var ys: Array = []
+	acc = 0.0
+	for r: int in nrows:
+		ys.append(acc)
+		acc += (hs[r] as float) + float(GAP)
+	var total_h: float = acc - float(GAP)
+	var vw: float = card_scroll.size.x - 8.0 if card_scroll != null else total_w
+	var f: float = 1.0
+	if vw > 40.0 and total_w > vw:
+		f = clampf(vw / total_w, 0.5, 1.0)
+	_zoom = f
+	# 목표 위치
+	_slot_target.clear()
+	for i: int in n:
+		var c: int = i % cols
+		var r: int = i / cols
+		var cell_x: float = xs[c]
+		var cell_y: float = ys[r]
+		# 슬롯을 제 칸 한가운데에 — 호버한 슬롯도 같은 공식이라 카드(스케일 중심 = 슬롯의 카드 중심)가 확대 칸 한가운데에 온다
+		var tx: float = cell_x + ((ws[c] as float) - CARD_W) * 0.5
+		var ty: float = cell_y + ((hs[r] as float) - SLOT_H) * 0.5
+		_slot_target.append(Vector2(tx, ty))
+	if _layout_tween != null and _layout_tween.is_valid():
+		_layout_tween.kill()
+	_layout_tween = null
+	if not anim:
+		grid.scale = Vector2(f, f)
+		grid.pivot_offset = Vector2.ZERO
+		grid.size = Vector2(total_w, total_h)
+		_grid_wrap.custom_minimum_size = Vector2(ceil(total_w * f), ceil(total_h * f))
+		for i: int in n:
+			(cards[i] as Control).position = _slot_target[i]
+		return
+	_layout_tween = create_tween().set_parallel(true)
+	_layout_tween.set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	_layout_tween.tween_property(grid, "scale", Vector2(f, f), 0.18)
+	_layout_tween.tween_property(_grid_wrap, "custom_minimum_size", Vector2(ceil(total_w * f), ceil(total_h * f)), 0.18)
+	for i: int in n:
+		var slot: Control = cards[i]
+		if slot.position.distance_to(_slot_target[i]) > 0.01:
+			_layout_tween.tween_property(slot, "position", _slot_target[i], 0.18)
+
+## v0.8.187: 호버로 판이 커지면 그 카드가 스크롤 영역 안에 오도록 세로 스크롤을 맞춘다
+##  이미 다 보이면 스크롤하지 않고, 잘릴 때만 필요한 만큼만 움직인다 (카드가 커서 밑에서 도망가지 않게)
+func _scroll_to_slot(idx: int) -> void:
+	if card_scroll == null or idx < 0 or idx >= _slot_target.size():
+		return
+	var top: float = ((_slot_target[idx] as Vector2).y + CARD_TOP - (CARD_H * (HOVER_GROW - 1.0) * 0.5)) * _zoom
+	var bottom: float = top + CARD_H * HOVER_GROW * _zoom
+	var vh: float = card_scroll.size.y
+	var cur: float = float(card_scroll.scroll_vertical)
+	var maxs: float = maxf(_grid_wrap.custom_minimum_size.y - vh, 0.0)
+	if top >= cur - 0.5 and bottom <= cur + vh + 0.5:
+		return
+	var target: float = cur
+	if bottom - top <= vh:
+		target = top - 6.0 if top < cur else bottom - vh + 6.0
+	else:
+		target = (top + bottom) * 0.5 - vh * 0.5
+	target = clampf(target, 0.0, maxs)
+	if absf(target - cur) < 1.0:
+		return
+	if _scroll_tween != null and _scroll_tween.is_valid():
+		_scroll_tween.kill()
+	_scroll_tween = create_tween()
+	_scroll_tween.tween_property(card_scroll, "scroll_vertical", int(round(target)), 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 func _update_status() -> void:
 	if status_lbl == null:
@@ -826,6 +937,8 @@ func _generate() -> void:
 	RESULTS.erase(team)      # 다시 생성하면 이 팀은 '완료'가 풀린다 — 다시 10명을 배치하고 다음을 눌러야 확정
 	placed.clear()
 	sel_idx = -1
+	if card_scroll != null:
+		card_scroll.scroll_vertical = 0      # v0.8.187: 다시 생성하면 카드 목록 맨 위부터
 	atk_vals = _roll_perm(true)
 	def_vals = _roll_perm(false)
 	# 선수 이미지 — p1~p10 을 무작위로 섞어 배정 (등번호 순서와 무관하게 매 경기 달라진다)
@@ -943,19 +1056,33 @@ func _on_next() -> void:
 	done_pressed.emit(team)
 
 # ── 입력 ──
-## v0.8.183: 카드 호버 확대 미리보기 — 생성된 카드 위에 마우스를 올리면 메인 카드 크기(HOVER_SCALE)로 크게 보여 준다
-func _hide_hover_all() -> void:
+## v0.8.187: 호버 상태만 되돌린다 (레이아웃은 부르는 쪽이 한다) — 커진 카드는 제 크기로, 라벨은 제자리로
+func _clear_hover() -> void:
 	if _hover_tween != null and _hover_tween.is_valid():
 		_hover_tween.kill()
 	_hover_tween = null
+	var idx: int = _hover_idx
 	var node: Control = _hover_node
+	if node != null and is_instance_valid(node):
+		node.scale = node.get_meta("rest_scale", Vector2(1, 1)) as Vector2
+		node.position = node.get_meta("rest_pos", Vector2(0, CARD_TOP)) as Vector2
+	if idx >= 0 and idx < cards.size() and is_instance_valid(cards[idx]):
+		var slot: Control = cards[idx]
+		slot.z_index = 0
+		var lbl = slot.get_meta("lbl", null)
+		if lbl != null and is_instance_valid(lbl):
+			(lbl as Control).position.y = 0.0
 	_hover_node = null
 	_hover_showing = false
 	_hover_idx = -1
 	_hover_pos = Vector2(-99999.0, -99999.0)
-	if node != null and is_instance_valid(node) and node.get_parent() == self:
-		var sidx: int = int(node.get_meta("slot_idx", -1))
-		_dock_card(sidx, node)
+
+## v0.8.187: 호버를 모두 풀고 카드 판을 원래 격자로 되돌린다 (밀려났던 카드가 제자리로 슬라이드)
+func _hide_hover_all() -> void:
+	var was: bool = _hover_showing
+	_clear_hover()
+	if was and is_inside_tree():
+		_layout_cards(true)
 
 func _update_hover(pos: Vector2) -> void:
 	if cards.is_empty():
@@ -980,50 +1107,43 @@ func _update_hover(pos: Vector2) -> void:
 		_hover_pos = pos
 		return
 	_show_hover(idx)
-	_hover_idx = idx          # _show_hover 안의 정리(_hide_hover_all)가 -1 로 되돌리므로 마지막에 확정
+	_hover_idx = idx          # _show_hover 안의 정리(_clear_hover)가 -1 로 되돌리므로 마지막에 확정
 	_hover_pos = pos
 
 func _show_hover(idx: int) -> void:
-	if idx < 0 or idx >= _slot_cards.size() or not generated or not (idx < _slot_cards.size()):
+	if idx < 0 or idx >= _slot_cards.size() or not generated:
 		_hide_hover_all()
 		return
 	if idx == _hover_idx and _hover_showing:
 		return
-	_hide_hover_all()
+	_clear_hover()
 	var node: Control = _slot_cards[idx]
 	if node == null or not is_instance_valid(node) or idx >= cards.size():
+		_layout_cards(true)
 		return
+	# v0.8.187: 카드는 슬롯 안에 그대로 둔 채 제자리에서 커지고, 그만큼 판이 넓어지며 나머지 카드가 밀려난다
 	var rest: Vector2 = node.get_meta("rest_scale", Vector2(1, 1)) as Vector2
-	# 슬롯에 있는 그 카드의 현재 화면 중심
-	var center: Vector2 = node.global_position + node.size * node.scale * 0.5
-	# 슬롯에서 꺼내 패널 위로 — 원래 크기의 카드는 남지 않는다
-	if node.get_parent() != null:
-		node.get_parent().remove_child(node)
-	add_child(node)
-	node.top_level = true
-	node.z_as_relative = false
-	node.z_index = 300
-	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	node.pivot_offset = node.size * 0.5
+	# v0.8.187: 피벗을 쓰지 않고(원래 크기일 때 피벗이 생기면 그림이 밀린다) 스케일과 함께 위치를 보정해
+	#  카드 가운데(슬롯의 카드 중심 = 확대 칸 한가운데)를 고정한 채 커진다
+	node.pivot_offset = Vector2.ZERO
 	node.scale = rest
-	node.global_position = center - node.size * rest * 0.5
+	node.position = node.get_meta("rest_pos", Vector2(0, CARD_TOP)) as Vector2
+	var grow_center: Vector2 = Vector2(CARD_W * 0.5, CARD_TOP + CARD_H * 0.5)
+	var big_pos: Vector2 = grow_center - node.size * HOVER_SCALE * 0.5
 	_hover_node = node
 	_hover_showing = true
-	# 화면(패널) 밖으로 나가지 않게 목표 중심을 가둔다
-	var vsz: Vector2 = node.size * HOVER_SCALE
-	var pr: Rect2 = Rect2(get_global_position(), size)
-	var vr: Rect2 = get_viewport_rect()
-	var bounds: Rect2 = pr.intersection(vr)
-	if bounds.size.x < vsz.x + 16.0 or bounds.size.y < vsz.y + 16.0:
-		bounds = vr
-	var tc: Vector2 = center
-	tc.x = clampf(tc.x, bounds.position.x + vsz.x * 0.5 + 8.0, maxf(bounds.end.x - vsz.x * 0.5 - 8.0, bounds.position.x + vsz.x * 0.5 + 8.0))
-	tc.y = clampf(tc.y, bounds.position.y + vsz.y * 0.5 + 8.0, maxf(bounds.end.y - vsz.y * 0.5 - 8.0, bounds.position.y + vsz.y * 0.5 + 8.0))
-	if _hover_tween != null and _hover_tween.is_valid():
-		_hover_tween.kill()
+	_hover_idx = idx
+	var slot: Control = cards[idx]
+	slot.z_index = 5
+	var lbl = slot.get_meta("lbl", null)
+	if lbl != null and is_instance_valid(lbl):
+		# 역할 라벨은 커진 카드 위로 올려 둔다
+		(lbl as Control).position.y = CARD_TOP - CARD_H * (HOVER_GROW - 1.0) * 0.5 - 18.0
+	_layout_cards(true)
 	_hover_tween = create_tween().set_parallel(true)
-	_hover_tween.tween_property(node, "scale", Vector2(HOVER_SCALE, HOVER_SCALE), 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_hover_tween.tween_property(node, "global_position", tc - node.size * HOVER_SCALE * 0.5, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_hover_tween.tween_property(node, "scale", Vector2(HOVER_SCALE, HOVER_SCALE), 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_hover_tween.tween_property(node, "position", big_pos, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_scroll_to_slot(idx)
 
 func _input(event: InputEvent) -> void:
 	if not visible or not is_visible_in_tree():
