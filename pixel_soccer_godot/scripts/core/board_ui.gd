@@ -506,19 +506,15 @@ var _gk_arms: Array = []                 # v0.8.153: 선방 점프 동안 GK 말
 var hand_open := false
 
 func _ready() -> void:
-	# 시작 창 크기 = 화면의 80%, 콘텐츠 6:5 비율 유지 — 너무 작지도 전체화면도 아닌 적당한 크기 (v0.8.107)
+	# 시작 창 크기 — v0.8.184: Settings 와 같은 규칙 한 곳(Settings.board_window_size)만 쓴다.
+	#  (예전엔 여기 80%/6:5 규칙이 남아 있어, 팀 세팅 중 경기 인스턴스가 만들어질 때 창이 작아졌다)
 	var scr: Vector2i = DisplayServer.screen_get_size(DisplayServer.window_get_current_screen())
-	var wh: int = int(scr.y * 0.8)
-	var ww: int = int(wh * 1.2)
-	if ww > int(scr.x * 0.85):
-		ww = int(scr.x * 0.85)
-		wh = int(ww / 1.2)
-	DisplayServer.window_set_size(Vector2i(ww, wh))
+	DisplayServer.window_set_size(window_size_for(scr))
 	# v0.2.9 진단: 게임 창을 에디터와 완전히 구분 — 제목에 버전 표기 + 항상 위
 	var _win := get_window()
-	_win.title = "▶▶ v0.8.183 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
+	_win.title = "▶▶ v0.8.184 게임 창 — 이 창 안에서만 클릭하세요 (에디터 아님) ◀◀"
 
-	print("[부팅] board_ui v0.8.183 — 이 줄이 안 보이면 옛날 코드로 실행 중")
+	print("[부팅] board_ui v0.8.184 — 이 줄이 안 보이면 옛날 코드로 실행 중")
 	randomize()
 	tm = TurnMachine.new()
 	tm.name = "TurnMachine"
@@ -4581,6 +4577,10 @@ func _capture_card_refs() -> Dictionary:
 
 ## v0.8.182: 팀 세팅 화면용 선수 카드 — 메인 화면 선수 카드와 같은 그림(프레임·초상·ATK/DEF 배지·능력 카드 칸)을
 ##  새로 만들어 돌려준다. 기존 카드 3장(내 핀·상대 호버·상대 핀)의 멤버 참조는 저장했다가 되돌린다.
+## v0.8.184: 경기 화면(board_ui)과 타이틀/셸이 창 크기를 정하는 단일 규칙
+static func window_size_for(scr: Vector2i) -> Vector2i:
+	return Settings.board_window_size(scr)
+
 func make_player_card(p: Player, scale_f: float = 0.62) -> Control:
 	var saved: Array = [player_card, _card_bg_root, _card_frame_panel, _card_tex, _card_spr, _card_spr_bg, _card_name_lbl, _card_atk_lbl, _card_def_lbl, _card_atk_cap, _card_def_cap, _card_stats_lbl, _card_note_lbl, _card_slot, _card_slot_cap, _card_empty_lbl]
 	_build_player_card()
